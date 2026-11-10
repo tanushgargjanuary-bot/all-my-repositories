@@ -19,7 +19,7 @@ class DurableSecurityTests(unittest.TestCase):
         self.store = SecurityStore(self.db)
         self.store.put_grant("t1", "agent1", {
             "resource_ids": ["repo1"], "actions": ["read_metadata", "merge"],
-            "automatic_actions": ["read_metadata"], "max_cost_units": 50
+            "automatic_actions": ["read_metadata"], "allowed_data_classes": ["public", "internal"], "max_cost_units": 50
         }, NOW + timedelta(hours=1), NOW)
 
     def tearDown(self):
@@ -104,6 +104,21 @@ class DurableSecurityTests(unittest.TestCase):
         with self.store._connect() as db:
             db.execute("UPDATE audit_events SET event_json='{}' WHERE sequence=1")
         self.assertFalse(self.store.verify_audit_chain())
+
+    def test_denied_decisions_are_audited(self):
+        auth = SecureAuthorizer(self.store, {"owner":KEY})
+        with self.assertRaises(PolicyDenied):
+            auth.authorize(authenticated_actor_id="agent1", task_id="missing",
+                resource_id="repo1", action="read_metadata", payload={}, cost_units=0, now=NOW)
+        self.assertEqual(self.store.audit_count(), 1)
+        self.assertTrue(self.store.verify_audit_chain())
+
+    def test_restricted_data_is_denied(self):
+        with self.assertRaises(PolicyDenied):
+            SecureAuthorizer(self.store, {"owner":KEY}).authorize(
+                authenticated_actor_id="agent1", task_id="t1", resource_id="repo1",
+                action="read_metadata", payload={}, cost_units=0,
+                data_class="restricted", now=NOW)
 
     def test_grant_expiry_and_actor_binding(self):
         auth = SecureAuthorizer(self.store, {"owner":KEY})
