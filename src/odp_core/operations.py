@@ -7,6 +7,7 @@ import os
 import re
 import sqlite3
 import tempfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping
@@ -29,7 +30,7 @@ def _sha256(path: Path) -> str:
 
 def _integrity(path: Path) -> None:
     try:
-        with sqlite3.connect(f"file:{path.resolve().as_posix()}?mode=ro", uri=True) as db:
+        with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
             rows = db.execute("PRAGMA integrity_check").fetchall()
             if rows != [("ok",)]:
                 raise OperationsError(f"SQLite integrity check failed: {path.name}")
@@ -80,8 +81,8 @@ def create_backup(databases: Mapping[str, str | Path], destination: str | Path) 
                 raise OperationsError(f"source database is missing: {name}")
             output = staging / f"{name}.sqlite3"
             try:
-                with sqlite3.connect(f"file:{source.resolve().as_posix()}?mode=ro", uri=True) as src:
-                    with sqlite3.connect(output) as dst:
+                with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as src:
+                    with closing(sqlite3.connect(output)) as dst:
                         src.backup(dst)
                         result = dst.execute("PRAGMA integrity_check").fetchall()
                         if result != [("ok",)]:
@@ -145,7 +146,7 @@ def restore_backup(backup_dir: str | Path, destination_dir: str | Path) -> list[
         for item in manifest["databases"]:
             source = Path(backup_dir) / item["file"]
             output = staging / item["file"]
-            with sqlite3.connect(source) as src, sqlite3.connect(output) as dst:
+            with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(output)) as dst:
                 src.backup(dst)
             _integrity(output)
             if _sha256(output) != item["sha256"]:
