@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 from .errors import ODPError, PolicyDenied
 from .security_store import SecurityStore, canonical_json
@@ -222,14 +222,20 @@ class OrchestrationStore:
                                (status.value,_time(datetime.now(timezone.utc)),agent_id)).rowcount
         if changed != 1: raise KeyError("agent not found")
 
-    def create_task(self, task: Task, now: datetime) -> None:
+    def create_task(self, task: Task, now: datetime, max_concurrency: int) -> None:
         stamp=_time(now)
         with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            active=db.execute("SELECT COUNT(*) FROM tasks WHERE agent_id=? AND status IN ('queued','running')", (task.agent_id,)).fetchone()[0]
+            if active >= max_concurrency:
+                db.rollback()
+                raise TaskConflict("agent concurrency limit reached")
             db.execute("""INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
               (task.task_id,task.owner_id,task.agent_id,task.objective,
                json.dumps(task.acceptance_criteria),json.dumps(task.resource_ids),
                json.dumps(task.actions),task.cost_limit,task.deadline,task.status.value,
                task.version,stamp,stamp))
+            db.commit()
 
     def get_task(self, task_id: str) -> Task | None:
         with closing(self._connect()) as db:
@@ -325,7 +331,7 @@ class TaskManager:
         task=Task(_id("task"),principal.subject,agent_id,objective.strip(),acceptance_criteria,
                   resource_ids,actions,cost_limit,_time(current+timedelta(seconds=timeout_seconds)),
                   TaskStatus.QUEUED,1)
-        self.store.create_task(task,current)
+        self.store.create_task(task,current,agent["max_concurrency"])
         self.security.put_grant(task.task_id,agent_id,{
             "resource_ids":list(resource_ids),"actions":list(actions),
             "automatic_actions":[],"allowed_data_classes":["public","internal","confidential"],
@@ -345,11 +351,27 @@ class TaskManager:
             now or datetime.now(timezone.utc))
 
 
+    def close_task(self, credential: str, task_id: str, expected_version: int,
+                   succeeded: bool, now: datetime | None = None) -> Task:
+        principal=self._principal(credential)
+        task=self.store.get_task(task_id)
+        if task is None: raise KeyError("task not found")
+        if "owner" not in principal.roles or task.owner_id != principal.subject:
+            raise AuthenticationError("task owner authority required")
+        if not isinstance(succeeded,bool): raise ValueError("succeeded must be boolean")
+        target=TaskStatus.SUCCEEDED if succeeded else TaskStatus.FAILED
+        return self.store.transition_task(task_id,expected_version,{TaskStatus.RUNNING,TaskStatus.QUEUED},target,now or datetime.now(timezone.utc))
+
+
 class ExecutionService:
     """Execute one approved adapter action with revision, idempotency and verification gates."""
     def __init__(self, store: OrchestrationStore, security: SecurityStore,
-                 authenticator: Authenticator, authorizer: SecureAuthorizer):
+                 authenticator: Authenticator, authorizer: SecureAuthorizer,
+                 resource_provider: Callable[[str], str]):
         self.store,self.security,self.authenticator,self.authorizer=store,security,authenticator,authorizer
+        if resource_provider is None:
+            raise ValueError("trusted resource provider resolver is required")
+        self.resource_provider=resource_provider
         self.adapters: dict[str,ExecutionAdapter]={}
 
     def register_adapter(self, adapter: ExecutionAdapter) -> None:
@@ -376,7 +398,10 @@ class ExecutionService:
         agent=self.store.get_agent(task.agent_id)
         if agent is None or agent["status"] != AgentStatus.ACTIVE.value:
             raise PolicyDenied("agent_disabled")
-        adapter=self.adapters.get(self.security.get_resource(resource_id)["provider"]) if self.security.get_resource(resource_id) else None
+        provider=self.resource_provider(resource_id)
+        if not provider:
+            raise PolicyDenied("trusted_resource_provider_unknown")
+        adapter=self.adapters.get(provider)
         if adapter is None or action not in adapter.actions:
             raise PolicyDenied("adapter_or_action_unavailable")
         if not isinstance(idempotency_key,str) or not 8 <= len(idempotency_key) <= 200:
@@ -389,6 +414,8 @@ class ExecutionService:
         self.authorizer.authorize(authenticated_actor_id=principal.subject,task_id=task_id,
             resource_id=resource_id,action=action,payload=payload,cost_units=cost_units,
             approval=approval,now=current)
+        if task.status == TaskStatus.QUEUED:
+            self.store.transition_task(task_id,task.version,{TaskStatus.QUEUED},TaskStatus.RUNNING,current)
         action_id=_id("action")
         self.store.reserve_action(action_id=action_id,task_id=task_id,resource_id=resource_id,
             action=action,idempotency_key=idempotency_key,expected_revision=expected_revision,now=current)
