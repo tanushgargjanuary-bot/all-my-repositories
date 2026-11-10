@@ -158,3 +158,116 @@ def restore_backup(backup_dir: str | Path, destination_dir: str | Path) -> list[
         import shutil
         shutil.rmtree(staging, ignore_errors=True)
         raise
+
+
+def _rows(path: str | Path, query: str) -> list[dict]:
+    database = Path(path)
+    if not database.is_file():
+        raise OperationsError(f"database is missing: {database.name}")
+    try:
+        with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            db.row_factory = sqlite3.Row
+            return [dict(row) for row in db.execute(query).fetchall()]
+    except sqlite3.Error as exc:
+        raise OperationsError(f"could not inspect database: {database.name}") from exc
+
+
+def consistency_check(*, security_db: str | Path, registry_db: str | Path,
+                      orchestration_db: str | Path, intelligence_db: str | Path) -> dict:
+    """Read-only cross-store checks. Reports drift; never repairs or deletes data."""
+    for path in (security_db, registry_db, orchestration_db, intelligence_db):
+        _integrity(Path(path))
+    findings: list[dict] = []
+    resources = {r["resource_id"] for r in _rows(registry_db, "SELECT resource_id FROM resources")}
+    secured = {r["resource_id"] for r in _rows(security_db, "SELECT resource_id FROM resources")}
+    for missing in sorted(resources - secured):
+        findings.append({"kind": "resource_missing_security_record", "resource_id": missing})
+    for stale in sorted(secured - resources):
+        findings.append({"kind": "security_resource_missing_registry_record", "resource_id": stale})
+    tasks = _rows(orchestration_db, "SELECT task_id,agent_id,status FROM tasks")
+    agents = {r["agent_id"] for r in _rows(orchestration_db, "SELECT agent_id FROM agents")}
+    grants = {r["task_id"] for r in _rows(security_db, "SELECT task_id FROM grants")}
+    for task in tasks:
+        if task["agent_id"] not in agents:
+            findings.append({"kind": "task_missing_agent", "task_id": task["task_id"]})
+        if task["status"] in {"queued", "running"} and task["task_id"] not in grants:
+            findings.append({"kind": "active_task_missing_security_grant", "task_id": task["task_id"]})
+    actions = _rows(orchestration_db, "SELECT action_id,task_id,resource_id,status,created_at,updated_at FROM action_runs")
+    locks = {r["action_id"]: r["resource_id"] for r in _rows(orchestration_db, "SELECT action_id,resource_id FROM resource_locks")}
+    action_ids = {a["action_id"] for a in actions}
+    for action in actions:
+        lock_resource = locks.get(action["action_id"])
+        if action["status"] in {"running", "reconciliation_required"}:
+            if lock_resource is None:
+                findings.append({"kind": "active_action_missing_resource_lock", "action_id": action["action_id"]})
+            elif lock_resource != action["resource_id"]:
+                findings.append({"kind": "action_lock_resource_mismatch", "action_id": action["action_id"]})
+        elif lock_resource is not None:
+            findings.append({"kind": "terminal_action_retains_resource_lock", "action_id": action["action_id"]})
+    for action_id, resource_id in locks.items():
+        if action_id not in action_ids:
+            findings.append({"kind": "orphan_resource_lock", "action_id": action_id, "resource_id": resource_id})
+    knowledge_resources = {r["resource_id"] for r in _rows(intelligence_db, "SELECT DISTINCT resource_id FROM knowledge_entries")}
+    for missing in sorted(knowledge_resources - resources):
+        findings.append({"kind": "knowledge_resource_missing_registry_record", "resource_id": missing})
+    for link in _rows(intelligence_db, "SELECT relationship_id,source_resource_id,target_resource_id FROM project_relationships"):
+        if link["source_resource_id"] not in resources or link["target_resource_id"] not in resources:
+            findings.append({"kind": "relationship_endpoint_missing_registry_record", "relationship_id": link["relationship_id"]})
+    unresolved = [{"action_id": a["action_id"], "task_id": a["task_id"], "resource_id": a["resource_id"],
+                   "status": a["status"], "created_at": a["created_at"], "updated_at": a["updated_at"],
+                   "lock_held": a["action_id"] in locks}
+                  for a in actions if a["status"] in {"running", "reconciliation_required"}]
+    return {"healthy": not findings and not unresolved, "findings": findings,
+            "unresolved_actions": unresolved,
+            "note": "Read-only report. Verify provider state independently before retrying or releasing a lock."}
+
+
+def resolve_interrupted_action(*, orchestration_db: str | Path, security_db: str | Path,
+                               action_id: str, outcome: str, observed_revision: str,
+                               evidence: str, operator_id: str,
+                               now: datetime | None = None) -> dict:
+    """Record an operator-verified outcome. This function never contacts a provider."""
+    from .security_store import SecurityStore
+    if outcome not in {"succeeded", "failed"}:
+        raise ValueError("outcome must be succeeded or failed")
+    if not all(isinstance(v, str) and v.strip() for v in
+               (action_id, observed_revision, evidence, operator_id)):
+        raise ValueError("action, revision, evidence and operator identity are required")
+    stamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="microseconds")
+    audit = SecurityStore(security_db)
+    audit.append_audit({"event": "action_resolution_requested", "action_id": action_id,
+                        "outcome": outcome, "observed_revision": observed_revision,
+                        "evidence": evidence, "operator_id": operator_id, "occurred_at": stamp})
+    path = Path(orchestration_db)
+    if not path.is_file():
+        raise OperationsError("orchestration database is missing")
+    try:
+        with closing(sqlite3.connect(path, timeout=10, isolation_level=None)) as db:
+            db.execute("PRAGMA busy_timeout=10000")
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT task_id,resource_id,status FROM action_runs WHERE action_id=?",
+                             (action_id,)).fetchone()
+            if row is None or row[2] != "reconciliation_required":
+                db.rollback()
+                raise OperationsError("action is not awaiting reconciliation")
+            lock = db.execute("SELECT resource_id FROM resource_locks WHERE action_id=?",
+                              (action_id,)).fetchone()
+            if lock is None or lock[0] != row[1]:
+                db.rollback()
+                raise OperationsError("expected resource lock is missing or inconsistent")
+            db.execute("""CREATE TABLE IF NOT EXISTS operator_resolutions (
+                action_id TEXT PRIMARY KEY, outcome TEXT NOT NULL, observed_revision TEXT NOT NULL,
+                evidence TEXT NOT NULL, operator_id TEXT NOT NULL, resolved_at TEXT NOT NULL)""")
+            db.execute("INSERT INTO operator_resolutions VALUES(?,?,?,?,?,?)",
+                       (action_id, outcome, observed_revision, evidence, operator_id, stamp))
+            db.execute("UPDATE action_runs SET status=?,updated_at=? WHERE action_id=?",
+                       (outcome, stamp, action_id))
+            db.execute("DELETE FROM resource_locks WHERE action_id=?", (action_id,))
+            db.commit()
+    except sqlite3.IntegrityError as exc:
+        raise OperationsError("action already has an operator resolution") from exc
+    audit.append_audit({"event": "action_resolution_recorded", "action_id": action_id,
+                        "outcome": outcome, "observed_revision": observed_revision,
+                        "evidence": evidence, "operator_id": operator_id, "occurred_at": stamp})
+    return {"action_id": action_id, "outcome": outcome, "resource_lock_released": True,
+            "operator_id": operator_id, "resolved_at": stamp}

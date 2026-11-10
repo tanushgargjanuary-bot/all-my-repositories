@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from .operations import OperationsError, create_backup, health_check, restore_backup, verify_backup
+from .operations import (OperationsError, create_backup, health_check, restore_backup, verify_backup, consistency_check, resolve_interrupted_action)
 
 
 def _databases(values: list[str]) -> dict[str, Path]:
@@ -34,6 +34,19 @@ def build_parser() -> argparse.ArgumentParser:
     restore = commands.add_parser("restore", help="restore into a new directory")
     restore.add_argument("backup_dir")
     restore.add_argument("--output", required=True)
+    consistency = commands.add_parser("consistency", help="inspect cross-store consistency")
+    consistency.add_argument("--security-db", required=True)
+    consistency.add_argument("--registry-db", required=True)
+    consistency.add_argument("--orchestration-db", required=True)
+    consistency.add_argument("--intelligence-db", required=True)
+    resolve = commands.add_parser("resolve-action", help="record an operator-verified action outcome")
+    resolve.add_argument("--security-db", required=True)
+    resolve.add_argument("--orchestration-db", required=True)
+    resolve.add_argument("--action-id", required=True)
+    resolve.add_argument("--outcome", choices=("succeeded", "failed"), required=True)
+    resolve.add_argument("--observed-revision", required=True)
+    resolve.add_argument("--evidence", required=True)
+    resolve.add_argument("--operator-id", required=True)
     return parser
 
 

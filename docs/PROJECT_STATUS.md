@@ -12,7 +12,7 @@
 - Evidence-backed project profiles and knowledge store.
 - Agent registry, task contracts and controlled execution foundations.
 - SQLite health checks and verified online backups.
-- Backup manifests with SHA-256 checksums and non-destructive restore.
+- Backup manifests with SHA-256 checksums and non-destructive restore.\n- Cross-store consistency inspection and explicit operator-verified action reconciliation.
 - Local operator CLI with JSON output and stable exit codes.
 
 ## Not enabled
@@ -21,7 +21,7 @@
 - Any production provider write adapter.
 - Agent code sandbox or process isolation.
 - Multi-host coordination or distributed locks.
-- Automated interrupted-action reconciliation or cross-store repair.
+- Automated provider-state reconciliation. Operator verification is required; no blind retry is allowed.
 - Remote backup, retention automation or alert delivery.
 - Network API, scheduler, background worker or dashboard.
 - Production deployment or production credentials.
