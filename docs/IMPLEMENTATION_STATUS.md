@@ -1,7 +1,7 @@
 # Implementation Status
 
 ## Phase 1 — Technical foundation
-- Python package, validated configuration, typed models and deterministic deny-by-default policy core.
+- Python 3.11+ package, validated configuration, typed models and deterministic deny-by-default policy core.
 - Unit tests and minimal read-only CI.
 
 ## Phase 1.5 — Durable security
@@ -24,16 +24,30 @@
 - Deterministic profiles from registry snapshots.
 - Explicit verified, observed, inferred, unknown and outdated claim states.
 - Evidence references include source URL, observation time and payload hash.
-- Unsupported purpose, architecture, test health and security health remain unknown.
 - SQLite knowledge entries for decisions, investigations, lessons and failures.
 - Typed project relationships.
-- Tests for provenance, stale/future data, missing facts and relationship rules.
 - No source-code scanning, LLM analysis, automatic refresh or provider writes.
+
+## Phase 4 — Agent registry and task management
+- SQLite agent registry with provider, capabilities, action/resource allowlists and limits.
+- Owner-authenticated registration and task creation through an injected identity provider.
+- Task contracts, lifecycle, deadlines, budgets and optimistic version checks.
+- Task grants bind the assigned agent to exact resources and actions.
+- Owner-controlled cancellation.
+
+## Phase 5 — Controlled execution foundations
+- Explicit adapter registration; agents do not select arbitrary adapters.
+- Durable policy and approval checks before action execution.
+- Source revision precondition and idempotency-key enforcement.
+- Single-host resource locks.
+- Adapter-defined independent result verification.
+- Execution outcomes recorded in the audit ledger.
+- No production provider write adapter or credential integration.
 
 ## Critical limitations
 - Host authentication and approval-key lifecycle remain external responsibilities.
-- Knowledge creator fields are attribution, not authentication.
+- Adapter deadlines and cancellation are cooperative, not hard process isolation.
 - SQLite supports one host, not distributed coordination.
-- The audit hash chain is not immutable against a privileged administrator.
-- GitHub token permissions must be configured and verified by the owner.
-- No external write executor, production credentials, agent runtime or production deployment exists.
+- A crash can leave an action requiring manual reconciliation.
+- Agent/task and security state are separate SQLite stores.
+- No production sandbox, provider write adapter, secret manager or production deployment exists.
