@@ -39,11 +39,16 @@ This roadmap is capability-gated. Dates are not promises. Do not skip a gate bec
 - Exit: evidence-backed, metadata-only inventory with no write access.
 
 ## Phase 3 — Project intelligence and knowledge
-- [ ] Generate project profiles from evidence.
-- [ ] Separate verified, observed, inferred, unknown and outdated claims.
-- [ ] Record decisions, investigations and relationships.
-- [ ] Add refresh and stale-data rules.
-- Exit: profiles trace to current source evidence.
+- [x] Generate project profiles from registry evidence.
+- [x] Separate verified, observed, inferred, unknown and outdated claims.
+- [x] Link observed claims to source, timestamp and payload hash.
+- [x] Record decisions, investigations, lessons and failures.
+- [x] Record typed project relationships.
+- [x] Apply stale and future-observation rules.
+- [ ] Add authenticated author identity and relationship endpoint validation.
+- [ ] Add schema migrations, retention and knowledge search.
+- [ ] Add source-tree, dependency, CI and test-health analyzers.
+- Exit: profiles trace to source observations; unsupported claims remain unknown.
 
 ## Phase 4 — Agent registry and task management
 - [ ] Register agents, capabilities, limits and reliability.
@@ -70,7 +75,7 @@ This roadmap is capability-gated. Dates are not promises. Do not skip a gate bec
 - [ ] Add manual workflows before scheduled workflows.
 - [ ] Add a CLI with machine-readable output.
 - [ ] Add scheduling only after manual workflows are reliable.
-- [ ] Add a dashboard only when reliable data and use cases justify it.
+- [ ] Add a dashboard only when reliable data and use cases exist.
 - Exit: automation is bounded, observable and easy to stop.
 
 ## Phase 8 — Expand integrations
