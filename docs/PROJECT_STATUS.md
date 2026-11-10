@@ -1,6 +1,6 @@
 # Project Status
 
-**Status:** Phases 0–7 foundations implemented; production execution remains disabled  
+**Status:** Local foundations for Phases 0–7 implemented; hosted operations and production execution remain disabled  
 **Last reviewed:** 2026-11-10  
 **Default branch:** main  
 **Repository visibility:** Private

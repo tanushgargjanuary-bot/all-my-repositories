@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added cross-store consistency checks and explicit operator-verified resolution for interrupted actions.
 - Added local operator CLI for SQLite health, backup, backup verification and non-destructive restore.
 - Added consistent SQLite online snapshots, versioned manifests, SHA-256 checksums and integrity checks.
 - Documented operational and interface boundaries for Phases 6 and 7.

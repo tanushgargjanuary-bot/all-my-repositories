@@ -58,16 +58,18 @@ This roadmap is capability-gated. Dates are not promises. Do not skip a gate bec
 - [x] Add read-only SQLite health checks.
 - [x] Add consistent online backups with checksums and integrity verification.
 - [x] Add restore into a new directory without overwriting existing data.
-- [ ] Cross-store consistency checks and safe interrupted-action reconciliation.
-- [ ] Remote backup, retention/deletion controls and alert delivery.
-- Exit: SQLite snapshots can be verified and restored to a separate location; full recovery remains incomplete.
+- [x] Read-only cross-store consistency checks for resources, tasks, grants, agents, action records, locks and knowledge references.
+- [x] Explicit operator-verified resolution for reconciliation-required actions, with audit records and lock release in one orchestration-store transaction.
+- [ ] Remote backup, approved retention/deletion controls and alert delivery.
+- Exit: local single-host recovery is inspectable and interrupted actions can be resolved by an operator. Remote backup and alerting remain provider-dependent.
 
 ## Phase 7 — Automation and interfaces
 - [x] Add local manual CLI workflows for health, backup, verification and restore.
-- [ ] Add a versioned API when a second client needs it and authentication is ready.
-- [ ] Add scheduling after manual workflows have safe cancellation, recovery and alerts.
+- [x] Add CLI workflows for cross-store inspection and operator-verified action resolution.
+- [ ] Add a versioned API when a second client needs it and production authentication is ready.
+- [ ] Add scheduling after alert delivery, cancellation and restart recovery are configured.
 - [ ] Add a dashboard after reliable data and use cases exist.
-- Exit: local operator workflows are scriptable. Network and scheduled automation remain disabled.
+- Exit: supported local operator workflows are scriptable. Network and scheduled automation remain disabled.
 
 ## Phase 8 — Expand integrations
 - [ ] Add providers based on actual use cases.
