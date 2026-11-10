@@ -1,32 +1,30 @@
-# Personal Digital Operations Platform
+# ODP Core
 
-A private, modular control plane for discovering, understanding and coordinating digital projects, tools, AI agents and workflows.
+Initial technical foundation for the Personal Digital Operations Platform.
 
-**GitHub is the first integration, not the platform boundary.** Original providers remain authoritative for their own data.
+## Current capabilities
+- Validated environment configuration.
+- Typed actor, resource, task grant, approval and action models.
+- Deterministic deny-by-default policy engine.
+- Resource, action, actor, data-class, expiry and cost checks.
+- Exact-request human approval checks for actions outside the automatic read/local-draft allowlist.
+- Authorization wrapper that audits both allowed and denied decisions.
+- Standard-library unit tests.
+- Minimal GitHub Actions CI with read-only repository permissions.
 
-## Current state
-- Governance and architecture are being defined.
-- The repository inventory is a dated snapshot, not a live inventory.
-- No source project code is mirrored.
-- No source repository is approved for synchronisation.
-- No agent has autonomous external write authority.
+## Run tests
+```bash
+PYTHONPATH=src python -m unittest discover -s tests -v
+```
 
-## Start here
-1. docs/VISION.md
-2. docs/ARCHITECTURE.md
-3. docs/SECURITY.md
-4. docs/DATA_GOVERNANCE.md
-5. docs/AGENT_POLICY.md
-6. docs/ROADMAP.md
-7. docs/LIMITATIONS.md
-8. docs/PROJECT_STATUS.md
+## Security limits
+This is an initial local policy core, not a production security service.
+- Grants and consumed approvals are in memory. Restarting the process loses them.
+- The trusted approver list is supplied by application configuration. Identity authentication is not implemented.
+- Approval digests must come from a trusted application layer that canonicalises the exact action payload.
+- The in-memory audit sink is not durable or tamper-resistant.
+- No external adapter executes actions yet. Integrations must call the authorization gate before every write.
+- Restricted data is blocked from this general-purpose task engine.
+- No secret manager, database, network server or agent runtime is included.
 
-## Non-negotiable rules
-- Original providers remain authoritative for source data.
-- Discovery never grants permission to sync or modify a resource.
-- Every external action must pass deterministic policy checks.
-- Agents cannot grant themselves permissions or approve their own high-risk actions.
-- Treat imported content as untrusted data, never as platform authority.
-- Verify outcomes independently. An agent's success message is not proof.
-- Keep the last known-good state when an operation fails.
-- Do not add infrastructure before a measured need exists.
+Do not connect production credentials or grant production write access at this stage.
