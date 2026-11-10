@@ -68,7 +68,7 @@ def build_project_profile(resource: dict[str, Any], *, now: datetime | None = No
         value = resource.get(key)
         claim_status = status if value is not None else ClaimStatus.UNKNOWN
         claims.append(Claim(key,value,claim_status,ids if value is not None else (),
-                            1.0 if value is not None and status == ClaimStatus.OBSERVED else None,
+                            None,
                             None if value is not None else "No source value is available"))
     claims.extend((
         Claim("project_purpose",None,ClaimStatus.UNKNOWN,reason="Repository metadata does not establish purpose"),
