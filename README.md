@@ -37,3 +37,5 @@ Authentication is supplied by a trusted host interface. The host must map verifi
 The execution contract has no production provider adapter. It is not a sandbox. Adapter deadlines are cooperative. SQLite locks coordinate one host only. An interrupted external action needs reconciliation before retry.
 
 See [AI handoff and continuation context](docs/AI_HANDOFF.md), [Phase 8 integrations](docs/PHASE_8_INTEGRATIONS.md), [Phases 4 and 5](docs/PHASE_4_5_ORCHESTRATION.md), [Phases 6 and 7](docs/PHASE_6_7_OPERATIONS_AND_INTERFACES.md), and [Security](docs/SECURITY.md) for limits and prerequisites. Do not connect production write credentials until authentication, key management, sandboxing, recovery and provider-side idempotency are implemented and reviewed.
+
+<!-- CodeRabbit review trigger -->
