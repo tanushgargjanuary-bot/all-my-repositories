@@ -11,12 +11,18 @@
 - Hash-chained audit ledger with integrity verification.
 - Restart, concurrency, expiry, tampering and mismatch tests.
 
-## Phase 2 — Resource discovery
-Not yet implemented in this change.
+## Phase 2 — Read-only resource discovery
+- GET-only GitHub repository metadata client.
+- Explicit repository allowlist required before persistence.
+- Pagination host validation, bounded page count and rate-limit partial-result reporting.
+- SQLite resource registry with stable provider identity.
+- Provenance, observation timestamp, payload hash, visibility classification and freshness.
+- Private resources classified as confidential. All resources remain disabled.
+- No source code import, mirroring or external write operation.
 
 ## Critical limitations
-- Host authentication is an integration contract, not implemented login. The host must derive actor IDs from a trusted identity provider.
-- HMAC key distribution, rotation and secure storage are external responsibilities.
-- SQLite is single-host. It does not provide multi-host coordination.
-- Hash chaining detects accidental or unsophisticated edits. It is not tamper-proof against a privileged database administrator.
+- Host authentication and approval-key lifecycle remain external responsibilities.
+- SQLite supports one host, not distributed coordination.
+- The audit hash chain is not immutable against a privileged administrator.
+- GitHub token permissions must be configured and verified by the owner.
 - No external write executor, production credentials, agent runtime or production deployment exists.
