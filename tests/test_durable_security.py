@@ -119,6 +119,7 @@ class DurableSecurityTests(unittest.TestCase):
         self.assertTrue(self.store.verify_audit_chain())
 
     def test_restricted_data_is_denied(self):
+        self.store.put_resource("repo1", "restricted", True)
         with self.assertRaises(PolicyDenied):
             SecureAuthorizer(self.store, {"owner":KEY}).authorize(
                 authenticated_actor_id="agent1", task_id="t1", resource_id="repo1",
