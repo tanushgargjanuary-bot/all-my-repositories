@@ -17,6 +17,7 @@ class DurableSecurityTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = Path(self.tmp.name) / "state.sqlite3"
         self.store = SecurityStore(self.db)
+        self.store.put_resource("repo1", "public", True)
         self.store.put_grant("t1", "agent1", {
             "resource_ids": ["repo1"], "actions": ["read_metadata", "merge"],
             "automatic_actions": ["read_metadata"], "allowed_data_classes": ["public", "internal"], "max_cost_units": 50
@@ -118,11 +119,30 @@ class DurableSecurityTests(unittest.TestCase):
         self.assertTrue(self.store.verify_audit_chain())
 
     def test_restricted_data_is_denied(self):
+        self.store.put_resource("repo1", "restricted", True)
         with self.assertRaises(PolicyDenied):
             SecureAuthorizer(self.store, {"owner":KEY}).authorize(
                 authenticated_actor_id="agent1", task_id="t1", resource_id="repo1",
                 action="read_metadata", payload={}, cost_units=0,
-                data_class="restricted", now=NOW)
+                now=NOW)
+
+    def test_caller_cannot_downgrade_resource_classification(self):
+        self.store.put_resource("repo1", "restricted", True)
+        with self.assertRaises(PolicyDenied):
+            SecureAuthorizer(self.store, {"owner":KEY}).authorize(
+                authenticated_actor_id="agent1", task_id="t1", resource_id="repo1",
+                action="read_metadata", payload={}, cost_units=0, now=NOW)
+
+    def test_unknown_and_inactive_resources_are_denied(self):
+        self.store.put_resource("repo1", "public", False)
+        with self.assertRaises(PolicyDenied):
+            SecureAuthorizer(self.store, {"owner":KEY}).authorize(
+                authenticated_actor_id="agent1", task_id="t1", resource_id="repo1",
+                action="read_metadata", payload={}, cost_units=0, now=NOW)
+        with self.assertRaises(PolicyDenied):
+            SecureAuthorizer(self.store, {"owner":KEY}).authorize(
+                authenticated_actor_id="agent1", task_id="t1", resource_id="missing",
+                action="read_metadata", payload={}, cost_units=0, now=NOW)
 
     def test_grant_expiry_and_actor_binding(self):
         auth = SecureAuthorizer(self.store, {"owner":KEY})

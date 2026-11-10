@@ -26,3 +26,7 @@ The database, WAL files and backups contain sensitive operational data. Protect 
 - No production deployment.
 
 The legacy in-memory policy engine remains a development/test component. External adapters must use the durable authorizer or an equivalent enforced boundary before any state-changing operation.
+
+
+## Resource classification authority
+The durable authorizer reads resource classification and active state from the trusted security store. It does not accept classification from the action caller. The host must populate and maintain these resource records from a trusted registry process. Unknown and inactive resources are denied.
