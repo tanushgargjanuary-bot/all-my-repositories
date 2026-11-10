@@ -6,7 +6,7 @@ from odp_core.orchestration import (
     ActionResult, AgentRegistration, AuthenticationError, ExecutionService,
     OrchestrationStore, Principal, TaskConflict, TaskManager, TaskStatus,
 )
-from odp_core.security_store import SecurityStore
+from odp_core.security_store import SecurityStore, approval_signature, request_digest
 from odp_core.secure_authorizer import SecureAuthorizer
 
 NOW=datetime.now(timezone.utc)
@@ -41,9 +41,8 @@ class OrchestrationTests(unittest.TestCase):
             acceptance_criteria=("Resource is updated",),resource_ids=("res-1",),actions=("write",),
             cost_limit=10,timeout_seconds=60,now=NOW)
         # Adapter routing is explicit. Test resource metadata supplies provider.
-        self.security.get_resource_provider=lambda rid:"test"
-        self.authorizer=SecureAuthorizer(self.security,{})
-        self.exec=ExecutionService(self.store,self.security,self.auth,self.authorizer)
+        self.authorizer=SecureAuthorizer(self.security,{"owner":b"k"*32})
+        self.exec=ExecutionService(self.store,self.security,self.auth,self.authorizer,lambda rid:"test")
         self.adapter=Adapter(); self.exec.register_adapter(self.adapter)
     def tearDown(self): self.tmp.cleanup()
     def test_requires_authentication_and_owner_role_for_registration(self):
@@ -91,6 +90,16 @@ class OrchestrationTests(unittest.TestCase):
             self.exec.execute("agent-token",task_id=self.task.task_id,resource_id="res-1",
               action="write",payload={"value":1},cost_units=1,idempotency_key="idem-key-004",
               expected_revision="r1",now=NOW)
+    def test_agent_concurrency_limit_is_enforced(self):
+        with self.assertRaises(TaskConflict):
+            self.manager.create_task("owner-token",agent_id="agent-1",objective="second task",
+              acceptance_criteria=("done",),resource_ids=("res-1",),actions=("write",),
+              cost_limit=1,timeout_seconds=10,now=NOW)
+
+    def test_owner_can_close_task_with_version_check(self):
+        closed=self.manager.close_task("owner-token",self.task.task_id,1,False,now=NOW)
+        self.assertEqual(closed.status,TaskStatus.FAILED)
+
     def test_memory_database_rejected(self):
         with self.assertRaises(ValueError): OrchestrationStore(":memory:")
 
