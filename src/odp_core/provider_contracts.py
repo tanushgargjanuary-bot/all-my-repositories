@@ -80,9 +80,9 @@ class ResourceObservation:
             ("source_uri", self.source_uri),
         ):
             _require_text(name, value)
-        if self.classification not in ALLOWED_CLASSIFICATIONS:
+        if not isinstance(self.classification, str) or self.classification not in ALLOWED_CLASSIFICATIONS:
             raise ValueError("unsupported data classification")
-        if self.status not in ALLOWED_STATUSES:
+        if not isinstance(self.status, str) or self.status not in ALLOWED_STATUSES:
             raise ValueError("unsupported observation status")
         utc_iso(self.observed_at)
         if self.canonical_uri is not None:

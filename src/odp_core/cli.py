@@ -12,6 +12,7 @@ from .github_discovery import DiscoveryError, GitHubReadOnlyClient
 from .operations import (OperationsError, create_backup, health_check, restore_backup,
                          verify_backup, consistency_check, resolve_interrupted_action)
 from .provider_registry import ProviderRegistry
+from .provider_contracts import validate_adapter_batch
 
 
 def _databases(values: list[str]) -> dict[str, Path]:
@@ -74,9 +75,10 @@ def _discover_local(args) -> int:
     db_path = Path(args.db).expanduser().resolve(strict=False)
     if db_path == root or root in db_path.parents:
         raise ValueError("provider registry database must be outside the scanned root")
-    batch = LocalFilesystemDiscoveryAdapter(
+    adapter = LocalFilesystemDiscoveryAdapter(
         root, max_depth=args.max_depth, max_entries=args.max_entries
-    ).discover()
+    )
+    batch = validate_adapter_batch(adapter, adapter.discover())
     ids = ProviderRegistry(db_path).record_batch_atomic(batch.observations)
     print(json.dumps({
         "provider": "localfs", "resources_recorded": len(ids),
@@ -93,7 +95,8 @@ def _discover_github(args) -> int:
     client = GitHubReadOnlyClient(
         token, set(args.allow), max_pages=args.max_pages, timeout=args.timeout
     )
-    batch = GitHubDiscoveryAdapter(client).discover()
+    adapter = GitHubDiscoveryAdapter(client)
+    batch = validate_adapter_batch(adapter, adapter.discover())
     ids = ProviderRegistry(args.db).record_batch_atomic(batch.observations)
     print(json.dumps({
         "provider": "github", "resources_recorded": len(ids),

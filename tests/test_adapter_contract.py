@@ -92,6 +92,13 @@ class AdapterContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "partial batch"):
             DiscoveryBatch((item,), partial=True)
 
+    def test_partial_batch_requires_non_observed_status(self):
+        from datetime import datetime, timezone
+        item = ResourceObservation("test", "one", "file", "a", "internal",
+                                   "test://a", datetime.now(timezone.utc), status="partial")
+        batch = DiscoveryBatch((item,), partial=True)
+        self.assertTrue(batch.partial)
+
     def test_metadata_is_detached_from_caller_input(self):
         from datetime import datetime, timezone
         metadata = {"nested": {"value": 1}}

@@ -109,8 +109,8 @@ The contract is not a sandbox. It cannot prove that adapter code did not perform
 Do these in order. Do not jump to GitLab before the contract and existing adapters are proven stable.
 
 1. Run the full unit test suite and fix failures on `main`.
-2. Review the new contract implementation and tests. Add edge cases for metadata cycles, excessive warning counts, invalid provider names, partial batches, empty batches and registry-boundary validation.
-3. Add a shared registry ingestion entry point that always invokes `validate_adapter_batch` before atomic persistence. Do not allow CLI code paths to bypass it.
+2. Review the new contract implementation and tests. Add remaining edge cases for metadata cycles, excessive warning counts, invalid provider names and empty batches.
+3. Ensure every adapter persistence path uses `ProviderRegistry.record_adapter_batch` or validates with `validate_adapter_batch` before atomic persistence. Do not add bypasses.
 4. Add local scanner tests for permission errors and concurrent entry replacement/removal. Document platform-dependent behaviour. Do not claim TOCTOU protection.
 5. Add explicit registry tests for migration atomicity, transaction rollback, duplicate URI collisions and concurrent writers where reliable.
 6. Verify CI for the exact resulting `main` SHA.

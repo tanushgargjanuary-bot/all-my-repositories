@@ -9,7 +9,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
-from .provider_contracts import ResourceObservation, utc_iso
+from .provider_contracts import (DiscoveryAdapter, DiscoveryBatch, ResourceObservation,
+                                 utc_iso, validate_adapter_batch)
 
 SCHEMA_VERSION = 1
 
