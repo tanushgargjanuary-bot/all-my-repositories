@@ -130,6 +130,12 @@ class ProviderRegistry:
     def record(self, observation: ResourceObservation) -> str:
         return self.record_batch_atomic((observation,))[0]
 
+    def record_adapter_batch(self, adapter: DiscoveryAdapter,
+                             batch: DiscoveryBatch) -> tuple[str, ...]:
+        """Validate adapter identity and batch semantics before atomic persistence."""
+        validated = validate_adapter_batch(adapter, batch)
+        return self.record_batch_atomic(validated.observations)
+
     def record_batch(self, observations: Iterable[ResourceObservation]) -> tuple[str, ...]:
         return self.record_batch_atomic(observations)
 
