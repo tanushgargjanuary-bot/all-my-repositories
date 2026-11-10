@@ -7,7 +7,7 @@ A private, provider-independent core for secure resource discovery, project inte
 - Read-only GitHub metadata discovery and evidence-backed resource registry.
 - Evidence-backed project profiles and structured knowledge.
 - Agent registry, task contracts, resource/action allowlists and controlled execution foundations.
-- Local operator CLI for SQLite health checks, verified backups, backup verification and non-destructive restore.
+- Local operator CLI for SQLite health checks, verified backups, backup verification, non-destructive restore, cross-store consistency inspection and operator-verified action resolution.
 
 ## Install and test
 ```bash
@@ -21,7 +21,7 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 odp health --db security=var/security.sqlite3 --db resources=var/resources.sqlite3
 odp backup --db security=var/security.sqlite3 --db resources=var/resources.sqlite3 --output backups/snapshot-001
 odp verify-backup backups/snapshot-001
-odp restore backups/snapshot-001 --output recovery/snapshot-001
+odp restore backups/snapshot-001 --output recovery/snapshot-001\nodp consistency --security-db var/security.sqlite3 --registry-db var/registry.sqlite3 --orchestration-db var/orchestration.sqlite3 --intelligence-db var/intelligence.sqlite3
 ```
 
 List each database explicitly. Backups contain sensitive operational data. Protect them with OS permissions and encrypted storage. Restore creates a new directory. It does not replace live databases.

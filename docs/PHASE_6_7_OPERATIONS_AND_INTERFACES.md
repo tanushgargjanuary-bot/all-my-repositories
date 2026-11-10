@@ -57,3 +57,28 @@ A versioned API is not justified until a second client needs it. Scheduling is d
 ## Verification
 Run `PYTHONPATH=src python -m unittest discover -s tests -v`.
 Run `PYTHONPATH=src python -m odp_core.cli --help` or install the package and use `odp --help`.
+
+
+## Recovery extension
+
+### Cross-store consistency inspection
+The `odp consistency` command checks SQLite integrity and compares resource identities, active task grants, agent references, action states, resource locks, knowledge resource references and relationship endpoints. It is read-only. It reports unresolved actions as unhealthy. It does not guess which store is correct or repair records automatically.
+
+### Interrupted action resolution
+An action in `reconciliation_required` retains its resource lock. An operator must independently inspect provider state, then record a verified outcome with the observed provider revision, evidence reference, local operator identity and explicit succeeded or failed outcome.
+
+`odp resolve-action` writes request and completion events to the security audit chain. It writes an operator resolution record, changes the action state and releases the matching lock in one orchestration-store transaction. It refuses running actions, missing locks and duplicate resolutions. It does not contact a provider and does not retry the action.
+
+```bash
+odp consistency --security-db var/security.sqlite3 --registry-db var/registry.sqlite3 --orchestration-db var/orchestration.sqlite3 --intelligence-db var/intelligence.sqlite3
+
+odp resolve-action --security-db var/security.sqlite3 --orchestration-db var/orchestration.sqlite3 --action-id action_... --outcome succeeded --observed-revision rev-42 --evidence "provider audit event 1234" --operator-id local-admin
+```
+
+The operator identity is a local audit label, not an authenticated identity provider. Restrict CLI access through OS account controls. Cross-database atomic transactions are not claimed. If audit append fails after the orchestration transaction commits, inspect the local resolution record before further action.
+
+## Remaining deliberate deferrals
+- Remote backup needs a selected storage provider and credentials. No remote copy is configured.
+- Retention deletion needs an approved retention policy and data-classification rules. No automatic deletion is provided.
+- Alert delivery needs a configured notification channel. No external alert is sent.
+- API, scheduler and dashboard remain deferred. The CLI is the supported local interface. Do not expose it as a network service.

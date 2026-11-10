@@ -47,7 +47,7 @@
 - Read-only SQLite health checks.
 - Consistent online backups with versioned manifests, SHA-256 checksums and integrity checks.
 - Backup verification and non-destructive restore into a new directory.
-- Automatic interrupted-action recovery, cross-store consistency checks, remote backup, retention and alert delivery remain future work.
+- Read-only cross-store consistency checks and explicit operator-verified resolution for reconciliation-required actions are implemented. Remote backup, retention policy/deletion and alert delivery remain future work.
 
 ## Phase 7 — Interfaces and automation
 - Local CLI for health, backup, backup verification and restore.
