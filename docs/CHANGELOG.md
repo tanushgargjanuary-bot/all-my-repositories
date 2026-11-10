@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added bounded, read-only local filesystem discovery. It requires an explicit directory root, skips symbolic links, returns metadata only and reports incomplete scans.
 - Enforced a main-only contribution workflow. Routine changes are committed directly to `main`; feature and phase branches are not used.
 - Added cross-store consistency checks and explicit operator-verified resolution for interrupted actions.
 - Added local operator CLI for SQLite health, backup, backup verification and non-destructive restore.
