@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-11 — Agent continuity operations
+
+- Added an operating protocol for source-of-truth precedence, session startup and closure, evidence levels, failure investigations, decisions, recovery and stop conditions.
+- Added a reusable active-task template with acceptance criteria, implementation map, risks, failed approaches, verification and handoff fields.
+- Made continuity maintenance part of mandatory repository agent instructions.
+- Updated the startup prompt, continuation context, README, index, handoff and project status.
+- Recorded the verified starting SHA and CI evidence without claiming application tests were run.
+
 ## 2026-11-11 — Continuation handoff hardening
 
 - Added a canonical continuation context with confirmed product direction, owner expectations, implementation reality, current priority and explicit context-transfer limits.

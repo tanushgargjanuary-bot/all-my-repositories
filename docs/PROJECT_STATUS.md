@@ -2,7 +2,8 @@
 
 **Status:** Local implementation foundations exist; complete end-to-end product workflows remain incomplete.  
 **Last reviewed:** 2026-11-11  
-**Audited baseline:** `1488edd31515edb24c31e7ed536dab6c9c5bcd9d`  
+**Historical implementation audit baseline:** `1488edd31515edb24c31e7ed536dab6c9c5bcd9d`  
+**Handoff documentation baseline:** `5bc8e0440bb4535c6e13cdaea8145f8f6204cbe3` (documentation CI passed; no application tests were run for that documentation-only commit)  
 **Default branch:** main  
 **Repository visibility:** Private
 
@@ -60,6 +61,16 @@ These are local implementations and foundations. They must not be described as p
 The application does not inherit the GitHub connection available to ChatGPT or another AI agent. It requires its own runtime credential. The current client calls the paginated repository-list endpoint but filters records through an explicit allowlist. No live full-account scan is recorded.
 
 The first priority is to deliver full read-only inventory with pagination, completeness reporting, idempotent repeat scans, rename detection and safe partial-scan behaviour.
+
+## Agent handoff operations
+
+- Canonical context: `CONTINUATION_CONTEXT.md`.
+- Copy-ready startup prompt: `NEXT_AGENT_PROMPT.md`.
+- Session lifecycle and evidence rules: `AGENT_OPERATING_PROTOCOL.md`.
+- Active task record template: `SESSION_STATE_TEMPLATE.md`.
+- Chronological history: `WORK_LOG.md`.
+
+These documents improve continuity. They do not transfer credentials, connected-app permissions, local machine state or the exact chat transcript.
 
 ## Security boundaries
 

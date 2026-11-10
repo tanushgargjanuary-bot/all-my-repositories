@@ -26,18 +26,23 @@ See [Getting Started](docs/GETTING_STARTED.md) for platform-specific setup.
 
 ## New-agent handoff
 
-For a new AI coding agent, start with [the canonical continuation context](docs/CONTINUATION_CONTEXT.md), then use the [copy-ready startup prompt](docs/NEXT_AGENT_PROMPT.md). The [work log](docs/WORK_LOG.md) records durable project milestones. These files preserve explicit project context. They do not transfer credentials, connected-app permissions, local machine state or the exact prior chat transcript.
+For a new AI coding agent, start with [the canonical continuation context](docs/CONTINUATION_CONTEXT.md) and the [copy-ready startup prompt](docs/NEXT_AGENT_PROMPT.md). Follow the [agent operating protocol](docs/AGENT_OPERATING_PROTOCOL.md). Use the [session state template](docs/SESSION_STATE_TEMPLATE.md) for substantial work. The [work log](docs/WORK_LOG.md) records durable milestones.
+
+These files preserve explicit project context. They do not transfer credentials, connected-app permissions, local machine state or the exact prior chat transcript.
 
 ## Documentation
 
 Start with the [documentation index](docs/DOCUMENTATION_INDEX.md). For another AI agent, read these first:
 
-1. [AI handoff — complete continuation context](docs/AI_HANDOFF.md)
-2. [Product specification and acceptance criteria](docs/PRODUCT_SPEC.md)
-3. [Implementation audit — what exists and what does not](docs/IMPLEMENTATION_AUDIT.md)
-4. [Next agent execution plan](docs/NEXT_AGENT_PLAN.md)
-5. [Development workflow](docs/DEVELOPMENT_WORKFLOW.md)
-6. [Project status](docs/PROJECT_STATUS.md)
+1. [Canonical continuation context](docs/CONTINUATION_CONTEXT.md)
+2. [Agent operating protocol](docs/AGENT_OPERATING_PROTOCOL.md)
+3. [Copy-ready startup prompt](docs/NEXT_AGENT_PROMPT.md)
+4. [AI handoff](docs/AI_HANDOFF.md)
+5. [Product specification and acceptance criteria](docs/PRODUCT_SPEC.md)
+6. [Implementation audit](docs/IMPLEMENTATION_AUDIT.md)
+7. [Next agent execution plan](docs/NEXT_AGENT_PLAN.md)
+8. [Development workflow](docs/DEVELOPMENT_WORKFLOW.md)
+9. [Project status](docs/PROJECT_STATUS.md)
 
 Operational references:
 - [CLI reference](docs/CLI_REFERENCE.md)

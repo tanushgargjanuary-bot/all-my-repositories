@@ -4,33 +4,30 @@
 **Repository:** `tanushgargjanuary-bot/all-my-repositories` (private)  
 **Authoritative branch:** `main` only  
 **Historical implementation audit baseline:** `1488edd31515edb24c31e7ed536dab6c9c5bcd9d`  
-**Purpose:** Enable a new AI agent to continue the project without access to the previous chat. See [CONTINUATION_CONTEXT.md](CONTINUATION_CONTEXT.md) for the canonical state record and [NEXT_AGENT_PROMPT.md](NEXT_AGENT_PROMPT.md) for a copy-ready startup prompt.
+**Purpose:** Enable a new AI agent to continue the project without access to the previous chat. See [CONTINUATION_CONTEXT.md](CONTINUATION_CONTEXT.md) for canonical state, [AGENT_OPERATING_PROTOCOL.md](AGENT_OPERATING_PROTOCOL.md) for required operating procedures and [NEXT_AGENT_PROMPT.md](NEXT_AGENT_PROMPT.md) for a copy-ready startup prompt.
 
-> Always re-fetch `main`. The SHA above is a historical audit baseline, not a guarantee of the current HEAD.
+> Always re-fetch `main`. The SHA above is a historical implementation audit baseline, not the current HEAD.
 
 ## 1. Read these files first
 
-0. `docs/CONTINUATION_CONTEXT.md` — canonical project state, owner expectations, confirmed decisions, recent work and explicit unknowns.
-0. `docs/NEXT_AGENT_PROMPT.md` — copy-ready instructions for a new coding agent.
-0. `docs/WORK_LOG.md` — durable milestone history and handoff corrections.
-
 1. `AGENTS.md` — mandatory repository and safety rules.
-2. `README.md` and `docs/DOCUMENTATION_INDEX.md` — entry point and document map.
-3. `docs/GETTING_STARTED.md` and `docs/CLI_REFERENCE.md` — setup and actual commands.
-4. `docs/PRODUCT_SPEC.md` — intended product and acceptance criteria.
-5. `docs/IMPLEMENTATION_AUDIT.md` — honest implementation state at the audit baseline.
-6. `docs/NEXT_AGENT_PLAN.md` — ordered engineering work.
-7. `docs/DEVELOPMENT_WORKFLOW.md` and `docs/TESTING_AND_CI.md` — engineering and verification rules.
-8. `docs/VISION.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/THREAT_MODEL.md`, `docs/DATA_GOVERNANCE.md`, `docs/DATA_MODEL.md`, `docs/AGENT_POLICY.md`, `docs/OPERATING_RULES.md`, `docs/LIMITATIONS.md`, `docs/PROJECT_STATUS.md`.
-9. Relevant phase documents, integration guidance and decision records.
+2. `docs/CONTINUATION_CONTEXT.md` — stable product context, decisions, implementation reality and next priority.
+3. `docs/AGENT_OPERATING_PROTOCOL.md` — session lifecycle, evidence levels, failure records and handoff rules.
+4. `docs/NEXT_AGENT_PROMPT.md` — copy-ready instructions for a new coding agent.
+5. `docs/SESSION_STATE_TEMPLATE.md` — use for substantial task tracking.
+6. `docs/WORK_LOG.md` — chronological project milestones.
+7. `README.md` and `docs/DOCUMENTATION_INDEX.md` — entry point and document map.
+8. `docs/GETTING_STARTED.md` and `docs/CLI_REFERENCE.md` — setup and actual commands.
+9. `docs/PRODUCT_SPEC.md`, `docs/IMPLEMENTATION_AUDIT.md`, `docs/PROJECT_STATUS.md` and `docs/NEXT_AGENT_PLAN.md`.
+10. `docs/DEVELOPMENT_WORKFLOW.md`, `docs/TESTING_AND_CI.md`, and relevant architecture, security, data, phase and decision docs.
 
-If any document conflicts with the current code, inspect the code and tests. Correct stale documents. Do not preserve inaccurate claims for consistency.
+If any document conflicts with current code, inspect the code and tests. Correct stale documents. Do not preserve inaccurate claims for consistency.
 
 ## 2. Owner expectations
 
 The owner expects implementation, not architecture-only progress.
 
-When asked to continue, start, or implement:
+When asked to continue, start or implement:
 - inspect the repository;
 - write working application code;
 - connect the feature to a real user workflow;
@@ -39,9 +36,11 @@ When asked to continue, start, or implement:
 - verify output;
 - update documentation after the feature works.
 
-Do not substitute interfaces, plans, placeholder files or Markdown for implementation. Do not report a phase as complete because its design, interfaces or unit tests exist.
+Do not substitute interfaces, plans, placeholders or Markdown for implementation. Do not report a phase as complete because its design, interfaces or unit tests exist.
 
-The owner has explicitly criticised the previous work because it spent too much time on architecture, contracts, documentation and foundations without delivering the expected working product. The correction is to prioritise complete, visible workflows. The first is full GitHub repository inventory.
+The owner has explicitly criticised earlier work for spending too much time on architecture, contracts and documentation without delivering complete user-visible workflows. The correction is to prioritise end-to-end features. The first is full GitHub repository inventory.
+
+Follow the [agent operating protocol](AGENT_OPERATING_PROTOCOL.md) at every session start and end. Keep stable context, chronological history and active task state separate. Record failures and unknowns. Use evidence labels. Never let a handoff claim exceed what source, tests, CI or live verification prove.
 
 ## 3. Product definition
 
@@ -82,7 +81,7 @@ The complete requirements are in `docs/PRODUCT_SPEC.md`.
 - Prefer local and low-cost operation. Do not add paid services without a clear reason.
 - Avoid premature microservices, Kubernetes, graph databases, event streaming and custom agent frameworks.
 
-## 5. Actual implementation at the audit baseline
+## 5. Actual implementation at the historical audit baseline
 
 The repository contains real Python code and tests. It is not empty. Main modules include:
 - `cli.py`, `config.py`, `models.py`, `errors.py`
@@ -95,7 +94,7 @@ Tests cover adapter contracts, CLI discovery, durable security, GitHub/local dis
 
 However, most capabilities are local foundations, not production systems. The project has no dashboard, network API, production identity provider, production secrets manager, agent sandbox, production write adapter, scheduler, background worker, remote backup or alert service.
 
-Read `docs/IMPLEMENTATION_AUDIT.md` for the feature-by-feature status. Do not infer a complete workflow from the presence of a module.
+Read `docs/IMPLEMENTATION_AUDIT.md` for feature-by-feature status. Do not infer a complete workflow from the presence of a module. Re-audit code on current `main` before implementation.
 
 ## 6. GitHub access — critical clarification
 
@@ -112,13 +111,13 @@ The application needs its own runtime credential on the machine where its CLI ru
 
 The provider registry is local SQLite. It does not fetch anything by itself.
 
-No live complete inventory scan is recorded at the audit baseline. Therefore do not say that the owner's other repositories are connected, imported, indexed or monitored.
+No live complete inventory scan is recorded at the historical audit baseline. Do not say that the owner's other repositories are connected, imported, indexed or monitored.
 
 The first implementation milestone must deliver an account-wide, read-only inventory with pagination, completeness reporting, idempotent repeat scans, rename detection and safe partial-scan behaviour. See `docs/NEXT_AGENT_PLAN.md`.
 
 ## 7. Historical engineering context
 
-The recent implementation work focused on:
+Earlier implementation work focused on:
 - strict provider-neutral observation and batch contracts;
 - validation of provider slug, metadata, timestamps, classifications and statuses;
 - duplicate provider-native identity checks;
@@ -130,15 +129,7 @@ The recent implementation work focused on:
 - routing CLI ingestion through `ProviderRegistry.record_adapter_batch`;
 - tests and documentation for those foundations.
 
-Relevant commits on the previous history:
-- `e55d0815d16c1f7f71581634e1d3b41e1f310404` — initial shared adapter contract strengthening and handoff.
-- `1b351a6e87b94aa02e14240a411640fff1444feb` — linked handoff and related updates.
-- `2563757c876d8a4577cd0a036bad63bc6c915fe6` — intermediate commit; CI exposed missing registry method.
-- `1488edd31515edb24c31e7ed536dab6c9c5bcd9d` — added missing registry method and routed CLI through it.
-
-The CI run previously associated with `1488edd...` was reported successful with 101 tests. Re-check current CI; do not rely on historical status as proof of present health.
-
-A prior branch audit found no open PRs and five historical extra branches considered safe to delete. The GitHub connector did not expose a branch deletion action, so manual deletion was recommended. Keep `main` as the only active branch. Re-audit before any branch cleanup.
+Historical implementation commits and investigations are recorded in `docs/WORK_LOG.md`. Re-fetch current `main` before treating any old SHA as current.
 
 ## 8. Security and operational limits
 
@@ -157,21 +148,7 @@ A prior branch audit found no open PRs and five historical extra branches consid
 - Never blindly retry an external action after timeout or ambiguous result. Reconcile provider state first.
 - Never expose secrets in chat, code, docs, logs, command arguments or test fixtures.
 
-## 9. Required engineering workflow
-
-1. Re-fetch latest `main` SHA.
-2. Read `AGENTS.md` and relevant docs.
-3. Inspect exact source files and tests.
-4. State scope, assumptions and risks for substantial work.
-5. Work directly on `main`; do not create branches or PRs for routine work.
-6. Use small, scoped commits. Do not force-push, reset, rewrite history or move `main` backwards.
-7. Before updating `main`, use an expected-SHA lease. If it fails, re-fetch and inspect.
-8. Run relevant tests and the full suite where practical.
-9. Verify CI for the exact commit SHA.
-10. Update the implementation audit, project status, handoff and next-agent plan after meaningful milestones.
-11. Report user-visible capability, exact commands, changed files, tests, CI, live integration evidence and remaining gaps.
-
-## 10. Verification commands
+## 9. Verification commands
 
 From the repository root:
 ```bash
@@ -182,21 +159,21 @@ odp --help
 
 Use temporary directories and disposable databases for operational command tests. Do not point restore or destructive experiments at live data.
 
-## 11. Immediate next task
+## 10. Immediate next task
 
 **Deliver the working GitHub account inventory.**
 
 Do not start a dashboard, GitLab adapter, agent runtime or more generic infrastructure first.
 
-The acceptance criteria are in `docs/NEXT_AGENT_PLAN.md` and `docs/PRODUCT_SPEC.md`. The owner must be able to run a documented command, import every repository available to the configured GitHub identity, see whether the scan completed, inspect the inventory, and repeat the scan without duplicates or unsafe deletion.
+The acceptance criteria are in `docs/NEXT_AGENT_PLAN.md` and `docs/PRODUCT_SPEC.md`. The owner must be able to run a documented command, import every repository available to the configured GitHub identity, see whether the scan completed, inspect the inventory and repeat the scan without duplicates or unsafe deletion.
 
-## 12. Source-of-truth order
+## 11. Source-of-truth order
 
 1. Latest source and tests on `main`.
 2. `AGENTS.md` and security/policy requirements.
-3. `docs/PRODUCT_SPEC.md`.
+3. `docs/PRODUCT_SPEC.md` and accepted decision records.
 4. `docs/IMPLEMENTATION_AUDIT.md` and current status documents.
-5. This handoff and next-agent plan.
+5. Continuation context, active task record and work log.
 6. Historical chat transcripts or AI summaries.
 
-Update this file after each major milestone. Keep it factual. Never put credentials or private secrets in handoff documentation.
+When in doubt, mark the fact unknown and ask. Never invent it.
