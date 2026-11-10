@@ -1,12 +1,17 @@
-"""Operator CLI. Commands are local and read-only except explicit backup/restore."""
+"""Operator CLI. External discovery is read-only and requires explicit scope."""
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
-from .operations import (OperationsError, create_backup, health_check, restore_backup, verify_backup, consistency_check, resolve_interrupted_action)
+from .discovery_adapters import GitHubDiscoveryAdapter, LocalFilesystemDiscoveryAdapter
+from .github_discovery import DiscoveryError, GitHubReadOnlyClient
+from .operations import (OperationsError, create_backup, health_check, restore_backup,
+                         verify_backup, consistency_check, resolve_interrupted_action)
+from .provider_registry import ProviderRegistry
 
 
 def _databases(values: list[str]) -> dict[str, Path]:
@@ -47,7 +52,58 @@ def build_parser() -> argparse.ArgumentParser:
     resolve.add_argument("--observed-revision", required=True)
     resolve.add_argument("--evidence", required=True)
     resolve.add_argument("--operator-id", required=True)
+
+    local = commands.add_parser("discover-local", help="scan one explicitly selected local directory")
+    local.add_argument("--root", required=True)
+    local.add_argument("--db", required=True, help="separate provider registry SQLite file")
+    local.add_argument("--max-depth", type=int, default=8)
+    local.add_argument("--max-entries", type=int, default=10_000)
+
+    github = commands.add_parser("discover-github", help="read allowlisted GitHub repository metadata")
+    github.add_argument("--allow", action="append", required=True, metavar="OWNER/REPOSITORY")
+    github.add_argument("--db", required=True, help="separate provider registry SQLite file")
+    github.add_argument("--token-env", default="ODP_GITHUB_TOKEN",
+                        help="environment variable containing a least-privilege token")
+    github.add_argument("--max-pages", type=int, default=10)
+    github.add_argument("--timeout", type=int, default=10)
     return parser
+
+
+def _discover_local(args) -> int:
+    root = Path(args.root).expanduser().resolve(strict=True)
+    db_path = Path(args.db).expanduser().resolve(strict=False)
+    if db_path == root or root in db_path.parents:
+        raise ValueError("provider registry database must be outside the scanned root")
+    adapter = LocalFilesystemDiscoveryAdapter(
+        root, max_depth=args.max_depth, max_entries=args.max_entries
+    )
+    batch = adapter.discover()
+    registry = ProviderRegistry(db_path)
+    ids = registry.record_batch_atomic(batch.observations)
+    print(json.dumps({
+        "provider": "localfs", "resources_recorded": len(ids),
+        "partial": batch.partial, "warnings": list(batch.warnings),
+        "registry": str(db_path),
+    }, indent=2))
+    return 3 if batch.partial else 0
+
+
+def _discover_github(args) -> int:
+    token = os.environ.get(args.token_env, "")
+    if not token.strip():
+        raise ValueError(f"required token environment variable is not set: {args.token_env}")
+    client = GitHubReadOnlyClient(
+        token, set(args.allow), max_pages=args.max_pages, timeout=args.timeout
+    )
+    batch = GitHubDiscoveryAdapter(client).discover()
+    registry = ProviderRegistry(args.db)
+    ids = registry.record_batch_atomic(batch.observations)
+    print(json.dumps({
+        "provider": "github", "resources_recorded": len(ids),
+        "partial": batch.partial, "warnings": list(batch.warnings),
+        "registry": str(Path(args.db)),
+    }, indent=2))
+    return 3 if batch.partial else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -68,7 +124,25 @@ def main(argv: list[str] | None = None) -> int:
             paths = restore_backup(args.backup_dir, args.output)
             print(json.dumps({"restored": [str(p) for p in paths]}, indent=2))
             return 0
-    except (ValueError, FileExistsError, OperationsError, OSError) as exc:
+        if args.command == "consistency":
+            result = consistency_check({
+                "security": args.security_db, "registry": args.registry_db,
+                "orchestration": args.orchestration_db, "intelligence": args.intelligence_db,
+            })
+            print(json.dumps(result, indent=2))
+            return 0 if result.get("consistent") else 2
+        if args.command == "resolve-action":
+            result = resolve_interrupted_action(
+                args.security_db, args.orchestration_db, args.action_id, args.outcome,
+                args.observed_revision, args.evidence, args.operator_id,
+            )
+            print(json.dumps(result, indent=2))
+            return 0
+        if args.command == "discover-local":
+            return _discover_local(args)
+        if args.command == "discover-github":
+            return _discover_github(args)
+    except (ValueError, FileExistsError, OperationsError, DiscoveryError, OSError) as exc:
         print(f"odp: {exc}", file=sys.stderr)
         return 2
     return 2

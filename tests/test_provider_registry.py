@@ -30,7 +30,7 @@ class ProviderRegistryTests(unittest.TestCase):
             local = LocalFilesystemDiscoveryAdapter(root).discover()
             for batch in (github, local):
                 self.assertFalse(batch.partial)
-                registry.record_batch(batch.observations)
+                registry.record_batch_atomic(batch.observations)
             rows = registry.list_resources()
             self.assertEqual({row["provider"] for row in rows}, {"github", "localfs"})
             private_repo = next(row for row in rows if row["provider"] == "github")
@@ -62,6 +62,30 @@ class ProviderRegistryTests(unittest.TestCase):
                 registry.record(ResourceObservation("test", "two", "repo", "two",
                     "public", "test://two", now, canonical_uri="test://same"))
 
+    def test_batch_write_is_atomic_on_collision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = ProviderRegistry(Path(tmp) / "providers.sqlite3")
+            now = datetime.now(timezone.utc)
+            first = ResourceObservation("test", "one", "repo", "one",
+                "public", "test://one", now, canonical_uri="test://shared")
+            second = ResourceObservation("test", "two", "repo", "two",
+                "public", "test://two", now, canonical_uri="test://shared")
+            with self.assertRaises(RegistryError):
+                registry.record_batch_atomic((first, second))
+            self.assertEqual(registry.list_resources(), [])
+
+    def test_stable_ids_and_observation_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = ProviderRegistry(Path(tmp) / "providers.sqlite3")
+            now = datetime(2026, 11, 10, tzinfo=timezone.utc)
+            first = registry.record(ResourceObservation("test", "native-1", "repo", "sample",
+                "internal", "test://source", now, metadata={"count": 1}))
+            second = registry.record(ResourceObservation("test", "native-1", "repo", "sample",
+                "internal", "test://source", now + timedelta(minutes=1), metadata={"count": 2}))
+            self.assertEqual(first, second)
+            self.assertEqual(len(registry.list_resources()), 1)
+            self.assertEqual(registry.list_resources()[0]["metadata"], {"count": 2})
+
     def test_contract_rejects_naive_time_and_non_json_metadata(self):
         with self.assertRaises(ValueError):
             ResourceObservation("test", "id", "file", "name", "internal",
@@ -79,7 +103,3 @@ class ProviderRegistryTests(unittest.TestCase):
             db.close()
             with self.assertRaises(RegistryError):
                 ProviderRegistry(path)
-
-
-if __name__ == "__main__":
-    unittest.main()

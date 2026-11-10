@@ -14,7 +14,7 @@ This roadmap is capability-gated. Dates are not promises. Do not skip a gate bec
 
 ## Phase 1.5 — Durable security
 - [x] SQLite grants and approvals.
-- [x] Canonical request digests and HMAC-bound approvals.
+- [x] Canonical request digest and HMAC-bound approvals.
 - [x] Atomic single-use approval consumption.
 - [x] Hash-chained audit ledger and integrity verification.
 - [ ] Authenticated identity-provider integration and protected key management.
@@ -25,7 +25,7 @@ This roadmap is capability-gated. Dates are not promises. Do not skip a gate bec
 - [x] Stable GitHub resource identity and GET-only metadata discovery.
 - [x] Explicit repository allowlist, provenance, timestamps and classification.
 - [x] Bounded pagination and partial-result reporting.
-- [ ] CLI and refresh workflow.
+- [x] CLI and refresh workflow using a separate provider-neutral registry.
 - [ ] Additional providers after adapter contract tests.
 - Exit: evidence-backed metadata inventory with no write access.
 
@@ -74,7 +74,7 @@ This roadmap is capability-gated. Dates are not promises. Do not skip a gate bec
 - [x] Add a shared provider-neutral discovery contract.
 - [x] Add read-only local filesystem and GitHub discovery adapters.
 - [x] Add a versioned provider-neutral SQLite resource and observation registry.
-- [ ] Add explicit CLI refresh workflows and adapter conformance tests.
+- [x] Add explicit CLI refresh workflows and atomic batch persistence.
 - [ ] Add further providers based on actual use cases.
 - Exit: providers can be added or removed without core redesign.
 

@@ -11,7 +11,6 @@ from typing import Iterable
 
 from .provider_contracts import ResourceObservation, utc_iso
 
-
 SCHEMA_VERSION = 1
 
 
@@ -47,94 +46,103 @@ class ProviderRegistry:
             if version > SCHEMA_VERSION:
                 raise RegistryError("database schema is newer than this application")
             if version == 0:
-                db.execute("BEGIN IMMEDIATE")
-                try:
-                    db.executescript("""
-                    CREATE TABLE IF NOT EXISTS provider_resources (
-                      resource_id TEXT PRIMARY KEY,
-                      provider TEXT NOT NULL,
-                      provider_resource_id TEXT NOT NULL,
-                      resource_type TEXT NOT NULL,
-                      display_name TEXT NOT NULL,
-                      canonical_uri TEXT,
-                      classification TEXT NOT NULL,
-                      enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled=0),
-                      UNIQUE(provider, provider_resource_id)
-                    );
-                    CREATE TABLE IF NOT EXISTS provider_observations (
-                      observation_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                      resource_id TEXT NOT NULL REFERENCES provider_resources(resource_id),
-                      source_uri TEXT NOT NULL,
-                      observed_at TEXT NOT NULL,
-                      status TEXT NOT NULL,
-                      payload_hash TEXT NOT NULL,
-                      metadata_json TEXT NOT NULL
-                    );
-                    CREATE INDEX IF NOT EXISTS idx_provider_observations_latest
-                      ON provider_observations(resource_id, observation_id DESC);
-                    PRAGMA user_version=1;
-                    """)
-                    db.commit()
-                except Exception:
-                    db.rollback()
-                    raise
+                db.executescript("""
+                BEGIN IMMEDIATE;
+                CREATE TABLE IF NOT EXISTS provider_resources (
+                  resource_id TEXT PRIMARY KEY,
+                  provider TEXT NOT NULL,
+                  provider_resource_id TEXT NOT NULL,
+                  resource_type TEXT NOT NULL,
+                  display_name TEXT NOT NULL,
+                  canonical_uri TEXT,
+                  classification TEXT NOT NULL,
+                  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled=0),
+                  UNIQUE(provider, provider_resource_id)
+                );
+                CREATE TABLE IF NOT EXISTS provider_observations (
+                  observation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  resource_id TEXT NOT NULL REFERENCES provider_resources(resource_id),
+                  source_uri TEXT NOT NULL,
+                  observed_at TEXT NOT NULL,
+                  status TEXT NOT NULL,
+                  payload_hash TEXT NOT NULL,
+                  metadata_json TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_provider_observations_latest
+                  ON provider_observations(resource_id, observation_id DESC);
+                PRAGMA user_version=1;
+                COMMIT;
+                """)
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version != SCHEMA_VERSION:
+                raise RegistryError("provider registry migration did not reach the expected schema")
 
     @staticmethod
     def _resource_id(provider: str, native_id: str) -> str:
         digest = hashlib.sha256((provider + ":" + native_id).encode("utf-8")).hexdigest()[:32]
         return "res_" + digest
 
-    def record(self, observation: ResourceObservation) -> str:
-        resource_id = self._resource_id(observation.provider, observation.provider_resource_id)
-        observed_at = utc_iso(observation.observed_at)
+    @staticmethod
+    def _prepare(observation: ResourceObservation) -> tuple:
+        if not isinstance(observation, ResourceObservation):
+            raise ValueError("all items must be ResourceObservation instances")
         metadata_json = json.dumps(observation.metadata, sort_keys=True, separators=(",", ":"),
-                                    ensure_ascii=False, allow_nan=False)
+                                   ensure_ascii=False, allow_nan=False)
+        return (
+            ProviderRegistry._resource_id(observation.provider, observation.provider_resource_id),
+            observation.provider, observation.provider_resource_id, observation.resource_type,
+            observation.display_name, observation.canonical_uri, observation.classification,
+            observation.source_uri, utc_iso(observation.observed_at), observation.status,
+            observation.payload_hash, metadata_json,
+        )
+
+    @staticmethod
+    def _insert(db: sqlite3.Connection, row: tuple) -> str:
+        (resource_id, provider, native_id, resource_type, display_name, canonical_uri,
+         classification, source_uri, observed_at, status, payload_hash, metadata_json) = row
+        collision = db.execute(
+            """SELECT resource_id FROM provider_resources
+               WHERE provider=? AND canonical_uri=? AND provider_resource_id<>?""",
+            (provider, canonical_uri, native_id),
+        ).fetchone() if canonical_uri else None
+        if collision:
+            raise RegistryError("canonical URI collision; manual identity review is required")
+        db.execute(
+            """INSERT INTO provider_resources
+               (resource_id,provider,provider_resource_id,resource_type,display_name,
+                canonical_uri,classification,enabled)
+               VALUES(?,?,?,?,?,?,?,0)
+               ON CONFLICT(provider,provider_resource_id) DO UPDATE SET
+                resource_type=excluded.resource_type, display_name=excluded.display_name,
+                canonical_uri=excluded.canonical_uri, classification=excluded.classification""",
+            (resource_id, provider, native_id, resource_type, display_name,
+             canonical_uri, classification),
+        )
+        db.execute(
+            """INSERT INTO provider_observations
+               (resource_id,source_uri,observed_at,status,payload_hash,metadata_json)
+               VALUES(?,?,?,?,?,?)""",
+            (resource_id, source_uri, observed_at, status, payload_hash, metadata_json),
+        )
+        return resource_id
+
+    def record(self, observation: ResourceObservation) -> str:
+        return self.record_batch_atomic((observation,))[0]
+
+    def record_batch(self, observations: Iterable[ResourceObservation]) -> tuple[str, ...]:
+        return self.record_batch_atomic(observations)
+
+    def record_batch_atomic(self, observations: Iterable[ResourceObservation]) -> tuple[str, ...]:
+        rows = tuple(self._prepare(item) for item in observations)
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                collision = db.execute(
-                    """SELECT resource_id FROM provider_resources
-                       WHERE provider=? AND canonical_uri=? AND provider_resource_id<>?""",
-                    (observation.provider, observation.canonical_uri,
-                     observation.provider_resource_id),
-                ).fetchone() if observation.canonical_uri else None
-                if collision:
-                    raise RegistryError("canonical URI collision; manual identity review is required")
-                db.execute(
-                    """INSERT INTO provider_resources
-                       (resource_id,provider,provider_resource_id,resource_type,display_name,
-                        canonical_uri,classification,enabled)
-                       VALUES(?,?,?,?,?,?,?,0)
-                       ON CONFLICT(provider,provider_resource_id) DO UPDATE SET
-                        resource_type=excluded.resource_type,
-                        display_name=excluded.display_name,
-                        canonical_uri=excluded.canonical_uri,
-                        classification=excluded.classification""",
-                    (resource_id, observation.provider, observation.provider_resource_id,
-                     observation.resource_type, observation.display_name,
-                     observation.canonical_uri, observation.classification),
-                )
-                db.execute(
-                    """INSERT INTO provider_observations
-                       (resource_id,source_uri,observed_at,status,payload_hash,metadata_json)
-                       VALUES(?,?,?,?,?,?)""",
-                    (resource_id, observation.source_uri, observed_at, observation.status,
-                     observation.payload_hash, metadata_json),
-                )
+                resource_ids = tuple(self._insert(db, row) for row in rows)
                 db.commit()
+                return resource_ids
             except Exception:
                 db.rollback()
                 raise
-        return resource_id
-
-    def record_batch(self, observations: Iterable[ResourceObservation]) -> tuple[str, ...]:
-        # Validate the full batch before writing any item. Each record remains
-        # independently committed; callers can use record_batch_atomic below
-        # when all-or-nothing semantics are required.
-        items = tuple(observations)
-        if not all(isinstance(item, ResourceObservation) for item in items):
-            raise ValueError("all items must be ResourceObservation instances")
-        return tuple(self.record(item) for item in items)
 
     def list_resources(self, *, now: datetime | None = None) -> list[dict[str, object]]:
         current = now or datetime.now(timezone.utc)

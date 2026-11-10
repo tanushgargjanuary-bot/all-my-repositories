@@ -15,16 +15,20 @@
 - GET-only GitHub repository metadata client.
 - Explicit repository allowlist required before persistence.
 - Pagination host validation, bounded page count and rate-limit partial-result reporting.
-- Legacy GitHub-specific SQLite resource registry with provenance, payload hash and freshness.
+- CLI refresh workflow using a separate provider-neutral registry.
+- Legacy GitHub-specific SQLite resource registry retained for compatibility.
 - Private resources classified as confidential. All resources remain disabled.
 - No source code import, mirroring or external write operation.
 
 ## Phase 8 — Provider integrations (initial)
 - Shared provider-neutral observation contract.
 - Versioned SQLite provider registry with stable provider-native identity and append-only observations.
+- Atomic batch persistence and schema-version checks.
 - GitHub adapter maps existing GET-only metadata discovery into the shared contract.
 - Local filesystem adapter maps bounded metadata-only scans into the same contract.
-- Local scans require explicit roots, skip symbolic links, and report partial results.
+- CLI requires explicit local roots and explicit GitHub repository allowlists.
+- GitHub token is read from a runtime environment variable.
+- Local scans skip symbolic links, collect metadata only, and report partial results.
 - All discovered resources remain disabled.
 - The provider-neutral registry is separate from the legacy GitHub registry. No destructive migration has been performed.
 
