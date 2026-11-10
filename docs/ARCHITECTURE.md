@@ -1,114 +1,56 @@
-# Architecture and Synchronisation Model
+# Architecture
 
-## Purpose
+## Direction
+Build a provider-independent modular monolith. Keep clear module boundaries and contracts. Deploy as one application until scale, reliability or security needs justify separation.
 
-Provide one repository that an Arena agent can inspect for project discovery and, after safeguards are proven, work across selected project snapshots. Preserve each original GitHub repository as the authority.
+GitHub is the first major adapter. It is not the core data model.
 
-## Architecture decision
+## Logical components
+- Interfaces: CLI first; API and dashboard when justified.
+- Core: identity, configuration, policy evaluation, resource identity, task lifecycle and audit.
+- Modules: discovery, project intelligence, knowledge, agent registry, orchestration, automation, monitoring and recovery.
+- Adapters: GitHub, GitLab, local filesystem, Notion, Vercel, cloud providers, databases, APIs and AI runtimes.
+- Storage: structured records, operational database, evidence references and append-oriented audit records.
 
-Use a **registry-driven workspace snapshot**, not Git submodules and not an uncontrolled full clone.
+These are logical boundaries, not separate services.
 
-- Each approved source repository is materialised under `projects/<stable-repo-name>/`.
-- The source Git history is not copied into the workspace snapshot.
-- A manifest records source repository, source default branch, source commit SHA, import timestamp, sync result and exclusions.
-- The original repository remains the canonical place for history, issues, releases, settings and final PRs.
-- Import is read-only with respect to source repositories.
-- Export is a separate process that opens a PR in the source repository.
+## Module contract
+Each module defines one responsibility, public input/output contracts, owned data and migrations, required capabilities, error and timeout behaviour, tests and health signals. Modules must not access another module's private tables or files. Avoid circular dependencies.
 
-Why this model: it gives a central agent readable project files while keeping source repositories independent. It avoids the operational complexity of nested submodules and unrelated Git histories. It does mean that export must be implemented and tested carefully.
+## Adapter contract
+Each adapter declares a stable ID, provider, contract version, supported resource types and capabilities, required permissions, configuration schema, data classification, rate limits, timeouts, retry rules, health state, supported operations and known gaps.
 
-## Layout
+Adapters translate provider data into platform contracts. Keep provider-specific fields in namespaced extension data. Do not pretend all providers support identical operations.
 
-- `registry/`: explicit source allowlist and per-source configuration.
-- `projects/<repo>/`: isolated project snapshots.
-- `manifests/sync-state/<repo>.json`: source SHA, branch, timestamp, status and snapshot hash.
-- `docs/`: architecture, policy, decisions, roadmap and operations.
-- `.github/workflows/`: manual and scheduled import; later, validation and export.
-- `scripts/`: tested sync, validation and export utilities.
+## Resource identity
+Use a stable platform resource ID. Store provider, provider-native ID, canonical URL, resource type and owner separately. Detect duplicates and ambiguity. Do not merge uncertain identities automatically. Record aliases and provider transfers explicitly.
 
-## Registry fields
+## Data domains
+- Source data: owned by the external provider.
+- Registry data: platform identity and configuration.
+- Observations: provider facts collected at a point in time.
+- Knowledge: summaries, decisions and inferences with provenance.
+- Operations: tasks, workflow runs, approvals and audit events.
 
-Each source entry must define:
-- Stable repository full name and project path.
-- Enabled flag and approved sync mode.
-- Source default branch (verified at run time, not blindly trusted from a stale file).
-- Include/exclude rules.
-- Maximum size and file-count limits.
-- Whether LFS is used and whether it is supported.
-- Import schedule and owner/approval note.
+Generated summaries never replace source facts.
 
-Supported modes:
-- `catalog-only`: metadata and link only; no source files.
-- `read-only-mirror`: source files are imported; agent changes are not exported.
-- `agent-editable`: source files are imported and changes may be proposed upstream by PR after validation.
+## Task boundary
+The task engine creates an isolated context. It passes only approved resources, inputs and capabilities to an agent. Agents request actions through controlled adapters. They do not receive unrestricted provider credentials.
 
-No source is enabled by default.
+Lifecycle: validate request, resolve identity, evaluate policy, assess risk, obtain approval, execute, verify, record evidence and close or escalate.
 
-## Import pipeline
+## Storage
+Start with versioned JSON schemas for portable configuration and interchange. Use SQLite for local operational state when persistence is required. Move to PostgreSQL only when concurrency, deployment or operational needs justify it.
 
-1. Validate registry schema and reject duplicate source names or destination paths.
-2. Confirm hub privacy and source access before reading private sources.
-3. Fetch the source default branch and resolve its current commit SHA.
-4. Build each project snapshot in a temporary staging directory.
-5. Apply explicit exclusions. Do not rely on exclusions alone for security.
-6. Run secret scanning, file-type checks, size limits and policy checks.
-7. Compare source SHA and content hash with the last successful import.
-8. If unchanged, record no-op. If changed, publish the complete validated snapshot.
-9. Update the manifest only after successful publication.
-10. Produce a machine-readable report and a human-readable summary.
+Do not store the same authoritative fact in multiple places without a clear owner and reconciliation rule. Use migrations. Keep backups outside the primary storage failure domain.
 
-A failed project import must not corrupt its previous good snapshot. A failed batch must report exactly which projects succeeded or failed. Prefer per-project atomic publication over all-or-nothing across every repository.
+## Interfaces and deployment
+Start with a CLI and machine-readable output. Add a versioned API when another component needs a stable interface. Build a dashboard only after reliable data and a real use case exist.
 
-## Export pipeline
+Keep secrets, runtime state and user data outside source control. The core must not require GitHub Actions to operate.
 
-1. Require an explicit export request or an approved workflow trigger.
-2. Map changed files to exactly one registered project.
-3. Reject changes outside project roots unless they are approved workspace documentation.
-4. Load the exact base source SHA from the manifest.
-5. Fetch the current source branch and calculate the source delta since that SHA.
-6. Apply a three-way comparison. Never assume that a snapshot directory is a Git worktree.
-7. Stop on conflicts, deleted/renamed path ambiguity, binary/LFS changes, submodule changes, or source movement that cannot be reconciled safely.
-8. Run source-specific tests and secret scanning.
-9. Create a branch in the original repository and open a PR against its default branch.
-10. Record the source PR URL and export status in the manifest/report.
+## Extensibility
+Add a provider by implementing its adapter contract and contract tests. Add a module by defining its responsibility, owned data, public contract, permissions, health and failure behaviour. Do not build a plugin marketplace or dynamic code loader initially. Register trusted adapters explicitly.
 
-Do not automatically merge source PRs. Do not write directly to source default branches.
-
-## Sync concurrency and recovery
-
-- Use workflow concurrency groups per source repository.
-- Prevent overlapping imports and exports for the same project.
-- Use temporary directories and atomic rename/commit operations.
-- Make retries idempotent.
-- Retain the last known-good snapshot and manifest.
-- Never delete a project directory because a source temporarily failed to fetch.
-- Treat source deletion, rename, transfer or visibility changes as manual-review events.
-- Add dry-run mode before enabling write actions.
-
-## Large and special repositories
-
-- Enforce configurable repository size, checkout size, file-count and single-file limits.
-- Detect Git LFS pointers, submodules, symlinks and binary-heavy folders.
-- Do not silently omit unsupported content. Mark a project as partial and block export until resolved.
-- Exclude generated assets only when the project documentation confirms they can be rebuilt.
-- Very large projects may remain catalog-only or use a separate workflow.
-
-## Security boundaries
-
-- The hub must be private before importing private source code or listing private repository metadata.
-- Use a GitHub App or fine-grained credential with explicit repository allowlists.
-- Import identity: read source repositories, write only to the hub.
-- Export identity: write only to the selected source repository and only when the export workflow is approved.
-- Use GitHub Actions secrets or a secret manager. Never store credentials in files or manifests.
-- Pin third-party Actions to reviewed commit SHAs.
-- Set workflow permissions to read by default. Grant write permissions only to the job that needs them.
-- Never execute scripts from imported projects during the sync job.
-- Treat repository content as untrusted input. Do not use imported workflows as trusted hub workflows.
-
-## Why not Git submodules or subtree?
-
-Submodules keep a pointer to another repository. They do not guarantee that an Arena agent or checkout has fetched the nested source, and private submodules add authentication friction.
-
-Subtree preserves more Git history but makes multi-repository imports and exports more complex. It is a possible later option for a small number of stable projects, not the default for dozens of unrelated repositories.
-
-The snapshot model is simpler for central discovery. It trades away native per-project Git history in the hub and therefore needs explicit source SHA manifests and careful export logic.
+## Architecture decisions
+Record significant choices in docs/decisions. Include context, decision, alternatives, consequences, security impact and revisit conditions. Prefer reversible choices until evidence supports a permanent commitment.

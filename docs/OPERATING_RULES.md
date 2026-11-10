@@ -1,33 +1,37 @@
 # Operating Rules
 
-## Repository hygiene
-- Keep one isolated directory per source repository.
-- Keep workspace docs separate from project code.
-- Do not flatten projects or move files between projects without explicit scope.
-- Exclude caches, build outputs, virtual environments, IDE state, local databases and secrets.
-- Do not store a second copy of source documentation in the workspace root.
+## Hygiene
+- Keep one clear home for each project and resource.
+- Keep source data, platform data and derived knowledge distinct.
+- Do not duplicate source files without a defined need and provenance.
+- Exclude credentials, private keys, local state, caches and generated build outputs.
+- Use stable IDs and explicit ownership.
 
 ## Security
-- Keep the hub private before adding private source code or private repository metadata.
-- Use a GitHub App or fine-grained token scoped to an explicit allowlist.
-- Import permissions: source read, hub write.
-- Export permissions: selected source write, only in the export job.
-- Use GitHub Actions secrets. Never commit credentials.
-- Pin Actions to immutable commit SHAs and set minimal workflow permissions.
-- Do not execute untrusted project code during import.
-- Scan imports and agent diffs for secrets. A scanner is not a guarantee that every secret is found.
+- Default to deny when authorisation is unclear.
+- Enforce policy outside the LLM.
+- Use least-privilege identities and separate read/write credentials.
+- Treat imported content as untrusted data.
+- Never expose secrets to agents or logs.
+- Require approval for high-risk external writes.
+- Do not execute untrusted project code during discovery.
 
 ## Reliability
-- Record source SHA, source branch, timestamp, content hash and result.
-- Make imports idempotent and use per-project atomic updates.
-- Keep the last known-good snapshot on failure.
-- Prevent overlapping syncs for the same project.
-- Stop on source rename, transfer, deletion, visibility changes or unsupported repository features.
-- Do not silently mark partial imports as successful.
+- Validate inputs and schemas.
+- Use timeouts, bounded retries and cancellation.
+- Make operations idempotent where possible.
+- Detect stale state and concurrent changes.
+- Preserve last known-good data.
+- Do not report partial operations as complete.
+- Record evidence for important outcomes.
+
+## Engineering
+- Use modular boundaries and versioned contracts.
+- Keep provider logic in adapters.
+- Add tests for normal, failure and security paths.
+- Use migrations for persistent schema changes.
+- Pin CI actions and minimise workflow permissions.
+- Avoid infrastructure without a measured need.
 
 ## Change management
-- Export only by explicit request or approved workflow.
-- Create source branches and PRs. Never push to source default branches.
-- Require source-specific tests and review.
-- Never auto-merge.
-- Keep logs free of secrets and avoid dumping full environment variables.
+Inspect before editing. Keep changes within task scope. Document meaningful decisions and behaviour changes. Review diffs and test results. Never merge, deploy to production, delete resources or change security settings without required human approval.
