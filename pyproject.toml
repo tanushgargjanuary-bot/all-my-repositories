@@ -9,5 +9,8 @@ description = "Core policy and configuration foundation for a personal digital o
 requires-python = ">=3.11"
 dependencies = []
 
+[project.scripts]
+odp = "odp_core.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
