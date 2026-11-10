@@ -23,8 +23,7 @@
 ## Phase 3 — Project intelligence and knowledge
 - Deterministic profiles from registry snapshots.
 - Explicit verified, observed, inferred, unknown and outdated claim states.
-- Evidence references include source URL, observation time and payload hash.
-- SQLite knowledge entries for decisions, investigations, lessons and failures.
+- Evidence references and SQLite knowledge entries.
 - Typed project relationships.
 - No source-code scanning, LLM analysis, automatic refresh or provider writes.
 
@@ -44,10 +43,22 @@
 - Execution outcomes recorded in the audit ledger.
 - No production provider write adapter or credential integration.
 
+## Phase 6 — Operations and recovery
+- Read-only SQLite health checks.
+- Consistent online backups with versioned manifests, SHA-256 checksums and integrity checks.
+- Backup verification and non-destructive restore into a new directory.
+- Automatic interrupted-action recovery, cross-store consistency checks, remote backup, retention and alert delivery remain future work.
+
+## Phase 7 — Interfaces and automation
+- Local CLI for health, backup, backup verification and restore.
+- JSON output and stable exit codes.
+- Versioned API, scheduler, background worker and dashboard deferred until concrete client and recovery requirements exist.
+
 ## Critical limitations
 - Host authentication and approval-key lifecycle remain external responsibilities.
 - Adapter deadlines and cancellation are cooperative, not hard process isolation.
 - SQLite supports one host, not distributed coordination.
-- A crash can leave an action requiring manual reconciliation.
+- Interrupted external actions still require manual reconciliation. Never retry blindly.
 - Agent/task and security state are separate SQLite stores.
 - No production sandbox, provider write adapter, secret manager or production deployment exists.
+- CLI access is controlled by the local operating system, not by platform authentication.

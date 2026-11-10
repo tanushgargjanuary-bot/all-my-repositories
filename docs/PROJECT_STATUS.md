@@ -1,6 +1,6 @@
 # Project Status
 
-**Status:** Phases 0–5 implemented foundations; provider execution remains disabled  
+**Status:** Phases 0–7 foundations implemented; production execution remains disabled  
 **Last reviewed:** 2026-11-10  
 **Default branch:** main  
 **Repository visibility:** Private
@@ -10,13 +10,10 @@
 - Deterministic policy core and durable SQLite grants, approvals and audit chain.
 - Read-only GitHub metadata discovery and resource registry.
 - Evidence-backed project profiles and knowledge store.
-- Agent registry with capabilities, limits and allowlists.
-- Task contracts, lifecycle, deadlines, budgets and optimistic version checks.
-- Trusted-host authentication interface for owner and agent roles.
-- Adapter-mediated execution contract with policy and approval gate.
-- Source revision preconditions, idempotency keys and single-host resource locks.
-- Adapter-defined result verification and execution audit records.
-- Unit tests and read-only CI.
+- Agent registry, task contracts and controlled execution foundations.
+- SQLite health checks and verified online backups.
+- Backup manifests with SHA-256 checksums and non-destructive restore.
+- Local operator CLI with JSON output and stable exit codes.
 
 ## Not enabled
 - Production identity provider or session management.
@@ -24,7 +21,9 @@
 - Any production provider write adapter.
 - Agent code sandbox or process isolation.
 - Multi-host coordination or distributed locks.
-- Automated recovery of interrupted actions.
+- Automated interrupted-action reconciliation or cross-store repair.
+- Remote backup, retention automation or alert delivery.
+- Network API, scheduler, background worker or dashboard.
 - Production deployment or production credentials.
 
 ## Security boundaries
@@ -34,9 +33,11 @@
 - Agents never receive provider credentials.
 - Adapter timeouts are cooperative. Use process isolation for untrusted or potentially stuck code.
 - A provider may complete an action even if the client times out. Reconcile before retry.
-- SQLite stores are single-host. Backups and cross-store recovery need explicit procedures.
+- SQLite stores are single-host. Protect database files and backups with OS permissions and encrypted storage.
+- CLI commands run with local OS permissions. Do not expose the CLI as a network service.
+- Restore creates a new directory and does not replace live databases.
 
 ## Next
-Phase 6: operations, recovery, health monitoring, backup/restore, budget accounting and abandoned-action reconciliation. Production execution remains blocked until the listed identity, key-management and sandbox controls exist.
+Phase 8: add integrations only for demonstrated use cases. Before production execution, complete trusted authentication, key management, sandboxing, provider-side idempotency, reconciliation and disposable-resource integration tests.
 
 **Documentation is not enforcement.**

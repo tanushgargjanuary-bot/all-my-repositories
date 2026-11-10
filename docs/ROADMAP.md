@@ -42,7 +42,7 @@ This roadmap is capability-gated. Dates are not promises. Do not skip a gate bec
 - [x] Define task contracts and lifecycle.
 - [x] Add resource/action allowlists and owner-controlled cancellation.
 - [x] Bind durable grants to assigned agent identities.
-- [ ] Production identity-provider integration and per-agent concurrency enforcement.
+- [ ] Production identity-provider integration and per-agent concurrency enforcement across processes.
 - Exit: tasks cannot exceed registered agent scope. Production identity remains a prerequisite.
 
 ## Phase 5 — Controlled execution foundations
@@ -55,19 +55,19 @@ This roadmap is capability-gated. Dates are not promises. Do not skip a gate bec
 - Exit: local adapter contract is testable. External writes remain disabled until security prerequisites pass.
 
 ## Phase 6 — Operations and recovery
-- [ ] Add backups and tested restore procedures.
-- [ ] Add health monitoring and alerts.
-- [ ] Add cost and usage budgets.
-- [ ] Add retention and deletion workflows.
-- [ ] Reconcile interrupted actions and cross-store consistency.
-- Exit: critical data can be restored and failures are visible.
+- [x] Add read-only SQLite health checks.
+- [x] Add consistent online backups with checksums and integrity verification.
+- [x] Add restore into a new directory without overwriting existing data.
+- [ ] Cross-store consistency checks and safe interrupted-action reconciliation.
+- [ ] Remote backup, retention/deletion controls and alert delivery.
+- Exit: SQLite snapshots can be verified and restored to a separate location; full recovery remains incomplete.
 
 ## Phase 7 — Automation and interfaces
-- [ ] Add manual CLI workflows.
-- [ ] Add a versioned API only when needed.
-- [ ] Add scheduling after manual workflows are reliable.
-- [ ] Add a dashboard only when reliable data and use cases exist.
-- Exit: automation is bounded, observable and easy to stop.
+- [x] Add local manual CLI workflows for health, backup, verification and restore.
+- [ ] Add a versioned API when a second client needs it and authentication is ready.
+- [ ] Add scheduling after manual workflows have safe cancellation, recovery and alerts.
+- [ ] Add a dashboard after reliable data and use cases exist.
+- Exit: local operator workflows are scriptable. Network and scheduled automation remain disabled.
 
 ## Phase 8 — Expand integrations
 - [ ] Add providers based on actual use cases.
