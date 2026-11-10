@@ -1,26 +1,22 @@
-# Phase 1 Implementation Status
+# Implementation Status
 
-## Implemented and locally tested
-- Python package structure and project metadata.
-- Validated environment configuration with bounded numeric limits.
-- Typed actors, resources, task grants, approvals and action requests.
-- Deterministic policy engine with deny-by-default behaviour.
-- Actor, resource, task, action, data-class, expiry and cost checks.
-- Restricted data blocked from the general task engine.
-- Exact-request approval checks for actions outside the automatic read/local-draft allowlist.
-- Approval replay prevention within one running process.
-- Audited authorization wrapper with an in-memory development sink.
-- CI workflow with read-only repository permission and pinned action revisions.
+## Phase 1 — Technical foundation
+- Python package, validated configuration, typed models and deterministic deny-by-default policy core.
+- Unit tests and minimal read-only CI.
 
-## Not implemented
-- Persistent grant, approval or audit storage.
-- Authentication of human approvers or agents.
-- Cryptographic canonicalisation and signing of approval payloads.
-- Durable, append-only or tamper-resistant audit storage.
-- Secret manager integration.
-- Adapter execution and external provider writes.
-- Process isolation, sandboxing, rate limiting and distributed concurrency control.
-- Production deployment and backup/restore.
+## Phase 1.5 — Durable security
+- SQLite grants and approvals.
+- Canonical request digest and HMAC approval verification.
+- Atomic single-use approval consumption.
+- Hash-chained audit ledger with integrity verification.
+- Restart, concurrency, expiry, tampering and mismatch tests.
 
-## Security warning
-The current code is a local policy core. It is not a production authorization service. Do not connect production credentials or enable production writes. The in-memory replay cache resets on process restart. A production implementation must use durable storage, authenticated identities, atomic approval consumption and protected audit storage.
+## Phase 2 — Resource discovery
+Not yet implemented in this change.
+
+## Critical limitations
+- Host authentication is an integration contract, not implemented login. The host must derive actor IDs from a trusted identity provider.
+- HMAC key distribution, rotation and secure storage are external responsibilities.
+- SQLite is single-host. It does not provide multi-host coordination.
+- Hash chaining detects accidental or unsophisticated edits. It is not tamper-proof against a privileged database administrator.
+- No external write executor, production credentials, agent runtime or production deployment exists.
