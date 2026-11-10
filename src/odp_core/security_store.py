@@ -57,6 +57,8 @@ class SecurityStore:
 
     def __init__(self, path: str | Path):
         self.path = str(path)
+        if self.path == ":memory:":
+            raise ValueError("durable security state requires a file-backed SQLite database")
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self._init_db()

@@ -21,6 +21,8 @@ class ResourceRegistry:
         if freshness.total_seconds() <= 0:
             raise ValueError("freshness must be positive")
         self.path = str(path)
+        if self.path == ":memory:":
+            raise ValueError("resource registry requires a file-backed SQLite database")
         self.freshness = freshness
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)

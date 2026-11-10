@@ -4,28 +4,39 @@ This roadmap is capability-gated. Dates are not promises. Do not skip a gate bec
 
 ## Phase 0 — Governance and foundation
 - [x] Confirm private repository visibility.
-- [x] Inspect existing foundation branch and PR.
-- [ ] Update and review the foundation PR documentation.
-- [ ] Approve vision, architecture, security, data and agent policies.
-- [ ] Record initial architecture decisions and project status.
-- [ ] Add lightweight documentation and repository checks.
-- Exit: consistent documents, explicit scope, no enabled source sync, no autonomous write authority.
+- [x] Define vision, architecture, security, data and agent policies.
+- [x] Record initial architecture decisions and project status.
+- [x] Establish repository documentation and agent operating rules.
+- Exit: explicit scope, no enabled source sync, no autonomous write authority.
 
 ## Phase 1 — Technical skeleton
-- [ ] Select runtime and packaging approach.
-- [ ] Define module boundaries and versioned contracts.
-- [ ] Add validated configuration, logging, errors and health reporting.
-- [ ] Add test and CI structure with minimal permissions.
-- [ ] Add schema versioning and migration strategy.
-- Exit: reproducible local setup, tested core contracts and safe configuration.
+- [x] Select Python 3.11+ and standard-library-first packaging.
+- [x] Define initial core package and policy boundaries.
+- [x] Add validated configuration, typed models and errors.
+- [x] Add unit tests and CI with read-only permissions and pinned actions.
+- [ ] Add formal schema versioning and migration management.
+- Exit: reproducible local tests and safe initial policy contracts.
+
+## Phase 1.5 — Durable security
+- [x] Persist task grants and approvals in SQLite.
+- [x] Canonicalise request payloads and bind approvals with HMAC.
+- [x] Consume approvals atomically and prevent replay after restart.
+- [x] Add a hash-chained audit ledger and integrity verification.
+- [x] Test concurrency, expiry, mismatch, tampering and restart behaviour.
+- [ ] Add authenticated identity-provider integration and protected key management.
+- [ ] Anchor audit checkpoints outside the local database.
+- Exit: durable single-host policy state; host authentication and key protection remain external requirements.
 
 ## Phase 2 — Resource registry and discovery
-- [ ] Define stable resource identity and provider mapping.
-- [ ] Implement read-only GitHub discovery.
-- [ ] Record provenance, timestamps, freshness and visibility.
-- [ ] Detect duplicates and ambiguous identities.
-- [ ] Add rate-limit handling and partial-result reporting.
-- Exit: evidence-backed inventory with no write access.
+- [x] Define stable GitHub resource identity.
+- [x] Implement GET-only GitHub metadata discovery.
+- [x] Require an explicit repository allowlist.
+- [x] Record provenance, timestamps, freshness and visibility.
+- [x] Detect canonical URL identity collisions.
+- [x] Bound pagination and report rate-limit/partial results.
+- [ ] Add operator-facing CLI and refresh workflow.
+- [ ] Add more providers only after adapter contract tests.
+- Exit: evidence-backed, metadata-only inventory with no write access.
 
 ## Phase 3 — Project intelligence and knowledge
 - [ ] Generate project profiles from evidence.
@@ -70,4 +81,4 @@ This roadmap is capability-gated. Dates are not promises. Do not skip a gate bec
 - Exit: providers can be added or removed without core redesign.
 
 ## First release boundary
-Governance, a tested technical skeleton and read-only resource inventory. No repository mirroring, autonomous agents, production deployment, automatic merges, large dashboard or distributed infrastructure.
+Governance, tested policy foundations and read-only resource inventory. No repository mirroring, autonomous agents, production deployment, automatic merges, large dashboard or distributed infrastructure.

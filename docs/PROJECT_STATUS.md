@@ -1,31 +1,36 @@
 # Project Status
 
-**Status:** Governance and architecture foundation  
+**Status:** Phase 2 complete; project intelligence is next  
 **Last reviewed:** 2026-11-10  
 **Default branch:** main  
 **Repository visibility:** Private (verified from GitHub metadata)
 
-## Current facts
-- The repository contains planning and governance documents.
-- Work is delivered through an open foundation pull request.
-- No application runtime or operational database exists.
-- No source repository is enabled for mirroring or synchronisation.
-- No agent has autonomous external write authority.
-- The inventory is a dated snapshot, not a live or guaranteed complete inventory.
+## Implemented
+- Governance, architecture and operating policies.
+- Python 3.11+ technical foundation and deterministic deny-by-default policy core.
+- SQLite-backed grants and approval records.
+- Canonical request digests and HMAC-bound approvals.
+- Atomic single-use approval consumption.
+- Hash-chained audit records with integrity verification.
+- Read-only GitHub repository metadata discovery with an explicit allowlist.
+- SQLite resource registry with stable provider IDs, observation provenance, visibility classification and freshness.
+- Bounded pagination and partial-result reporting.
+- Unit tests and read-only CI with pinned actions.
 
-## Current work
-- Align documents with the Personal Digital Operations Platform vision.
-- Establish security, data governance and agent operating rules.
-- Keep the first implementation small and testable.
+## Security boundaries
+- Host authentication is not implemented. The host must derive actor IDs from a trusted identity provider.
+- HMAC key protection and rotation remain host responsibilities.
+- SQLite supports a single host, not distributed coordination.
+- Local audit hash chains are not immutable against privileged administrators.
+- GitHub token permissions must be least-privilege and verified by the owner.
+- All discovered resources remain disabled. No source code is mirrored.
+- No external write executor, production credentials, agent runtime or production deployment exists.
 
-## External actions
-- Review and merge the foundation PR manually.
-- Configure branch protection and repository security settings through the account owner.
-- Configure secrets or GitHub App access only when a specific workflow is approved.
-- Do not enable source sync until its design, credentials and failure tests are complete.
+## Current next work
+Phase 3: project intelligence and evidence-backed project profiles. Profiles must distinguish verified facts, observations, inferences, unknowns and outdated information.
 
 ## Status vocabulary
-- Implemented: code or configuration exists and has been verified.
+- Implemented: code or configuration exists and has passed the stated checks.
 - Documented: a policy or design is recorded but software does not enforce it.
 - Planned: accepted future work.
 - Blocked: requires an external action or unresolved decision.

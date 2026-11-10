@@ -23,6 +23,10 @@ class DiscoveryTests(unittest.TestCase):
                 "archived":False,"html_url":"https://github.com/"+name,
                 "description":"test","owner":{"login":"owner"}}
 
+    def test_registry_rejects_ephemeral_memory_database(self):
+        with self.assertRaises(ValueError):
+            ResourceRegistry(":memory:")
+
     def test_requires_token_and_explicit_allowlist(self):
         with self.assertRaises(ValueError):
             GitHubReadOnlyClient("", {"owner/repo"})
