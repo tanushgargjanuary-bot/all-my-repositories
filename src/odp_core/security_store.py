@@ -81,6 +81,10 @@ class SecurityStore:
               grant_json TEXT NOT NULL, expires_at TEXT NOT NULL,
               created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS resources (
+              resource_id TEXT PRIMARY KEY, classification TEXT NOT NULL,
+              active INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS approvals (
               approval_id TEXT PRIMARY KEY, approver_id TEXT NOT NULL,
               task_id TEXT NOT NULL, actor_id TEXT NOT NULL,
@@ -96,13 +100,30 @@ class SecurityStore:
             CREATE INDEX IF NOT EXISTS idx_approvals_task ON approvals(task_id);
             """)
 
+    def put_resource(self, resource_id: str, classification: str, active: bool = True) -> None:
+        if not resource_id or classification not in {"public", "internal", "confidential", "restricted"}:
+            raise ValueError("invalid resource identity or classification")
+        with closing(self._connect()) as db:
+            db.execute("""INSERT INTO resources(resource_id,classification,active) VALUES(?,?,?)
+              ON CONFLICT(resource_id) DO UPDATE SET classification=excluded.classification,
+              active=excluded.active""", (resource_id, classification, int(active)))
+
+    def get_resource(self, resource_id: str) -> dict[str, Any] | None:
+        with closing(self._connect()) as db:
+            row = db.execute("SELECT resource_id,classification,active FROM resources WHERE resource_id=?",
+                             (resource_id,)).fetchone()
+        if row is None:
+            return None
+        return {"resource_id": row["resource_id"], "classification": row["classification"],
+                "active": bool(row["active"])}
+
     def put_grant(self, task_id: str, actor_id: str, grant: dict[str, Any],
                   expires_at: datetime, now: datetime | None = None) -> None:
         if not task_id or not actor_id:
             raise ValueError("task_id and actor_id are required")
         expiry = _utc(expires_at)
         created = _utc(now or datetime.now(timezone.utc))
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.execute("""INSERT INTO grants VALUES(?,?,?,?,?)
               ON CONFLICT(task_id) DO UPDATE SET actor_id=excluded.actor_id,
               grant_json=excluded.grant_json, expires_at=excluded.expires_at,
