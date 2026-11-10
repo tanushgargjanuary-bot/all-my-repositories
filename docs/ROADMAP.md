@@ -32,7 +32,6 @@ This roadmap is capability-gated. Dates are not promises. Do not skip a gate bec
 ## Phase 3 — Project intelligence and knowledge
 - [x] Evidence-backed project profiles and claim states.
 - [x] Knowledge entries and typed relationships.
-- [x] Stale and future-observation rules.
 - [ ] Authenticated author identity, relationship endpoint validation and schema migrations.
 - [ ] Source-tree, dependency, CI and test-health analyzers.
 - Exit: profiles trace to observations; unsupported claims remain unknown.
@@ -72,9 +71,11 @@ This roadmap is capability-gated. Dates are not promises. Do not skip a gate bec
 - Exit: supported local operator workflows are scriptable. Network and scheduled automation remain disabled.
 
 ## Phase 8 — Expand integrations
-- [ ] Add providers based on actual use cases.
-- [ ] Require adapter contract and security tests.
-- [ ] Measure reliability and maintenance cost.
+- [x] Add a shared provider-neutral discovery contract.
+- [x] Add read-only local filesystem and GitHub discovery adapters.
+- [x] Add a versioned provider-neutral SQLite resource and observation registry.
+- [ ] Add explicit CLI refresh workflows and adapter conformance tests.
+- [ ] Add further providers based on actual use cases.
 - Exit: providers can be added or removed without core redesign.
 
 ## First release boundary

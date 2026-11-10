@@ -1,4 +1,3 @@
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,7 +11,7 @@ class LocalDiscoveryTests(unittest.TestCase):
             root = Path(tmp)
             (root / "a.txt").write_text("secret-content", encoding="utf-8")
             (root / "folder").mkdir()
-            (root / "folder" / "b.bin").write_bytes(b"\x00\x01")
+            (root / "folder" / "b.bin").write_bytes(b"\\x00\\x01")
             result = LocalFilesystemDiscovery(root).scan()
             self.assertFalse(result.partial)
             self.assertEqual(
@@ -47,6 +46,7 @@ class LocalDiscoveryTests(unittest.TestCase):
             try:
                 (root / "escape").symlink_to(outside, target_is_directory=True)
             except (OSError, NotImplementedError):
+                (outside / "private.txt").unlink()
                 outside.rmdir()
                 self.skipTest("symlink creation is not available")
             try:
@@ -79,6 +79,15 @@ class LocalDiscoveryTests(unittest.TestCase):
             self.assertTrue(result.partial)
             self.assertEqual(len(result.entries), 2)
             self.assertIn("entry limit reached; scan is incomplete", result.warnings)
+
+    def test_exact_entry_limit_is_complete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("a", "b"):
+                (root / name).write_text(name)
+            result = LocalFilesystemDiscovery(root, max_entries=2).scan()
+            self.assertFalse(result.partial)
+            self.assertEqual(len(result.entries), 2)
 
     def test_rejects_invalid_limits_and_empty_root(self):
         with tempfile.TemporaryDirectory() as tmp:

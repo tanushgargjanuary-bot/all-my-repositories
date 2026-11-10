@@ -1,9 +1,4 @@
-"""Bounded, read-only local filesystem discovery.
-
-This adapter records filesystem metadata only. It never opens or reads file
-contents, follows symbolic links, executes files, or persists observations.
-Callers must supply each root explicitly.
-"""
+"""Bounded, read-only local filesystem discovery."""
 from __future__ import annotations
 
 import os
@@ -37,13 +32,13 @@ class LocalFilesystemDiscovery:
 
     def __init__(self, root: str | Path, *, max_depth: int = 8,
                  max_entries: int = 10_000):
-        supplied = Path(root).expanduser()
-        if not str(root).strip():
+        if not isinstance(root, (str, Path)) or not str(root).strip():
             raise LocalDiscoveryError("an explicit non-empty scan root is required")
         if not 1 <= max_depth <= 64:
             raise LocalDiscoveryError("max_depth must be between 1 and 64")
         if not 1 <= max_entries <= 100_000:
             raise LocalDiscoveryError("max_entries must be between 1 and 100000")
+        supplied = Path(root).expanduser()
         try:
             info = supplied.lstat()
         except OSError as exc:
@@ -64,47 +59,50 @@ class LocalFilesystemDiscovery:
 
         while pending:
             directory, depth = pending.pop()
+            subdirectories: list[Path] = []
             try:
-                children = sorted(os.scandir(directory), key=lambda item: item.name.casefold())
+                with os.scandir(directory) as children:
+                    for child in children:
+                        try:
+                            if child.is_symlink():
+                                warnings.append("symbolic links were skipped")
+                                continue
+                            metadata = child.stat(follow_symlinks=False)
+                        except OSError:
+                            warnings.append("one or more entries changed or could not be inspected")
+                            partial = True
+                            continue
+
+                        if stat.S_ISDIR(metadata.st_mode):
+                            kind, size = "directory", None
+                        elif stat.S_ISREG(metadata.st_mode):
+                            kind, size = "file", metadata.st_size
+                        else:
+                            warnings.append("non-regular filesystem entries were skipped")
+                            continue
+
+                        # Probe one valid item beyond the limit. This avoids
+                        # falsely marking an exactly-full scan as incomplete.
+                        if len(entries) >= self.max_entries:
+                            partial = True
+                            warnings.append("entry limit reached; scan is incomplete")
+                            return LocalDiscoveryResult(
+                                str(self.root), tuple(entries), partial,
+                                tuple(dict.fromkeys(warnings))
+                            )
+
+                        relative = Path(child.path).relative_to(self.root).as_posix()
+                        entries.append(FilesystemEntry(relative, kind, size, metadata.st_mtime_ns))
+                        if kind == "directory":
+                            if depth < self.max_depth:
+                                subdirectories.append(Path(child.path))
+                            else:
+                                partial = True
+                                warnings.append("depth limit reached; scan is incomplete")
             except OSError:
                 warnings.append("one or more directories could not be read")
                 partial = True
                 continue
-
-            subdirectories: list[Path] = []
-            for child in children:
-                if child.is_symlink():
-                    warnings.append("symbolic links were skipped")
-                    continue
-                try:
-                    metadata = child.stat(follow_symlinks=False)
-                except OSError:
-                    warnings.append("one or more entries changed or could not be inspected")
-                    partial = True
-                    continue
-
-                if stat.S_ISDIR(metadata.st_mode):
-                    kind = "directory"
-                    size = None
-                elif stat.S_ISREG(metadata.st_mode):
-                    kind = "file"
-                    size = metadata.st_size
-                else:
-                    warnings.append("non-regular filesystem entries were skipped")
-                    continue
-
-                relative = Path(child.path).relative_to(self.root).as_posix()
-                entries.append(FilesystemEntry(relative, kind, size, metadata.st_mtime_ns))
-                if len(entries) >= self.max_entries:
-                    partial = True
-                    warnings.append("entry limit reached; scan is incomplete")
-                    return LocalDiscoveryResult(str(self.root), tuple(entries), partial, tuple(dict.fromkeys(warnings)))
-                if kind == "directory":
-                    if depth < self.max_depth:
-                        subdirectories.append(Path(child.path))
-                    else:
-                        partial = True
-                        warnings.append("depth limit reached; scan is incomplete")
             pending.extend((path, depth + 1) for path in reversed(subdirectories))
 
         entries.sort(key=lambda item: item.relative_path.casefold())
