@@ -37,6 +37,10 @@ class DurableSecurityTests(unittest.TestCase):
             digest=digest, expires_at=expiry, signature=sig)
         return {"approval_id":approval_id, "approver_id":"owner", "signature":sig}
 
+    def test_memory_database_is_rejected_for_durable_security(self):
+        with self.assertRaises(ValueError):
+            SecurityStore(":memory:")
+
     def test_digest_is_order_independent(self):
         a = request_digest(task_id="t1", actor_id="a", resource_id="r",
             action="merge", payload={"x":1,"y":2}, cost_units=2)
