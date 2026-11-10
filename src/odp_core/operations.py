@@ -30,7 +30,7 @@ def _sha256(path: Path) -> str:
 
 def _integrity(path: Path) -> None:
     try:
-        with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             rows = db.execute("PRAGMA integrity_check").fetchall()
             if rows != [("ok",)]:
                 raise OperationsError(f"SQLite integrity check failed: {path.name}")
