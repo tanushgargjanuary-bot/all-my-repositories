@@ -276,14 +276,15 @@ class OrchestrationStore:
             db.commit()
 
     def finish_action(self, action_id: str, status: str, result: Any, evidence_hash: str,
-                      now: datetime) -> None:
+                      now: datetime, release_lock: bool = True) -> None:
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             changed=db.execute("""UPDATE action_runs SET status=?,result_json=?,evidence_hash=?,updated_at=?
               WHERE action_id=? AND status='running'""",
               (status,json.dumps(result,sort_keys=True,default=str),evidence_hash,_time(now),action_id)).rowcount
             if changed != 1: db.rollback(); raise TaskConflict("action is no longer running")
-            db.execute("DELETE FROM resource_locks WHERE action_id=?",(action_id,))
+            if release_lock:
+                db.execute("DELETE FROM resource_locks WHERE action_id=?",(action_id,))
             db.commit()
 
 
@@ -439,7 +440,10 @@ class ExecutionService:
             return ActionResult(action_id,"succeeded",result,True,evidence_hash)
         except Exception as exc:
             digest="sha256:"+hashlib.sha256(str(exc).encode()).hexdigest()
-            try: self.store.finish_action(action_id,"failed",{"error":type(exc).__name__},digest,datetime.now(timezone.utc))
+            try:
+                self.store.finish_action(action_id,"reconciliation_required",
+                    {"error_type":type(exc).__name__},digest,datetime.now(timezone.utc),
+                    release_lock=False)
             finally:
                 self.security.append_audit({"actor_id":principal.subject,"task_id":task_id,
                     "resource_id":resource_id,"action":action,"action_id":action_id,
