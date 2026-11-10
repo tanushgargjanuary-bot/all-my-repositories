@@ -21,14 +21,15 @@
 - No source code import, mirroring or external write operation.
 
 ## Phase 8 — Provider integrations (initial)
-- Shared provider-neutral observation contract.
+- Shared runtime-checkable provider-neutral discovery protocol.
+- Validated observations and batches with provider matching, unique native IDs, finite bounded JSON metadata, classification, timestamps and partial-state consistency.
+- Runtime adapter-boundary validation through `validate_adapter_batch`.
+- Reusable conformance tests for GitHub and local filesystem adapters.
 - Versioned SQLite provider registry with stable provider-native identity and append-only observations.
 - Atomic batch persistence and schema-version checks.
-- GitHub adapter maps existing GET-only metadata discovery into the shared contract.
-- Local filesystem adapter maps bounded metadata-only scans into the same contract.
-- CLI requires explicit local roots and explicit GitHub repository allowlists.
+- Explicit CLI requires local roots and GitHub repository allowlists.
 - GitHub token is read from a runtime environment variable.
-- Local scans skip symbolic links, collect metadata only, and report partial results.
+- Local scans skip symbolic links, collect metadata only and report partial results.
 - All discovered resources remain disabled.
 - The provider-neutral registry is separate from the legacy GitHub registry. No destructive migration has been performed.
 
@@ -74,3 +75,5 @@
 - Agent/task and security state are separate SQLite stores.
 - No production sandbox, provider write adapter, secret manager or production deployment exists.
 - CLI access is controlled by the local operating system, not by platform authentication.
+
+See `docs/AI_HANDOFF.md` for continuation instructions and the ordered next steps.

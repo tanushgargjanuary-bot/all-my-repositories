@@ -18,9 +18,13 @@ These are logical boundaries, not separate services.
 Each module defines one responsibility, public input/output contracts, owned data and migrations, required capabilities, error and timeout behaviour, tests and health signals. Modules must not access another module's private tables or files. Avoid circular dependencies.
 
 ## Adapter contract
-Each adapter declares a stable ID, provider, contract version, supported resource types and capabilities, required permissions, configuration schema, data classification, rate limits, timeouts, retry rules, health state, supported operations and known gaps.
+The shared discovery contract is defined in `src/odp_core/provider_contracts.py`. Every adapter declares a stable lowercase provider slug and implements the runtime-checkable `DiscoveryAdapter` protocol. Its `discover()` method returns a `DiscoveryBatch` of provider-matched `ResourceObservation` values.
 
-Adapters translate provider data into platform contracts. Keep provider-specific fields in namespaced extension data. Do not pretend all providers support identical operations.
+The batch and observation constructors validate shape, identity uniqueness, classification, status, timestamps, metadata and partial-state consistency. Call `validate_adapter_batch(adapter, batch)` immediately after discovery and before persistence. Use the reusable conformance tests in `tests/test_adapter_contract.py` for every provider.
+
+The contract validates data at the boundary. It is not a sandbox and cannot prove that adapter code has no hidden side effects. Keep provider-specific logic in adapters, review permissions separately and test provider-specific failure modes.
+
+Each adapter's documentation must state supported resource types, permissions, scopes, rate limits, timeouts, retry rules, data classification, operations, health behaviour and known gaps. Do not pretend all providers support identical operations.
 
 ## Resource identity
 Use a stable platform resource ID. Store provider, provider-native ID, canonical URL, resource type and owner separately. Detect duplicates and ambiguity. Do not merge uncertain identities automatically. Record aliases and provider transfers explicitly.
@@ -50,7 +54,10 @@ Start with a CLI and machine-readable output. Add a versioned API when another c
 Keep secrets, runtime state and user data outside source control. The core must not require GitHub Actions to operate.
 
 ## Extensibility
-Add a provider by implementing its adapter contract and contract tests. Add a module by defining its responsibility, owned data, public contract, permissions, health and failure behaviour. Do not build a plugin marketplace or dynamic code loader initially. Register trusted adapters explicitly.
+Add a provider by implementing its adapter contract, reusable conformance tests and provider-specific security tests. Add a module by defining its responsibility, owned data, public contract, permissions, health and failure behaviour. Do not build a plugin marketplace or dynamic code loader initially. Register trusted adapters explicitly.
+
+## Storage and migration boundaries
+The provider-neutral discovery registry is separate from the legacy GitHub registry. Do not merge or migrate them without a documented mapping, backup, dry run, collision analysis and explicit approval.
 
 ## Architecture decisions
 Record significant choices in docs/decisions. Include context, decision, alternatives, consequences, security impact and revisit conditions. Prefer reversible choices until evidence supports a permanent commitment.

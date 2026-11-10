@@ -42,12 +42,10 @@ class ProviderRegistryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             registry = ProviderRegistry(Path(tmp) / "providers.sqlite3")
             now = datetime(2026, 11, 10, tzinfo=timezone.utc)
-            obs = ResourceObservation("test", "native-1", "repo", "sample",
-                "internal", "test://source", now, metadata={"count": 1})
-            first = registry.record(obs)
+            first = registry.record(ResourceObservation("test", "native-1", "repo", "sample",
+                "internal", "test://source", now, metadata={"count": 1}))
             second = registry.record(ResourceObservation("test", "native-1", "repo", "sample",
-                "internal", "test://source", now + timedelta(minutes=1),
-                metadata={"count": 2}))
+                "internal", "test://source", now + timedelta(minutes=1), metadata={"count": 2}))
             self.assertEqual(first, second)
             self.assertEqual(len(registry.list_resources()), 1)
             self.assertEqual(registry.list_resources()[0]["metadata"], {"count": 2})
@@ -73,18 +71,6 @@ class ProviderRegistryTests(unittest.TestCase):
             with self.assertRaises(RegistryError):
                 registry.record_batch_atomic((first, second))
             self.assertEqual(registry.list_resources(), [])
-
-    def test_stable_ids_and_observation_history(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            registry = ProviderRegistry(Path(tmp) / "providers.sqlite3")
-            now = datetime(2026, 11, 10, tzinfo=timezone.utc)
-            first = registry.record(ResourceObservation("test", "native-1", "repo", "sample",
-                "internal", "test://source", now, metadata={"count": 1}))
-            second = registry.record(ResourceObservation("test", "native-1", "repo", "sample",
-                "internal", "test://source", now + timedelta(minutes=1), metadata={"count": 2}))
-            self.assertEqual(first, second)
-            self.assertEqual(len(registry.list_resources()), 1)
-            self.assertEqual(registry.list_resources()[0]["metadata"], {"count": 2})
 
     def test_contract_rejects_naive_time_and_non_json_metadata(self):
         with self.assertRaises(ValueError):
