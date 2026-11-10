@@ -24,6 +24,10 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 
 See [Getting Started](docs/GETTING_STARTED.md) for platform-specific setup.
 
+## New-agent handoff
+
+For a new AI coding agent, start with [the canonical continuation context](docs/CONTINUATION_CONTEXT.md), then use the [copy-ready startup prompt](docs/NEXT_AGENT_PROMPT.md). The [work log](docs/WORK_LOG.md) records durable project milestones. These files preserve explicit project context. They do not transfer credentials, connected-app permissions, local machine state or the exact prior chat transcript.
+
 ## Documentation
 
 Start with the [documentation index](docs/DOCUMENTATION_INDEX.md). For another AI agent, read these first:

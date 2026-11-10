@@ -2,9 +2,11 @@
 
 **Priority:** Deliver usable software. Do not expand architecture for its own sake.  
 **Branch policy:** Work directly on `main` only.  
-**Current baseline:** `1488edd31515edb24c31e7ed536dab6c9c5bcd9d` (re-fetch before use).
+**Historical implementation audit baseline:** `1488edd31515edb24c31e7ed536dab6c9c5bcd9d`. This is not the current branch head. Always fetch `main` before use.
 
 ## 1. First actions
+
+0. Read `docs/CONTINUATION_CONTEXT.md`, `docs/NEXT_AGENT_PROMPT.md` and `docs/WORK_LOG.md` before implementation. These preserve the latest handoff context and owner expectations.
 
 1. Read `AGENTS.md`.
 2. Read `docs/AI_HANDOFF.md`, `docs/IMPLEMENTATION_AUDIT.md`, `docs/PRODUCT_SPEC.md`, `docs/PROJECT_STATUS.md`, `docs/SECURITY.md` and `docs/LIMITATIONS.md`.

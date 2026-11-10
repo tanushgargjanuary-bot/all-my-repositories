@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-11 — Continuation handoff hardening
+
+- Added a canonical continuation context with confirmed product direction, owner expectations, implementation reality, current priority and explicit context-transfer limits.
+- Added a copy-ready startup prompt for a new AI coding agent.
+- Added a durable work log to preserve handoff-relevant milestones without storing sensitive chat transcripts.
+- Linked the continuation artifacts from the README, documentation index, AI handoff and next-agent plan.
+- Clarified that historical audit SHAs are not current branch heads.
+
 ## 2026-11-11 — Documentation and AI handoff expansion
 
 - Added a documentation index covering product, architecture, security, implementation, operations and decisions.

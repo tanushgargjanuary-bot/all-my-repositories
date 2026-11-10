@@ -3,12 +3,16 @@
 **Updated:** 2026-11-11  
 **Repository:** `tanushgargjanuary-bot/all-my-repositories` (private)  
 **Authoritative branch:** `main` only  
-**Baseline audited:** `1488edd31515edb24c31e7ed536dab6c9c5bcd9d`  
-**Purpose:** Enable a new AI agent to continue the project without access to the previous chat.
+**Historical implementation audit baseline:** `1488edd31515edb24c31e7ed536dab6c9c5bcd9d`  
+**Purpose:** Enable a new AI agent to continue the project without access to the previous chat. See [CONTINUATION_CONTEXT.md](CONTINUATION_CONTEXT.md) for the canonical state record and [NEXT_AGENT_PROMPT.md](NEXT_AGENT_PROMPT.md) for a copy-ready startup prompt.
 
 > Always re-fetch `main`. The SHA above is a historical audit baseline, not a guarantee of the current HEAD.
 
 ## 1. Read these files first
+
+0. `docs/CONTINUATION_CONTEXT.md` — canonical project state, owner expectations, confirmed decisions, recent work and explicit unknowns.
+0. `docs/NEXT_AGENT_PROMPT.md` — copy-ready instructions for a new coding agent.
+0. `docs/WORK_LOG.md` — durable milestone history and handoff corrections.
 
 1. `AGENTS.md` — mandatory repository and safety rules.
 2. `README.md` and `docs/DOCUMENTATION_INDEX.md` — entry point and document map.

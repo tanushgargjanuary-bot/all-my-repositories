@@ -4,6 +4,10 @@ Use this page to find the correct source of project context. The source code and
 
 ## Start here
 
+| [Continuation context](CONTINUATION_CONTEXT.md) | Canonical project state, owner expectations, decisions, limitations and next milestone. |
+| [New agent startup prompt](NEXT_AGENT_PROMPT.md) | Copy-ready instructions for a new AI coding agent. |
+| [Project work log](WORK_LOG.md) | Durable session milestones, corrections and open work. |
+
 | Document | Read when |
 |---|---|
 | [README](../README.md) | You need the repository summary, setup or entry point. |
