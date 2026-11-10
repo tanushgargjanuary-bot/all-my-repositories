@@ -1,33 +1,69 @@
 # Project Status
 
-**Status:** Local foundations for Phases 0–7 implemented; hosted operations and production execution remain disabled  
-**Last reviewed:** 2026-11-10  
+**Status:** Local implementation foundations exist; complete end-to-end product workflows remain incomplete.  
+**Last reviewed:** 2026-11-11  
+**Audited baseline:** `1488edd31515edb24c31e7ed536dab6c9c5bcd9d`  
 **Default branch:** main  
 **Repository visibility:** Private
 
-## Implemented
-- Governance, architecture, security and data policies.
-- Deterministic policy core and durable SQLite grants, approvals and audit chain.
-- Read-only GitHub metadata discovery and resource registry.
-- Evidence-backed project profiles and knowledge store.
-- Agent registry, task contracts and controlled execution foundations.
-- SQLite health checks and verified online backups.
-- Backup manifests with SHA-256 checksums and non-destructive restore.\n- Cross-store consistency inspection and explicit operator-verified action reconciliation.
-- Local operator CLI with JSON output and stable exit codes.
+## Summary
 
-## Not enabled
+This repository contains real Python application code, SQLite persistence, a local CLI and unit tests. It is not just architecture documentation.
+
+However, it is not yet the complete personal digital operations platform. In particular, there is no live account-wide GitHub inventory, automated repository source analysis, dashboard, network API, scheduler, background worker, production agent runtime, production write adapter or hosted deployment.
+
+The previous development sequence over-invested in architecture, contracts and foundations before delivering complete user-visible workflows. Future work must prioritise end-to-end features.
+
+## Implemented local foundations
+
+- Python package, configuration, models, CLI and tests.
+- Deterministic local policy core.
+- SQLite grants, approvals and hash-chained audit records.
+- Read-only GitHub metadata client with explicit repository allowlist.
+- Bounded, metadata-only local filesystem discovery.
+- Provider-neutral observation and batch contract.
+- GitHub and local discovery adapters.
+- Versioned provider-neutral SQLite registry with atomic batch persistence.
+- Evidence-backed project profiles, knowledge entries and typed relationships.
+- Agent registry, task contracts, resource/action scope and controlled execution foundations.
+- Local SQLite health checks, consistent backup, checksum verification and non-destructive restore.
+- Read-only cross-store consistency inspection and operator-verified interrupted-action resolution.
+
+These are local implementations and foundations. They must not be described as production-ready hosted services.
+
+## Not delivered as complete user workflows
+
+- Account-wide discovery of every repository accessible to the configured GitHub identity.
+- A live, complete, populated GitHub inventory.
+- Useful inventory list/search/show/refresh interface for the owner.
+- Repository source-tree, dependency, architecture, test, CI and security analysis.
+- Evidence-backed portfolio health and prioritisation views.
+- Cross-project search interface.
+- End-to-end delegation to external AI agents.
+- Production-safe development orchestration with a sandbox.
+- Network API, dashboard, scheduler, background worker, monitoring and alert delivery.
+- Remote backup and disaster recovery.
+
+## Not enabled / security prerequisites
+
 - Production identity provider or session management.
-- Production secrets manager or approval issuance UI.
+- Protected HMAC key storage and rotation.
+- Production secrets manager.
+- Agent code sandbox or hard process isolation.
 - Any production provider write adapter.
-- Agent code sandbox or process isolation.
 - Multi-host coordination or distributed locks.
 - Automated provider-state reconciliation. Operator verification is required; no blind retry is allowed.
-- Remote backup, retention automation or alert delivery.
-- Network API, scheduler, background worker or dashboard.
 - Production deployment or production credentials.
 
+## Critical GitHub clarification
+
+The application does not inherit the GitHub connection available to ChatGPT or another AI agent. It requires its own runtime credential. The current client calls the paginated repository-list endpoint but filters records through an explicit allowlist. No live full-account scan is recorded.
+
+The first priority is to deliver full read-only inventory with pagination, completeness reporting, idempotent repeat scans, rename detection and safe partial-scan behaviour.
+
 ## Security boundaries
-- A Principal must come only from the trusted host authenticator. Never build it from user-supplied role or actor fields.
+
+- A Principal must come only from a trusted host authenticator. Never build it from user-supplied role or actor fields.
 - Agent capability declarations do not prove trust.
 - The durable authorizer remains the final policy gate.
 - Agents never receive provider credentials.
@@ -36,8 +72,10 @@
 - SQLite stores are single-host. Protect database files and backups with OS permissions and encrypted storage.
 - CLI commands run with local OS permissions. Do not expose the CLI as a network service.
 - Restore creates a new directory and does not replace live databases.
+- All discovered resources remain disabled.
 
-## Next
-Phase 8: add integrations only for demonstrated use cases. Before production execution, complete trusted authentication, key management, sandboxing, provider-side idempotency, reconciliation and disposable-resource integration tests.
+## Next work
 
-**Documentation is not enforcement.**
+Follow [NEXT_AGENT_PLAN.md](NEXT_AGENT_PLAN.md). Deliver GitHub inventory first. Do not begin a dashboard, another provider adapter or an agent runtime before the inventory workflow works end-to-end.
+
+**Documentation is not enforcement. A design is not an implementation. A module is not a finished workflow.**

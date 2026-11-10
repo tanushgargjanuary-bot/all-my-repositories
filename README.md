@@ -1,26 +1,42 @@
 # Personal Digital Operations Platform — Core
 
-A private, provider-independent core for secure resource discovery, project intelligence and controlled operations.
+A private, provider-independent personal operations platform. The current repository contains local Python foundations and a CLI. It is not yet a complete hosted product or an automatically connected inventory of the owner's accounts.
 
-## Implemented
-- Deterministic, deny-by-default policy core and durable SQLite approvals/audit.
-- Read-only GitHub metadata discovery and evidence-backed resource registry.
-- Provider-neutral discovery contracts and versioned SQLite resource observations.
-- Read-only local filesystem and GitHub adapters.
-- Evidence-backed project profiles and structured knowledge.
-- Agent registry, task contracts, resource/action allowlists and controlled execution foundations.
-- Local operator CLI for SQLite health checks, verified backups, backup verification, non-destructive restore, cross-store consistency inspection and operator-verified action resolution.
+## Current implementation
+
+- Deterministic local policy and durable SQLite grants, approvals and audit records.
+- Read-only GitHub metadata discovery with an explicit repository allowlist.
+- Provider-neutral discovery contracts, GitHub/local adapters and a versioned SQLite registry.
+- Bounded metadata-only local filesystem discovery.
+- Evidence-backed project profile, knowledge and relationship foundations.
+- Agent registry, task contracts and controlled execution foundations.
+- Local CLI for discovery, health checks, backups, verification, restore, consistency inspection and operator-verified action resolution.
+
+**Important:** No live account-wide GitHub inventory scan is recorded. The application does not inherit ChatGPT's GitHub connection. It needs its own runtime credential. The current GitHub client filters results through an explicit allowlist.
 
 ## Install and test
+
 ```bash
 python -m pip install -e .
 odp --help
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
-The provider-neutral registry uses a separate SQLite file. Do not point it at an existing operational database. Local filesystem discovery requires an explicit root and collects metadata only. Protect the registry because paths and metadata can be sensitive.
+## Documentation for the next agent
+
+Read these before making changes:
+
+1. [AI handoff — complete continuation context](docs/AI_HANDOFF.md)
+2. [Product specification and acceptance criteria](docs/PRODUCT_SPEC.md)
+3. [Implementation audit — what exists and what does not](docs/IMPLEMENTATION_AUDIT.md)
+4. [Next agent execution plan](docs/NEXT_AGENT_PLAN.md)
+5. [Project status](docs/PROJECT_STATUS.md)
+6. [Architecture](docs/ARCHITECTURE.md)
+7. [Security](docs/SECURITY.md)
+8. [Limitations, risks and mitigations](docs/LIMITATIONS.md)
 
 ## Operations quick start
+
 ```bash
 odp health --db security=var/security.sqlite3 --db resources=var/resources.sqlite3
 odp backup --db security=var/security.sqlite3 --db resources=var/resources.sqlite3 --output backups/snapshot-001
@@ -31,9 +47,10 @@ odp consistency --security-db var/security.sqlite3 --registry-db var/registry.sq
 
 List each database explicitly. Backups contain sensitive operational data. Protect them with OS permissions and encrypted storage. Restore creates a new directory. It does not replace live databases.
 
-## Agent and execution security
+## Security boundary
+
 Authentication is supplied by a trusted host interface. The host must map verified sessions to owner or agent roles. Never accept roles or actor IDs from agent request fields. Agents do not receive provider credentials.
 
 The execution contract has no production provider adapter. It is not a sandbox. Adapter deadlines are cooperative. SQLite locks coordinate one host only. An interrupted external action needs reconciliation before retry.
 
-See [AI handoff and continuation context](docs/AI_HANDOFF.md), [Phase 8 integrations](docs/PHASE_8_INTEGRATIONS.md), [Phases 4 and 5](docs/PHASE_4_5_ORCHESTRATION.md), [Phases 6 and 7](docs/PHASE_6_7_OPERATIONS_AND_INTERFACES.md), and [Security](docs/SECURITY.md) for limits and prerequisites. Do not connect production write credentials until authentication, key management, sandboxing, recovery and provider-side idempotency are implemented and reviewed.
+Do not connect production write credentials until authentication, key management, sandboxing, recovery and provider-side idempotency are implemented and reviewed.

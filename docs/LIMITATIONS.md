@@ -1,5 +1,9 @@
 # Limitations, Risks and Mitigations
 
+This document describes current technical boundaries. It is not a statement that every risk is solved.
+
+## General risks
+
 1. Scope can consume more time than it saves. Require a real use case, owner and success measure before adding a subsystem.
 2. Every module and integration adds maintenance and security exposure. Track usage, reliability, cost and maintenance; retire low-value features.
 3. Provider APIs differ in permissions, rate limits and supported operations. Expose adapter limits; do not promise uniform behaviour.
@@ -14,21 +18,42 @@
 12. AI, API and storage costs can grow. Use budgets, quotas, usage records and alerts.
 
 ## Technical limits
+
 - GitHub access does not imply access to other providers or local files.
-- A registry does not provide source code unless a separate authorised process retrieves it.
+- ChatGPT's connected GitHub integration does not pass credentials into this application.
+- The application requires its own runtime credential for GitHub API access.
+- A registry does not fetch source code. It stores data supplied by a discovery process.
 - GitHub Actions credentials do not automatically grant cross-repository access.
 - Scanners cannot guarantee detection of all secrets or vulnerabilities.
 - Sandboxes reduce risk but do not eliminate it.
 - Provider APIs may not expose all settings or historical data.
 - A modular monolith still needs strict boundaries and tests.
 
-## Current implementation limits
-- No application code or operational database exists.
-- No policy engine is implemented.
-- No live resource discovery or synchronisation is implemented.
-- No agent is registered or granted execution authority.
-- No backup or restore process is implemented.
-- The inventory is a dated discovery snapshot, not a live complete inventory.
+## Current implementation limits at 2026-11-11 audit
+
+- Local Python application code and SQLite stores exist. This is not a blank repository.
+- Deterministic policy, durable security/approval foundations, discovery adapters, project intelligence foundations, agent/task orchestration foundations and local operations code exist.
+- GitHub discovery is read-only and currently filters repositories through an explicit allowlist. It is not yet a usable full-account inventory workflow.
+- No live complete GitHub inventory scan is recorded.
+- The provider-neutral registry stores observations; it does not discover resources by itself.
+- Project profiles do not automatically inspect source trees, dependencies, tests, CI or security posture.
+- No production identity provider or session management exists.
+- HMAC key storage and rotation remain external responsibilities.
+- The audit hash chain is not immutable against a privileged database administrator.
+- SQLite supports a single host, not distributed coordination.
+- Adapter deadlines and cancellation are cooperative, not hard process isolation.
+- No production sandbox, production provider write adapter, secret manager or production deployment exists.
+- No external AI agent runtime is established as a complete delegated workflow.
+- No network API, dashboard, scheduler, background worker, remote backup or alert delivery exists.
+- All discovered resources remain disabled.
+- The provider-neutral registry remains separate from the legacy GitHub registry. No destructive migration has occurred.
+
+## Evidence rule
+
+A module existing is not proof that its workflow works. A passing unit test is not proof of live provider compatibility. A partial scan is not a complete inventory. An inferred claim is not a verified fact.
+
+For the detailed module and workflow audit, see [IMPLEMENTATION_AUDIT.md](IMPLEMENTATION_AUDIT.md). For the next implementation priorities, see [NEXT_AGENT_PLAN.md](NEXT_AGENT_PLAN.md).
 
 ## Decision rule
+
 Record what is supported, what is not, what evidence exists and what must happen before enabling a capability. Do not hide limitations behind optimistic wording.
