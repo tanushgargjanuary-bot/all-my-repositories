@@ -11,12 +11,14 @@
 ## 1. Read these files first
 
 1. `AGENTS.md` — mandatory repository and safety rules.
-2. `README.md` — setup and entry point.
-3. `docs/PRODUCT_SPEC.md` — intended product and acceptance criteria.
-4. `docs/IMPLEMENTATION_AUDIT.md` — honest implementation state at the audit baseline.
-5. `docs/NEXT_AGENT_PLAN.md` — ordered engineering work.
-6. `docs/VISION.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/DATA_GOVERNANCE.md`, `docs/AGENT_POLICY.md`, `docs/OPERATING_RULES.md`, `docs/LIMITATIONS.md`, `docs/PROJECT_STATUS.md` and `docs/IMPLEMENTATION_STATUS.md`.
-7. Relevant phase documents and decision records.
+2. `README.md` and `docs/DOCUMENTATION_INDEX.md` — entry point and document map.
+3. `docs/GETTING_STARTED.md` and `docs/CLI_REFERENCE.md` — setup and actual commands.
+4. `docs/PRODUCT_SPEC.md` — intended product and acceptance criteria.
+5. `docs/IMPLEMENTATION_AUDIT.md` — honest implementation state at the audit baseline.
+6. `docs/NEXT_AGENT_PLAN.md` — ordered engineering work.
+7. `docs/DEVELOPMENT_WORKFLOW.md` and `docs/TESTING_AND_CI.md` — engineering and verification rules.
+8. `docs/VISION.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/THREAT_MODEL.md`, `docs/DATA_GOVERNANCE.md`, `docs/DATA_MODEL.md`, `docs/AGENT_POLICY.md`, `docs/OPERATING_RULES.md`, `docs/LIMITATIONS.md`, `docs/PROJECT_STATUS.md`.
+9. Relevant phase documents, integration guidance and decision records.
 
 If any document conflicts with the current code, inspect the code and tests. Correct stale documents. Do not preserve inaccurate claims for consistency.
 

@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 2026-11-11 — Documentation and AI handoff expansion
+
+- Added a documentation index covering product, architecture, security, implementation, operations and decisions.
+- Added a clean local setup guide with Windows, Linux and macOS activation instructions.
+- Added a CLI reference based on the current argument parser and exit codes.
+- Added testing and CI guidance, including test layers, security cases and exact-SHA verification.
+- Added a conceptual data model and storage-boundary guide.
+- Added an integration development guide with adapter contract, pagination, identity, persistence and test requirements.
+- Added a threat model covering assets, trust boundaries, threats, controls and current security gaps.
+- Added a main-only development workflow and updated agent instructions.
+- Updated the README and AI handoff to route future agents through the new documentation.
+
+## Earlier work
+
 - Strengthened the shared discovery contract with strict provider slugs, deep-copied JSON metadata, bounded warnings, duplicate identity rejection and partial-state consistency checks.
 - Added runtime adapter result validation and reusable conformance tests for GitHub and local filesystem adapters.
 - Added an AI handoff document with product vision, architecture, security boundaries, exact continuation rules and ordered next steps.

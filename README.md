@@ -22,18 +22,25 @@ odp --help
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
-## Documentation for the next agent
+See [Getting Started](docs/GETTING_STARTED.md) for platform-specific setup.
 
-Read these before making changes:
+## Documentation
+
+Start with the [documentation index](docs/DOCUMENTATION_INDEX.md). For another AI agent, read these first:
 
 1. [AI handoff — complete continuation context](docs/AI_HANDOFF.md)
 2. [Product specification and acceptance criteria](docs/PRODUCT_SPEC.md)
 3. [Implementation audit — what exists and what does not](docs/IMPLEMENTATION_AUDIT.md)
 4. [Next agent execution plan](docs/NEXT_AGENT_PLAN.md)
-5. [Project status](docs/PROJECT_STATUS.md)
-6. [Architecture](docs/ARCHITECTURE.md)
-7. [Security](docs/SECURITY.md)
-8. [Limitations, risks and mitigations](docs/LIMITATIONS.md)
+5. [Development workflow](docs/DEVELOPMENT_WORKFLOW.md)
+6. [Project status](docs/PROJECT_STATUS.md)
+
+Operational references:
+- [CLI reference](docs/CLI_REFERENCE.md)
+- [Testing and CI](docs/TESTING_AND_CI.md)
+- [Data model](docs/DATA_MODEL.md)
+- [Integration development](docs/INTEGRATION_DEVELOPMENT.md)
+- [Security threat model](docs/THREAT_MODEL.md)
 
 ## Operations quick start
 
