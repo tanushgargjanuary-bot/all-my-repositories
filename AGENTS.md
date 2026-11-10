@@ -3,7 +3,7 @@
 This repository defines a private, modular digital operations platform. Read the relevant policy before making changes.
 
 ## Required reading
-Read README.md, docs/VISION.md, docs/ARCHITECTURE.md, docs/SECURITY.md, docs/DATA_GOVERNANCE.md, docs/AGENT_POLICY.md, docs/OPERATING_RULES.md, docs/LIMITATIONS.md and docs/PROJECT_STATUS.md. Read other relevant documents for the task.
+Read README.md, docs/VISION.md, docs/ARCHITECTURE.md, docs/SECURITY.md, docs/DATA_GOVERNANCE.md, docs/AGENT_POLICY.md, docs/OPERATING_RULES.md, docs/LIMITATIONS.md and docs/PROJECT_STATUS.md, docs/AI_HANDOFF.md. Read other relevant documents for the task.
 
 ## Main-branch workflow
 - Work directly on `main`. Do not create feature, phase, fix or documentation branches.
