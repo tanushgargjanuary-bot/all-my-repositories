@@ -74,12 +74,10 @@ def _discover_local(args) -> int:
     db_path = Path(args.db).expanduser().resolve(strict=False)
     if db_path == root or root in db_path.parents:
         raise ValueError("provider registry database must be outside the scanned root")
-    adapter = LocalFilesystemDiscoveryAdapter(
+    batch = LocalFilesystemDiscoveryAdapter(
         root, max_depth=args.max_depth, max_entries=args.max_entries
-    )
-    batch = adapter.discover()
-    registry = ProviderRegistry(db_path)
-    ids = registry.record_batch_atomic(batch.observations)
+    ).discover()
+    ids = ProviderRegistry(db_path).record_batch_atomic(batch.observations)
     print(json.dumps({
         "provider": "localfs", "resources_recorded": len(ids),
         "partial": batch.partial, "warnings": list(batch.warnings),
@@ -96,8 +94,7 @@ def _discover_github(args) -> int:
         token, set(args.allow), max_pages=args.max_pages, timeout=args.timeout
     )
     batch = GitHubDiscoveryAdapter(client).discover()
-    registry = ProviderRegistry(args.db)
-    ids = registry.record_batch_atomic(batch.observations)
+    ids = ProviderRegistry(args.db).record_batch_atomic(batch.observations)
     print(json.dumps({
         "provider": "github", "resources_recorded": len(ids),
         "partial": batch.partial, "warnings": list(batch.warnings),
@@ -125,16 +122,18 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"restored": [str(p) for p in paths]}, indent=2))
             return 0
         if args.command == "consistency":
-            result = consistency_check({
-                "security": args.security_db, "registry": args.registry_db,
-                "orchestration": args.orchestration_db, "intelligence": args.intelligence_db,
-            })
+            result = consistency_check(
+                security_db=args.security_db, registry_db=args.registry_db,
+                orchestration_db=args.orchestration_db, intelligence_db=args.intelligence_db,
+            )
             print(json.dumps(result, indent=2))
-            return 0 if result.get("consistent") else 2
+            return 0 if result.get("healthy") else 2
         if args.command == "resolve-action":
             result = resolve_interrupted_action(
-                args.security_db, args.orchestration_db, args.action_id, args.outcome,
-                args.observed_revision, args.evidence, args.operator_id,
+                security_db=args.security_db, orchestration_db=args.orchestration_db,
+                action_id=args.action_id, outcome=args.outcome,
+                observed_revision=args.observed_revision, evidence=args.evidence,
+                operator_id=args.operator_id,
             )
             print(json.dumps(result, indent=2))
             return 0
