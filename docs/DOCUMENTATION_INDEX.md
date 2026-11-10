@@ -8,14 +8,16 @@ Use this page to find the correct source of project context. The source code and
 |---|---|
 | [Continuation context](CONTINUATION_CONTEXT.md) | Canonical project state, owner expectations, decisions, limitations and next milestone. |
 | [New agent startup prompt](NEXT_AGENT_PROMPT.md) | Copy-ready instructions for a new AI coding agent. |
+| [Agent operating protocol](AGENT_OPERATING_PROTOCOL.md) | Session lifecycle, evidence labels, failures, decisions and handoff rules. |
+| [Session state template](SESSION_STATE_TEMPLATE.md) | Reusable task and handoff record for substantial work. |
 | [Project work log](WORK_LOG.md) | Durable session milestones, corrections and open work. |
-| [README](../README.md) | You need the repository summary, setup or entry point. |
-| [Agent instructions](../AGENTS.md) | Before making any repository change. |
-| [AI handoff](AI_HANDOFF.md) | You are a new AI agent taking over the project. |
-| [Product specification](PRODUCT_SPEC.md) | You need the product outcomes and acceptance criteria. |
-| [Implementation audit](IMPLEMENTATION_AUDIT.md) | You need to know what actually exists. |
-| [Project status](PROJECT_STATUS.md) | You need the current delivery state. |
-| [Next agent plan](NEXT_AGENT_PLAN.md) | You need the next engineering tasks. |
+| [README](../README.md) | Repository summary, setup and entry point. |
+| [Agent instructions](../AGENTS.md) | Mandatory rules before any repository change. |
+| [AI handoff](AI_HANDOFF.md) | Full project handoff. |
+| [Product specification](PRODUCT_SPEC.md) | Product outcomes and acceptance criteria. |
+| [Implementation audit](IMPLEMENTATION_AUDIT.md) | What actually exists. |
+| [Project status](PROJECT_STATUS.md) | Current delivery state. |
+| [Next agent plan](NEXT_AGENT_PLAN.md) | Ordered engineering work. |
 
 ## Product and architecture
 
@@ -40,6 +42,7 @@ Use this page to find the correct source of project context. The source code and
 - [Getting started](GETTING_STARTED.md)
 - [CLI reference](CLI_REFERENCE.md)
 - [Testing and CI](TESTING_AND_CI.md)
+- [Development workflow](DEVELOPMENT_WORKFLOW.md)
 - [Phase 6 and 7 operations and interfaces](PHASE_6_7_OPERATIONS_AND_INTERFACES.md)
 
 ## Implementation phases

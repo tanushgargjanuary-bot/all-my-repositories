@@ -7,6 +7,9 @@ This repository defines a private, modular digital operations platform. Read the
 Before any repository change, read:
 - `README.md`
 - `docs/DOCUMENTATION_INDEX.md`
+- `docs/CONTINUATION_CONTEXT.md`
+- `docs/NEXT_AGENT_PROMPT.md`
+- `docs/AGENT_OPERATING_PROTOCOL.md`
 - `docs/AI_HANDOFF.md`
 - `docs/PRODUCT_SPEC.md`
 - `docs/IMPLEMENTATION_AUDIT.md`
@@ -22,7 +25,14 @@ Before any repository change, read:
 - `docs/LIMITATIONS.md`
 - `docs/PROJECT_STATUS.md`
 
-Read the relevant phase, integration, data-model and testing documents for the task. The documentation index lists all current documents.
+Read the relevant phase, integration, data-model and testing documents for the task. The documentation index lists all current documents. Use `docs/SESSION_STATE_TEMPLATE.md` for substantial tasks.
+
+## Session continuity
+
+- Follow `docs/AGENT_OPERATING_PROTOCOL.md` at session start and end.
+- Keep stable context, chronological history and active task state separate.
+- Record failed approaches, blockers and unknowns. Do not invent missing context.
+- Update persistent state before handing work to another agent.
 
 ## Main-branch workflow
 
@@ -34,7 +44,7 @@ Read the relevant phase, integration, data-model and testing documents for the t
 - If a change cannot be made safely on `main`, stop and explain the blocker. Do not create a branch as a workaround.
 - Historical branches are not sources of truth. Inspect their commits and compare their content with `main` before any cleanup.
 - Never delete a branch until its unique changes are either present and verified on `main`, or confirmed obsolete. Preserve `main` at all times.
-- After each commit, verify the new `main` head and run the relevant tests or CI checks before continuing.
+- After each commit, verify the new `main` head and run relevant tests or CI checks before continuing.
 
 ## Before changing files
 
