@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -71,7 +72,7 @@ class SecurityStore:
         return conn
 
     def _init_db(self) -> None:
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS grants (
               task_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL,
