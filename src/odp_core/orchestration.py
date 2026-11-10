@@ -167,7 +167,7 @@ class OrchestrationStore:
             CREATE INDEX IF NOT EXISTS idx_tasks_owner ON tasks(owner_id,created_at);
             CREATE TABLE IF NOT EXISTS action_runs (
               action_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, resource_id TEXT NOT NULL,
-              action TEXT NOT NULL, idempotency_key TEXT NOT NULL UNIQUE,
+              action TEXT NOT NULL, cost_units INTEGER NOT NULL, idempotency_key TEXT NOT NULL UNIQUE,
               expected_revision TEXT NOT NULL, status TEXT NOT NULL,
               result_json TEXT, evidence_hash TEXT, created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL
@@ -262,15 +262,20 @@ class OrchestrationStore:
         return updated
 
     def reserve_action(self, *, action_id: str, task_id: str, resource_id: str, action: str,
-                       idempotency_key: str, expected_revision: str, now: datetime) -> None:
+                       cost_units: int, cost_limit: int, idempotency_key: str,
+                       expected_revision: str, now: datetime) -> None:
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM action_runs WHERE idempotency_key=?",(idempotency_key,)).fetchone():
                 db.rollback(); raise TaskConflict("idempotency key has already been used")
+            spent=db.execute("SELECT COALESCE(SUM(cost_units),0) FROM action_runs WHERE task_id=? AND status IN ('running','succeeded','reconciliation_required')",
+                             (task_id,)).fetchone()[0]
+            if isinstance(cost_units,bool) or not isinstance(cost_units,int) or cost_units < 0 or spent + cost_units > cost_limit:
+                db.rollback(); raise PolicyDenied("task_cost_budget_exceeded")
             if db.execute("SELECT 1 FROM resource_locks WHERE resource_id=?",(resource_id,)).fetchone():
                 db.rollback(); raise TaskConflict("resource already has an active action")
-            db.execute("INSERT INTO action_runs VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-              (action_id,task_id,resource_id,action,idempotency_key,expected_revision,
+            db.execute("INSERT INTO action_runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+              (action_id,task_id,resource_id,action,cost_units,idempotency_key,expected_revision,
                "running",None,None,_time(now),_time(now)))
             db.execute("INSERT INTO resource_locks VALUES(?,?,?)",(resource_id,action_id,_time(now)))
             db.commit()
@@ -419,7 +424,8 @@ class ExecutionService:
             self.store.transition_task(task_id,task.version,{TaskStatus.QUEUED},TaskStatus.RUNNING,current)
         action_id=_id("action")
         self.store.reserve_action(action_id=action_id,task_id=task_id,resource_id=resource_id,
-            action=action,idempotency_key=idempotency_key,expected_revision=expected_revision,now=current)
+            action=action,cost_units=cost_units,cost_limit=task.cost_limit,
+            idempotency_key=idempotency_key,expected_revision=expected_revision,now=current)
         context=ExecutionContext(task_id,action_id,resource_id,action,idempotency_key,
                                  expected_revision,deadline,threading.Event())
         try:
