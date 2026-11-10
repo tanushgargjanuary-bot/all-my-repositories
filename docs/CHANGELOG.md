@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Enforced a main-only contribution workflow. Routine changes are committed directly to `main`; feature and phase branches are not used.
 - Added cross-store consistency checks and explicit operator-verified resolution for interrupted actions.
 - Added local operator CLI for SQLite health, backup, backup verification and non-destructive restore.
 - Added consistent SQLite online snapshots, versioned manifests, SHA-256 checksums and integrity checks.
