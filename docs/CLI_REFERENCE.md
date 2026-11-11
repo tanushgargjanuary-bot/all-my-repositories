@@ -185,6 +185,39 @@ Accepted arguments: `--format json|csv` (default `json`), `--output PATH`, `--qu
 `--include-stale`. CSV output is RFC 4180 quoted and includes a header row. Repository
 descriptions that contain commas, quotes or newlines cannot corrupt adjacent rows.
 
+### Bounded source inspection
+
+```bash
+odp inspect-github acme/api --db ./var/registry.sqlite3 --workflow-db ./var/workflows.sqlite3
+odp inspect-github acme/api --db ./var/registry.sqlite3 --workflow-db ./var/workflows.sqlite3 \
+    --packet ./packets/acme-api.json
+odp inspect-github acme/api --db ./var/registry.sqlite3 --workflow-db ./var/workflows.sqlite3 \
+    --revision <40-char-commit-sha>
+```
+
+Arguments: `--revision` (commit SHA; defaults to the indexed default branch tip),
+`--packet PATH`, `--token-env`, `--timeout`, `--max-entries` (default 5000),
+`--max-file-bytes` (default 256,000).
+
+The repository must already exist in the local inventory. The branch is resolved to one
+commit SHA **before** any tree or file read, and every subsequent read is pinned to that
+SHA. The command reads a bounded Git tree plus selected manifests (`README.md`, `AGENTS.md`,
+dependency manifests, CI workflow definitions) and stores an immutable snapshot keyed by
+`(provider, native ID, revision)`, so repeating the same revision is idempotent.
+
+Safety properties:
+- Repository code is never executed and dependencies are never installed.
+- Symlinks, submodules and unsafe paths are excluded and reported in `skipped_reasons`.
+- A truncated Git tree or an oversized tree is rejected outright; nothing is persisted.
+- `--max-entries` and `--max-file-bytes` bound the work.
+- `content_incomplete` is `true` only when a *selected* file could not be read. Policy
+  exclusions alone do not mark the snapshot incomplete.
+- Exit code 3 when selected content could not be read; 0 otherwise.
+
+`declared_test_commands` lists commands found in CI workflow `run:` steps, `Makefile` test
+targets and `package.json` `scripts.test`. They are **declarations, not evidence** that the
+tests pass. Nothing is executed.
+
 ### Scan history and completeness
 
 ```bash

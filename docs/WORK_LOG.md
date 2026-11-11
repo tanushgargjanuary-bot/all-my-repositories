@@ -2,6 +2,49 @@
 
 This log records durable project milestones and handoff-relevant corrections. It is not a transcript of private chat.
 
+## 2026-11-11 — Phase A/B (second half): bounded immutable-revision source inspection
+
+### Starting state
+- Commit `4766246` wired the scan ledger and export into the CLI.
+- `GitHubReadOnlyClient.inspect_repository`, `PortfolioWorkflowStore.store_snapshot` and
+  `build_context_packet` existed as library APIs with no operator entry point.
+- `docs/AGENT_READINESS.md` (landed on `main` during this session) named both halves as the
+  first engineering milestone.
+
+### Actions
+- `GitHubReadOnlyClient.default_branch_revision()` resolves a branch to a validated 40-char
+  commit SHA, so every later read is pinned and immutable.
+- New `odp inspect-github OWNER/REPO` command: bounded tree read, selected-manifest read,
+  snapshot persistence, optional evidence-linked JSON packet.
+- Snapshot facts now include `dependency_manifests`, `ci_workflows`, `has_agents_md`,
+  `has_readme`, `test_commands` and `content_incomplete`; packets surface these plus explicit
+  unknowns.
+- `_test_commands` extracts declared commands from CI `run:` steps, `Makefile` test targets
+  and `package.json` `scripts.test`. Nothing is executed.
+- Separated policy exclusions from read failures: symlinks and submodules no longer mark a
+  snapshot incomplete, but a selected file that could not be read does (exit 3).
+
+### Verification
+- 153 tests pass (137 after the first commit, plus 16 new inspection tests).
+- Inspection tests cover SHA pinning, symlink exclusion, truncated-tree rejection, entry-limit
+  rejection, malformed SHA rejection, unknown repository without network calls, snapshot
+  idempotency, packet evidence hashes, and a secret scan of the workflow database.
+- End-to-end CLI run executed against a faked transport with separate registry and workflow
+  databases; output inspected manually.
+- No live GitHub API call was made.
+
+### Failed approaches / notes
+- First attempt counted every skipped entry as incompleteness, which made a normal symlink
+  produce exit 3. Corrected by distinguishing policy exclusion from read failure.
+- First `_test_commands` gate required the line to start with "test", so YAML `- run: pytest`
+  steps were missed. Rewritten to handle workflow and Makefile syntax separately.
+- `latest_scan` initially joined registry tables from the workflow database, which fails when
+  the two stores are separate files. Moved to the owning store.
+
+### Next task
+Reconcile the split task/security stores (Priority 2 in `docs/AGENT_READINESS.md`). Also
+required: an owner-authorised live scan to replace mocked verification.
+
 ## 2026-11-11 — Phase A/B: scan history, completeness and export wired to the CLI
 
 ### Starting state

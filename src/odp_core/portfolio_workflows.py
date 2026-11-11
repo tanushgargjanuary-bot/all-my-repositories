@@ -601,6 +601,12 @@ class WorkspaceManager:
 MAX_TREE_ENTRIES = 5000
 MAX_FILE_BYTES = 256_000
 MAX_TOTAL_BYTES = 2_000_000
+DEPENDENCY_MANIFESTS = frozenset({
+    "requirements.txt", "pyproject.toml", "Pipfile", "package.json", "pnpm-lock.yaml",
+    "yarn.lock", "package-lock.json", "Cargo.toml", "Cargo.lock", "go.mod", "go.sum",
+    "pom.xml", "build.gradle", "build.gradle.kts",
+})
+CI_COMMAND_FILES = ("tox.ini", "pytest.ini", "Makefile", "package.json", "pyproject.toml")
 IMPORTANT_FILES = (
     "AGENTS.md", "README.md", "pyproject.toml", "requirements.txt", "Pipfile",
     "package.json", "pnpm-lock.yaml", "yarn.lock", "package-lock.json",
@@ -608,6 +614,56 @@ IMPORTANT_FILES = (
     "build.gradle.kts", "Dockerfile", "Makefile", "tox.ini", "pytest.ini",
     ".python-version",
 )
+
+
+TEST_RUNNER_TOKENS = ("pytest", "python -m unittest", "npm test", "yarn test",
+                      "pnpm test", "tox", "nox", "make test", "go test", "cargo test",
+                      "mvn test", "gradle test", "jest", "vitest", "phpunit", "rspec")
+
+
+def _test_commands(facts: Mapping[str, Any]) -> list[str]:
+    """Extract declared test commands as evidence, not as a guarantee they pass.
+
+    Only static declarations are read. Nothing is executed during discovery, and the
+    presence of a command says nothing about whether it currently succeeds.
+    """
+    commands: list[str] = []
+    paths = (list(CI_COMMAND_FILES)
+             + sorted(p for p in facts if p.startswith(".github/workflows/")))
+    for path in dict.fromkeys(paths):
+        item = facts.get(path)
+        if not isinstance(item, Mapping):
+            continue
+        content = item.get("content")
+        if not isinstance(content, str):
+            continue
+        if path == "package.json":
+            try:
+                scripts = json.loads(content).get("scripts") or {}
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(scripts, Mapping) and isinstance(scripts.get("test"), str):
+                commands.append("npm test  # package.json scripts.test: " + scripts["test"])
+            continue
+        is_workflow = path.startswith(".github/workflows/")
+        is_makefile = path.endswith("Makefile")
+        for line in content.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if is_workflow:
+                # Only CI steps, not arbitrary strings in the workflow body.
+                if not stripped.startswith(("- run:", "run:")):
+                    continue
+            elif is_makefile:
+                if not stripped.startswith("test:"):
+                    continue
+            elif not (stripped.startswith("test") or "test:" in stripped
+                      or stripped.startswith(("[testenv", "commands"))):
+                continue
+            if any(token in stripped for token in TEST_RUNNER_TOKENS):
+                commands.append(stripped[:200])
+    return list(dict.fromkeys(commands))[:20]
 
 
 def inspect_repository_tree(tree: Iterable[Mapping[str, Any]],
@@ -652,17 +708,23 @@ def inspect_repository_tree(tree: Iterable[Mapping[str, Any]],
             selected.append(item)
     selected.sort(key=lambda x: (x["path"] not in IMPORTANT_FILES, x["path"]))
     facts, total = {}, 0
+    # Policy exclusions (symlinks, submodules, unsafe paths) are expected and do not make
+    # the inspection incomplete. A selected file we could not read does.
+    incomplete = False
     for item in selected:
         if item["size"] > max_file_bytes or total + item["size"] > max_total_bytes:
             skipped.append("content budget exceeded: " + item["path"])
+            incomplete = True
             continue
         content = read_file(item["path"])
         if not isinstance(content, str):
             skipped.append("non-text file: " + item["path"])
+            incomplete = True
             continue
         encoded = content.encode("utf-8")
         if len(encoded) > max_file_bytes or total + len(encoded) > max_total_bytes:
             skipped.append("content budget exceeded: " + item["path"])
+            incomplete = True
             continue
         total += len(encoded)
         facts[item["path"]] = {"content": content, "sha": item.get("sha"),
@@ -670,12 +732,19 @@ def inspect_repository_tree(tree: Iterable[Mapping[str, Any]],
                                "source_revision": revision}
     manifests = sorted(p for p in facts if PurePosixPath(p).name in IMPORTANT_FILES
                        or p.startswith(".github/workflows/"))
+    dependency_manifests = [p for p in manifests
+                            if PurePosixPath(p).name in DEPENDENCY_MANIFESTS]
+    ci_workflows = [p for p in manifests if p.startswith(".github/workflows/")]
     return {
         "schema_version": 1, "source_revision": revision,
         "tree_entry_count": len(entries), "file_count": len(files),
         "directory_count": len(directories), "selected_files": manifests,
         "files": facts, "total_bytes_read": total,
+        "dependency_manifests": dependency_manifests, "ci_workflows": ci_workflows,
+        "has_agents_md": "AGENTS.md" in facts, "has_readme": "README.md" in facts,
+        "test_commands": _test_commands(facts),
         "skipped_count": len(skipped), "skipped_reasons": skipped[:100],
+        "content_incomplete": incomplete,
         "execution_performed": False,
         "limitations": ["Static inspection only; dependencies were not installed.",
                         "Manifest declarations are evidence, not proof of runtime behaviour."],
@@ -696,7 +765,15 @@ def build_context_packet(*, repository: str, revision: str, snapshot: Mapping[st
         "schema_version": 1, "repository": repository, "source_revision": revision,
         "generated_at": _now(), "instructions": instructions or "Read target AGENTS.md before work.",
         "evidence": evidence, "intelligence": snapshot,
+        "repository_instructions": {
+            "agents_md_present": bool(snapshot.get("has_agents_md")),
+            "readme_present": bool(snapshot.get("has_readme")),
+        },
+        "declared_test_commands": list(snapshot.get("test_commands") or ()),
+        "dependency_manifests": list(snapshot.get("dependency_manifests") or ()),
+        "ci_workflows": list(snapshot.get("ci_workflows") or ()),
         "unknowns": ["Runtime behaviour", "Installed dependency state", "Unindexed files",
-                     "Live CI state unless separately collected"],
+                     "Live CI state unless separately collected",
+                     "Whether declared test commands actually pass"],
         "permissions": "This packet grants no resource access or write authority.",
     }

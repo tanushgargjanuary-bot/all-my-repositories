@@ -13,7 +13,8 @@ from .discovery_adapters import GitHubDiscoveryAdapter, LocalFilesystemDiscovery
 from .github_discovery import DiscoveryError, GitHubReadOnlyClient
 from .operations import (OperationsError, create_backup, health_check, restore_backup,
                          verify_backup, consistency_check, resolve_interrupted_action)
-from .portfolio_workflows import PortfolioWorkflowStore, ScopeDenied, WorkflowError
+from .portfolio_workflows import (PortfolioWorkflowStore, ScopeDenied, WorkflowError,
+                                  build_context_packet)
 from .provider_registry import ProviderRegistry
 
 
@@ -91,6 +92,21 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument("--provider", default="github")
     status.add_argument("--identity", required=True)
     status.add_argument("--db", help="optional provider registry file; adds inventory totals")
+
+    inspect = commands.add_parser(
+        "inspect-github",
+        help="read one repository's tree and selected manifests at an immutable revision")
+    inspect.add_argument("repository", metavar="OWNER/REPOSITORY")
+    inspect.add_argument("--db", required=True,
+                         help="provider registry used to resolve the default branch")
+    inspect.add_argument("--workflow-db", required=True,
+                         help="workflow database that stores the immutable snapshot")
+    inspect.add_argument("--revision", help="commit SHA; defaults to the indexed default branch tip")
+    inspect.add_argument("--packet", help="also write an evidence-linked JSON context packet here")
+    inspect.add_argument("--token-env", default="ODP_GITHUB_TOKEN")
+    inspect.add_argument("--timeout", type=int, default=10)
+    inspect.add_argument("--max-entries", type=int, default=5000)
+    inspect.add_argument("--max-file-bytes", type=int, default=256_000)
 
     listing = commands.add_parser("repos-list", help="list repositories in the local portfolio registry")
     listing.add_argument("--db", required=True)
@@ -233,6 +249,65 @@ def _find_repository(db_path: str, full_name: str) -> dict[str, object]:
     if len(matches) != 1:
         raise ValueError(f"repository identity is ambiguous: {full_name}")
     return matches[0]
+
+
+def _inspect_github(args) -> int:
+    """Read a bounded, immutable-revision snapshot. Never executes repository code."""
+    token = os.environ.get(args.token_env, "")
+    if not token.strip():
+        raise CliUsageError(f"required token environment variable is not set: {args.token_env}")
+    row = _find_repository(args.db, args.repository)
+    metadata = row["metadata"]
+    full_name = metadata.get("full_name") or row["display_name"]
+
+    revision = args.revision
+    if not revision:
+        branch = metadata.get("default_branch")
+        if not branch:
+            raise CliUsageError(
+                "no default branch is indexed; pass --revision to pin an exact commit")
+        client = GitHubReadOnlyClient(token, {full_name}, timeout=args.timeout)
+        revision = client.default_branch_revision(full_name, branch)
+
+    client = GitHubReadOnlyClient(token, {full_name}, timeout=args.timeout)
+    snapshot = client.inspect_repository(
+        full_name, revision, max_entries=args.max_entries,
+        max_file_bytes=args.max_file_bytes)
+
+    store = PortfolioWorkflowStore(args.workflow_db)
+    snapshot_id = store.store_snapshot(
+        provider="github", native_id=str(row["provider_resource_id"]),
+        full_name=full_name, revision=revision, tree=[],
+        facts=snapshot,
+    )
+
+    report: dict[str, object] = {
+        "repository": full_name,
+        "source_revision": revision,
+        "revision_source": "explicit" if args.revision else "default-branch-tip",
+        "snapshot_id": snapshot_id,
+        "workflow_db": str(Path(args.workflow_db)),
+        "tree_entry_count": snapshot["tree_entry_count"],
+        "file_count": snapshot["file_count"],
+        "selected_files": snapshot["selected_files"],
+        "skipped_count": snapshot["skipped_count"],
+        "skipped_reasons": snapshot["skipped_reasons"],
+        "content_incomplete": snapshot["content_incomplete"],
+        "total_bytes_read": snapshot["total_bytes_read"],
+        "declared_test_commands": snapshot["test_commands"],
+        "execution_performed": snapshot["execution_performed"],
+    }
+    if args.packet:
+        packet = build_context_packet(repository=full_name, revision=revision,
+                                      snapshot=snapshot)
+        target = Path(args.packet).expanduser()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(packet, indent=2, ensure_ascii=False), encoding="utf-8")
+        report["packet"] = str(target)
+    # Selected content that could not be read makes the snapshot incomplete. Policy
+    # exclusions such as symlinks are reported but do not imply incompleteness.
+    print(json.dumps(report, indent=2))
+    return 3 if snapshot["content_incomplete"] else 0
 
 
 def _repos_list(args) -> int:
@@ -380,6 +455,8 @@ def main(argv: list[str] | None = None) -> int:
             return _discover_local(args)
         if args.command == "discover-github":
             return _discover_github(args)
+        if args.command == "inspect-github":
+            return _inspect_github(args)
         if args.command == "repos-list":
             return _repos_list(args)
         if args.command == "repos-export":

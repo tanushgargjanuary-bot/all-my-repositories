@@ -105,6 +105,18 @@ each run. The following operator workflows are now wired end to end:
   `pat|all-accessible`), never the token. This is covered by a test that scans the database
   file for the secret.
 
+### Bounded source inspection — delivered 2026-11-11
+
+- `odp inspect-github OWNER/REPO` resolves the default branch to one commit SHA, then reads a
+  bounded tree and selected manifests pinned to that SHA.
+- Snapshots persist in the workflow store keyed by `(provider, native ID, revision)` and are
+  idempotent for a repeated revision.
+- `--packet` writes a JSON context packet with per-file evidence hashes, declared test
+  commands, dependency manifests, CI workflow paths, repository-instruction presence,
+  explicit unknowns and a no-authority statement.
+- Truncated or oversized trees are rejected before persistence. Symlinks and submodules are
+  excluded and reported. Repository code is never executed.
+
 ### Still not implemented or not proven
 - No live account-wide scan has been run with the application's own runtime token. All new
   tests replace only the HTTP transport; no network call is made.
@@ -113,5 +125,9 @@ each run. The following operator workflows are now wired end to end:
 - No scheduled/background scan. Scans are operator-invoked only.
 - No deletion reconciliation at all, by design. A repository removed upstream stays in the
   inventory as an outdated observation until an operator decides otherwise.
-- No repository source/dependency/CI intelligence in the packet; `context` is still
-  metadata-only.
+- `context` remains metadata-only. Rich source intelligence goes through `inspect-github`.
+- Declared test commands are extracted textually, not verified. No test is run.
+- No issue/PR/commit-history intelligence, no cross-repository dependency graph, no
+  language scoring beyond manifest presence.
+- `inspect-github` has not been run against the live GitHub API; every test replaces the HTTP
+  transport.

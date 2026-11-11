@@ -134,6 +134,21 @@ class GitHubReadOnlyClient:
         return None
 
 
+    def default_branch_revision(self, full_name: str, branch: str) -> str:
+        """Resolve a branch name to one commit SHA so later reads are immutable."""
+        if not self._valid_full_name(full_name) or not isinstance(branch, str) or not branch:
+            raise ValueError("repository and branch are required")
+        owner, name = full_name.split("/", 1)
+        url = (API_ROOT + "/repos/" + quote(owner, safe="") + "/" + quote(name, safe="") +
+               "/commits/" + quote(branch, safe=""))
+        payload, _ = self._get_json(url)
+        if not isinstance(payload, dict) or not isinstance(payload.get("sha"), str):
+            raise DiscoveryError("GitHub returned an invalid commit reference")
+        sha = payload["sha"]
+        if len(sha) != 40 or any(c not in "0123456789abcdef" for c in sha):
+            raise DiscoveryError("GitHub returned a malformed commit SHA")
+        return sha
+
     def inspect_repository(self, full_name: str, revision: str, *,
                            max_entries: int = 5000,
                            max_file_bytes: int = 256_000,

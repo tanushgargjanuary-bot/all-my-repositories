@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-11-11 — Bounded immutable-revision source inspection
+
+- Added `odp inspect-github OWNER/REPO`: pins the default branch to one commit SHA, reads a
+  bounded tree and selected manifests, and persists an idempotent per-revision snapshot.
+- Added `--packet` to emit an evidence-linked JSON context packet with per-file hashes,
+  declared test commands, dependency manifests and CI workflow paths.
+- Added `GitHubReadOnlyClient.default_branch_revision()` with SHA validation.
+- Inspection facts now include `content_incomplete`, distinguishing policy exclusions
+  (symlinks, submodules) from selected files that could not be read.
+- Declared test commands are extracted statically from CI steps, Makefile targets and
+  `package.json` scripts. Nothing is executed.
+- Fixed `_test_commands` missing YAML `run:` steps.
+- 16 new tests; 153 total passing.
+
 ## 2026-11-11 — Scan history, completeness and export CLI
 
 - `discover-github --workflow-db` records persistent scan runs: status, pages actually
