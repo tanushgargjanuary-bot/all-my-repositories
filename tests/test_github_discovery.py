@@ -46,6 +46,32 @@ class DiscoveryTests(unittest.TestCase):
         result=GitHubReadOnlyClient("secret",None,transport=fake).discover()
         self.assertEqual({r["full_name"] for r in result.repositories},{"owner/repo","other/private"})
 
+
+    def test_inspect_repository_reads_selected_files_at_fixed_revision(self):
+        import base64
+        tree = {"truncated": False, "tree": [
+            {"path": "README.md", "type": "blob", "mode": "100644", "size": 5, "sha": "blob-1"},
+            {"path": "src/main.py", "type": "blob", "mode": "100644", "size": 99, "sha": "blob-2"},
+        ]}
+        file_payload = {"type": "file", "encoding": "base64",
+                        "content": base64.b64encode(b"hello").decode("ascii")}
+        fake = FakeTransport([
+            (200, {}, json.dumps(tree).encode()),
+            (200, {}, json.dumps(file_payload).encode()),
+        ])
+        result = GitHubReadOnlyClient("secret", transport=fake).inspect_repository(
+            "owner/repo", "commit-sha")
+        self.assertEqual(result["source_revision"], "commit-sha")
+        self.assertEqual(result["files"]["README.md"]["content"], "hello")
+        self.assertIn("commit-sha", fake.calls[1][0])
+        self.assertTrue(all(call[1]["Authorization"] == "Bearer secret" for call in fake.calls))
+
+    def test_inspection_rejects_truncated_git_tree(self):
+        fake = FakeTransport([(200, {}, json.dumps({"truncated": True, "tree": []}).encode())])
+        with self.assertRaises(DiscoveryError):
+            GitHubReadOnlyClient("secret", transport=fake).inspect_repository(
+                "owner/repo", "commit-sha")
+
     def test_pagination_link_must_be_github_api(self):
         fake=FakeTransport([(200,{"Link":'<https://evil.example/page>; rel="next"'},b"[]")])
         with self.assertRaises(DiscoveryError):
