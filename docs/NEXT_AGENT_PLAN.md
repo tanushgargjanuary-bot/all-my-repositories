@@ -129,7 +129,7 @@ Production writes require trusted host identity, protected credential storage, p
 
 - Deliver one coherent user-visible workflow per milestone.
 - Work on `main` only. Re-fetch before every commit and use expected-SHA protection.
-- Never force-push, reset, rewrite history or move `main) backwards.
+- Never force-push, reset, rewrite history or move `main` backwards.
 - Add normal, boundary, failure and security tests.
 - Run focused tests and the full suite.
 - Verify CI for the exact commit.
