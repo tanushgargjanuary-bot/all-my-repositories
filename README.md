@@ -63,13 +63,14 @@ See [Getting Started](docs/GETTING_STARTED.md).
 ## New-agent handoff
 
 For a new agent, start with:
-1. [Canonical continuation context](docs/CONTINUATION_CONTEXT.md)
-2. [Central hub model](docs/CENTRAL_HUB_MODEL.md)
-3. [Copy-ready startup prompt](docs/NEXT_AGENT_PROMPT.md)
-4. [Agent operating protocol](docs/AGENT_OPERATING_PROTOCOL.md)
-5. [AI handoff](docs/AI_HANDOFF.md)
-6. [Implementation audit](docs/IMPLEMENTATION_AUDIT.md)
-7. [Next agent execution plan](docs/NEXT_AGENT_PLAN.md)
+1. [New-agent readiness contract](docs/AGENT_READINESS.md)
+2. [Canonical continuation context](docs/CONTINUATION_CONTEXT.md)
+3. [Central hub model](docs/CENTRAL_HUB_MODEL.md)
+4. [Copy-ready startup prompt](docs/NEXT_AGENT_PROMPT.md)
+5. [Agent operating protocol](docs/AGENT_OPERATING_PROTOCOL.md)
+6. [AI handoff](docs/AI_HANDOFF.md)
+7. [Implementation audit](docs/IMPLEMENTATION_AUDIT.md)
+8. [Next agent execution plan](docs/NEXT_AGENT_PLAN.md)
 
 Use [Session State Template](docs/SESSION_STATE_TEMPLATE.md) for substantial work and [Work Log](docs/WORK_LOG.md) for durable milestones. These files preserve project context. They do not transfer credentials, connected-app permissions or local machine state.
 
