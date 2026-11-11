@@ -1,8 +1,8 @@
 """Read-only GitHub repository discovery.
 
-The client exposes GET-only methods. It requires an explicit repository
-allowlist before it persists metadata. It never clones, downloads source,
-creates refs, opens PRs or writes to GitHub.
+The client exposes GET-only methods. It can discover every repository visible
+to the authenticated identity or a selected allowlist. It never clones,
+downloads source, creates refs, opens PRs or writes to GitHub.
 """
 from __future__ import annotations
 
@@ -34,17 +34,17 @@ class DiscoveryResult:
 
 
 class GitHubReadOnlyClient:
-    def __init__(self, token: str, allowlist: set[str], *,
+    def __init__(self, token: str, allowlist: set[str] | None = None, *,
                  transport: Callable[[str, dict[str, str], int], tuple[int, dict[str, str], bytes]] | None = None,
                  max_pages: int = 10, timeout: int = 10):
         if not token or not token.strip():
             raise ValueError("a read-only GitHub token is required")
-        if not allowlist or any(not self._valid_full_name(x) for x in allowlist):
-            raise ValueError("an explicit owner/repository allowlist is required")
+        if allowlist is not None and (not allowlist or any(not self._valid_full_name(x) for x in allowlist)):
+            raise ValueError("allowlist must be omitted or contain valid OWNER/REPOSITORY values")
         if not 1 <= max_pages <= 100 or not 1 <= timeout <= 60:
             raise ValueError("invalid page or timeout limit")
         self._token = token.strip()
-        self._allowlist = frozenset(x.lower() for x in allowlist)
+        self._allowlist = None if allowlist is None else frozenset(x.lower() for x in allowlist)
         self._transport = transport or self._http_get
         self._max_pages = max_pages
         self._timeout = timeout
@@ -125,7 +125,10 @@ class GitHubReadOnlyClient:
                 if not isinstance(repo, dict):
                     continue
                 full_name = repo.get("full_name")
-                if not isinstance(full_name, str) or full_name.lower() not in self._allowlist:
+                if not isinstance(full_name, str):
+                    warnings.append("skipped repository with invalid full name")
+                    continue
+                if self._allowlist is not None and full_name.lower() not in self._allowlist:
                     continue
                 native_id = repo.get("id")
                 if isinstance(native_id, bool) or not isinstance(native_id, int) or native_id <= 0:
