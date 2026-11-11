@@ -24,7 +24,9 @@ See [Central Hub Model](docs/CENTRAL_HUB_MODEL.md).
 ## Current implementation
 
 - Deterministic local policy and durable SQLite grants, approvals and audit records.
-- Read-only GitHub metadata discovery with an explicit repository allowlist.
+- Read-only GitHub metadata discovery for all accessible repositories or an optional allowlist.
+- Local portfolio list, detail and search commands.
+- Metadata-based Markdown context packet generation.
 - Provider-neutral discovery contracts, GitHub/local adapters and a versioned SQLite registry.
 - Bounded metadata-only local filesystem discovery.
 - Evidence-backed project profile, knowledge and relationship foundations.
@@ -32,6 +34,18 @@ See [Central Hub Model](docs/CENTRAL_HUB_MODEL.md).
 - Local CLI for discovery, health checks, backups, verification, restore, consistency and operator-verified action resolution.
 
 **Important:** No live account-wide GitHub inventory scan is recorded. The application does not inherit ChatGPT's GitHub connection. It needs its own runtime credential. The current GitHub client filters results through an explicit allowlist.
+
+## Portfolio MVP quick start
+
+```bash
+# Set a read-only GitHub token in your shell environment first.
+odp discover-github --db ./var/portfolio.sqlite3
+odp repos-list --db ./var/portfolio.sqlite3
+odp repos-show OWNER/REPOSITORY --db ./var/portfolio.sqlite3
+odp context OWNER/REPOSITORY --db ./var/portfolio.sqlite3 --output ./contexts/OWNER-REPOSITORY.md
+```
+
+A scan that hits a page or rate limit returns partial status. Review the JSON warnings. Do not treat a partial scan as a complete account inventory.
 
 ## Install and test
 

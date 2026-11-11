@@ -87,3 +87,20 @@ The owner asked to make the repository sufficient for a new agent to continue wi
 
 ### First implementation task
 Inspect current discovery and registry code, then implement complete read-only account-wide GitHub inventory with pagination, stable identity, idempotency, rename detection and safe partial-scan handling.
+
+
+## 2026-11-11 — First usable portfolio MVP workflow
+
+### Implemented
+- Made GitHub repository allowlisting optional. Omitting `--allow` requests every repository visible to the authenticated identity.
+- Kept the explicit allowlist option for narrower scans.
+- Added `repos-list`, `repos-show` and `context` CLI commands over the existing SQLite provider registry.
+- Added metadata-only Markdown context generation with clear warnings about missing source analysis and permission boundaries.
+- Added unit tests for unfiltered discovery and the local portfolio/context workflow.
+
+### Verification boundary
+- Code and tests were committed to `main`.
+- CI status for the final implementation commit must be checked.
+- No live inventory scan was run because no application runtime token was supplied.
+- The context packet does not yet include source-tree, dependency, CI, issue or PR intelligence.
+- No external agent execution or GitHub write capability was added.

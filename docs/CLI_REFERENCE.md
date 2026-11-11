@@ -128,6 +128,28 @@ Arguments:
 
 The token must be present in the named environment variable. The client uses GET requests, paginates `/user/repos`, and persists only repositories in the allowlist. It does not clone source or write to GitHub. Rate-limit exhaustion and page limits can produce partial results.
 
+## Portfolio MVP commands
+
+### Full GitHub inventory
+
+```bash
+ODP_GITHUB_TOKEN=... odp discover-github --db ./var/portfolio.sqlite3
+ODP_GITHUB_TOKEN=... odp discover-github --allow owner/repository --db ./var/portfolio.sqlite3
+```
+
+Omit `--allow` to discover all repositories visible to the configured identity. The client uses GET requests only. It stores provider-native IDs and metadata in SQLite. A partial scan returns exit code 3. Do not treat a partial scan as complete.
+
+### List, inspect and generate context
+
+```bash
+odp repos-list --db ./var/portfolio.sqlite3
+odp repos-list --db ./var/portfolio.sqlite3 --query ultron
+odp repos-show owner/repository --db ./var/portfolio.sqlite3
+odp context owner/repository --db ./var/portfolio.sqlite3 --output ./contexts/owner-repository.md
+```
+
+These commands use the local inventory. The context packet contains indexed metadata only. It is not a source-code audit and does not grant access to the target repository.
+
 ## Operational cautions
 
 - Use separate SQLite files for separate stores.

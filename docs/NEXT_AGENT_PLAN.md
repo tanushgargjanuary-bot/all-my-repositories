@@ -22,6 +22,8 @@ The hub does not replace target repositories. Source code, issues, pull requests
 
 ## 3. Phase A — Complete GitHub inventory
 
+**MVP implementation update:** The GitHub client now supports unfiltered account-visible discovery, and the CLI now supports `repos-list`, `repos-show` and metadata-only `context` generation. The remaining Phase A work is to verify the live scan with an owner-provided runtime token, add explicit scan-run/completeness history, test safe partial-scan retention and add rename-aware inventory presentation.
+
 This is the immediate implementation priority.
 
 - Use the application's own narrowly scoped read-only GitHub credential. Do not assume ChatGPT connector credentials are available to the application.

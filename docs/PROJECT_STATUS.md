@@ -62,3 +62,18 @@ The application does not inherit ChatGPT's GitHub connection. It requires its ow
 Follow [NEXT_AGENT_PLAN.md](NEXT_AGENT_PLAN.md). Start with complete, read-only GitHub inventory. Then build portfolio operations and repository intelligence. Do not begin an agent runtime or dashboard first.
 
 **The hub is not complete until another read-only agent can use its current context to understand approved target repositories, and policy tests prove that it cannot access or modify ungranted resources.**
+
+
+## Portfolio MVP implementation update
+
+The following local workflows have now been added:
+- GitHub discovery can omit the allowlist and return every repository visible to the configured authenticated identity, subject to page limits and API permissions.
+- Existing allowlist filtering remains available.
+- CLI commands list and search indexed GitHub repositories, show one repository and generate a metadata-only Markdown context packet.
+- These operations use the existing provider-neutral SQLite registry.
+
+Still not delivered:
+- No live account-wide scan has been run by this application.
+- No project source-tree or dependency analysis is included in the context packet.
+- No task assignment to an external agent or controlled GitHub write path exists.
+- Partial scans are reported. They do not establish that the inventory is complete.

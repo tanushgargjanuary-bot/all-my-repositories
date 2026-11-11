@@ -55,3 +55,12 @@
 - Updated product, architecture, status, handoff, startup and execution documents.
 - Clarified that agent access requires separate provider permissions and that the hub must not expose raw credentials.
 - No application code or central-hub workflow was implemented in this documentation-only update.
+
+
+## 2026-11-11 — First usable portfolio MVP workflow
+
+- Added unfiltered read-only GitHub discovery for all repositories visible to the configured identity.
+- Kept optional allowlist filtering.
+- Added local portfolio list, search, detail and metadata-only context packet CLI commands.
+- Added tests for unfiltered discovery and context generation.
+- No agent delegation or GitHub write capability was added.
