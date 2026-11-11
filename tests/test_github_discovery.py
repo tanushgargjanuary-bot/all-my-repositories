@@ -41,6 +41,11 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(fake.calls[0][1]["Authorization"],"Bearer secret")
         self.assertEqual(fake.calls[0][0].split("/")[3],"user")
 
+    def test_unfiltered_discovery_returns_all_visible_repositories(self):
+        fake=FakeTransport([(200,{},json.dumps([self.repo(),self.repo("other/private",private=True,ident=2)]).encode())])
+        result=GitHubReadOnlyClient("secret",None,transport=fake).discover()
+        self.assertEqual({r["full_name"] for r in result.repositories},{"owner/repo","other/private"})
+
     def test_pagination_link_must_be_github_api(self):
         fake=FakeTransport([(200,{"Link":'<https://evil.example/page>; rel="next"'},b"[]")])
         with self.assertRaises(DiscoveryError):

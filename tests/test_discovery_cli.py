@@ -5,6 +5,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from odp_core.cli import main
+from odp_core.provider_contracts import ResourceObservation
+from odp_core.provider_registry import ProviderRegistry
+from datetime import datetime, timezone
 
 
 class DiscoveryCliTests(unittest.TestCase):
@@ -35,6 +38,26 @@ class DiscoveryCliTests(unittest.TestCase):
                              "--db", str(Path(tmp) / "registry.sqlite3")])
             self.assertEqual(code, 2)
             self.assertFalse((Path(tmp) / "registry.sqlite3").exists())
+
+
+    def test_repos_list_show_and_context_use_persisted_registry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "portfolio.sqlite3"
+            reg = ProviderRegistry(db)
+            reg.record(ResourceObservation(
+                provider="github", provider_resource_id="77", resource_type="repository",
+                display_name="owner/demo", classification="public",
+                source_uri="https://github.com/owner/demo", canonical_uri="https://github.com/owner/demo",
+                observed_at=datetime.now(timezone.utc), metadata={
+                    "full_name": "owner/demo", "visibility": "public",
+                    "default_branch": "main", "description": "demo project", "archived": False,
+                }))
+            output = Path(tmp) / "context.md"
+            with patch("sys.stdout"):
+                self.assertEqual(main(["repos-list", "--db", str(db), "--query", "demo"]), 0)
+                self.assertEqual(main(["repos-show", "owner/demo", "--db", str(db)]), 0)
+                self.assertEqual(main(["context", "owner/demo", "--db", str(db), "--output", str(output)]), 0)
+            self.assertIn("owner/demo", output.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
