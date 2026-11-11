@@ -59,13 +59,24 @@ def build_parser() -> argparse.ArgumentParser:
     local.add_argument("--max-depth", type=int, default=8)
     local.add_argument("--max-entries", type=int, default=10_000)
 
-    github = commands.add_parser("discover-github", help="read allowlisted GitHub repository metadata")
-    github.add_argument("--allow", action="append", required=True, metavar="OWNER/REPOSITORY")
+    github = commands.add_parser("discover-github", help="discover all accessible GitHub repositories or an explicit allowlist")
+    github.add_argument("--allow", action="append", metavar="OWNER/REPOSITORY", help="optional repository filter")
     github.add_argument("--db", required=True, help="separate provider registry SQLite file")
     github.add_argument("--token-env", default="ODP_GITHUB_TOKEN",
                         help="environment variable containing a least-privilege token")
     github.add_argument("--max-pages", type=int, default=10)
     github.add_argument("--timeout", type=int, default=10)
+
+    listing = commands.add_parser("repos-list", help="list repositories in the local portfolio registry")
+    listing.add_argument("--db", required=True)
+    listing.add_argument("--query", default="")
+    show = commands.add_parser("repos-show", help="show one repository by OWNER/REPOSITORY")
+    show.add_argument("repository")
+    show.add_argument("--db", required=True)
+    context = commands.add_parser("context", help="generate a metadata-based agent context packet")
+    context.add_argument("repository")
+    context.add_argument("--db", required=True)
+    context.add_argument("--output", required=True)
     return parser
 
 
@@ -92,7 +103,7 @@ def _discover_github(args) -> int:
     if not token.strip():
         raise ValueError(f"required token environment variable is not set: {args.token_env}")
     client = GitHubReadOnlyClient(
-        token, set(args.allow), max_pages=args.max_pages, timeout=args.timeout
+        token, set(args.allow) if args.allow else None, max_pages=args.max_pages, timeout=args.timeout
     )
     adapter = GitHubDiscoveryAdapter(client)
     batch = adapter.discover()
@@ -100,9 +111,83 @@ def _discover_github(args) -> int:
     print(json.dumps({
         "provider": "github", "resources_recorded": len(ids),
         "partial": batch.partial, "warnings": list(batch.warnings),
+        "scope": "allowlist" if args.allow else "all-accessible",
         "registry": str(Path(args.db)),
     }, indent=2))
     return 3 if batch.partial else 0
+
+
+
+def _repository_rows(db_path: str) -> list[dict[str, object]]:
+    return [row for row in ProviderRegistry(db_path).list_resources()
+            if row["provider"] == "github" and row["resource_type"] == "repository"]
+
+
+def _find_repository(db_path: str, full_name: str) -> dict[str, object]:
+    matches = [row for row in _repository_rows(db_path)
+               if str(row["metadata"].get("full_name", "")).casefold() == full_name.casefold()]
+    if not matches:
+        raise ValueError(f"repository is not present in the local inventory: {full_name}")
+    if len(matches) != 1:
+        raise ValueError(f"repository identity is ambiguous: {full_name}")
+    return matches[0]
+
+
+def _repos_list(args) -> int:
+    rows = _repository_rows(args.db)
+    query = args.query.casefold().strip()
+    if query:
+        rows = [row for row in rows if query in str(row["display_name"]).casefold()
+                or query in str(row["metadata"].get("description") or "").casefold()]
+    print(json.dumps({"count": len(rows), "repositories": rows}, indent=2))
+    return 0
+
+
+def _repos_show(args) -> int:
+    print(json.dumps(_find_repository(args.db, args.repository), indent=2))
+    return 0
+
+
+def _context(args) -> int:
+    row = _find_repository(args.db, args.repository)
+    metadata = row["metadata"]
+    lines = [
+        f"# Agent Context: {metadata.get('full_name', args.repository)}",
+        "",
+        "> Generated from the local portfolio registry. Metadata only.",
+        "> Read the live repository instructions and source before making changes.",
+        "",
+        "## Repository identity",
+        f"- Repository: {metadata.get('full_name', args.repository)}",
+        f"- URL: {row.get('canonical_uri') or 'Unknown'}",
+        f"- Provider ID: {row.get('provider_resource_id')}",
+        f"- Visibility: {metadata.get('visibility', 'Unknown')}",
+        f"- Default branch: {metadata.get('default_branch') or 'Unknown'}",
+        f"- Archived: {metadata.get('archived', 'Unknown')}",
+        f"- Last observed: {row.get('observed_at') or 'Unknown'}",
+        f"- Freshness: {row.get('freshness')}",
+        "",
+        "## Description",
+        str(metadata.get("description") or "No description is recorded."),
+        "",
+        "## Agent instructions",
+        "1. Fetch the current default branch before work.",
+        "2. Read the target repository's AGENTS.md and relevant documentation.",
+        "3. Inspect source and tests. This packet is not a code audit.",
+        "4. Follow the target repository's permissions and approval rules.",
+        "5. The hub does not grant access or write permission.",
+        "",
+        "## Known gaps",
+        "- Source tree, dependencies, architecture, tests, CI, issues and PRs are not indexed.",
+        "- This packet does not include chat history or credentials.",
+        "",
+    ]
+    output = Path(args.output).expanduser()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text("\n".join(lines), encoding="utf-8")
+    print(json.dumps({"created": str(output), "repository": metadata.get("full_name"),
+                      "source_observed_at": row.get("observed_at")}, indent=2))
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -143,6 +228,12 @@ def main(argv: list[str] | None = None) -> int:
             return _discover_local(args)
         if args.command == "discover-github":
             return _discover_github(args)
+        if args.command == "repos-list":
+            return _repos_list(args)
+        if args.command == "repos-show":
+            return _repos_show(args)
+        if args.command == "context":
+            return _context(args)
     except (ValueError, FileExistsError, OperationsError, DiscoveryError, OSError) as exc:
         print(f"odp: {exc}", file=sys.stderr)
         return 2
