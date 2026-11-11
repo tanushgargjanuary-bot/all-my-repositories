@@ -123,16 +123,20 @@ class GitHubReadOnlyClient:
                 raise DiscoveryError("unexpected repository-list response")
             for repo in payload:
                 if not isinstance(repo, dict):
+                    warnings.append("skipped malformed repository entry")
+                    partial = True
                     continue
                 full_name = repo.get("full_name")
                 if not isinstance(full_name, str):
                     warnings.append("skipped repository with invalid full name")
+                    partial = True
                     continue
                 if self._allowlist is not None and full_name.lower() not in self._allowlist:
                     continue
                 native_id = repo.get("id")
                 if isinstance(native_id, bool) or not isinstance(native_id, int) or native_id <= 0:
                     warnings.append("skipped repository with invalid provider ID")
+                    partial = True
                     continue
                 found[full_name.lower()] = {
                     "provider": "github",
