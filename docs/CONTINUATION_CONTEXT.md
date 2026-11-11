@@ -3,142 +3,135 @@
 **Last updated:** 2026-11-11  
 **Repository:** `tanushgargjanuary-bot/all-my-repositories` (private)  
 **Authoritative branch:** `main`  
-**Verified baseline before this update:** `5bc8e0440bb4535c6e13cdaea8145f8f6204cbe3`
+**Verified starting SHA for the central-hub scope update:** `ec416cc504e5054606a04e51d40fdefe258c5a39`
 
-This is the compact, durable project context. It is not a transcript. The latest source and tests on `main` remain authoritative.
+This is the compact, durable project context. It is not a transcript. Always fetch current `main`; this SHA is a historical starting point, not a current-head guarantee.
 
-## 1. Product
+## 1. Product mission
 
-Build a private personal digital operations platform. It should help its owner discover, understand, organise and coordinate software projects, digital resources, AI agents, tasks, workflows and technical knowledge.
+Build a private, provider-independent central control plane for the owner's software portfolio and authorised AI agents.
 
-It is not merely a GitHub repository list. GitHub is the first discovery provider. The core remains provider-independent.
+The hub must:
+- discover and inventory repositories and digital projects;
+- understand each project's purpose, architecture, dependencies, health and current work;
+- preserve decisions, technical knowledge and evidence;
+- generate current context packets that new agents can use without prior chats;
+- register agents and grant them scoped access;
+- create, delegate, inspect, approve, cancel and verify tasks;
+- mediate safe operations across one or more repositories;
+- maintain a clear audit trail.
 
-Read [PRODUCT_SPEC.md](PRODUCT_SPEC.md) for intended outcomes and [ARCHITECTURE.md](ARCHITECTURE.md) for technical direction.
+This is more than a repository list. GitHub is the first provider, not the permanent architecture boundary. Target repositories remain authoritative for their own source and provider data.
 
-## 2. Owner's working expectations
+Read [CENTRAL_HUB_MODEL.md](CENTRAL_HUB_MODEL.md) for the intended control-plane model and acceptance tests.
 
-- Deliver working software and visible user workflows. Do not substitute architecture, interfaces, plans or Markdown for implementation.
-- Inspect the live repository state before acting. Do not trust a prior chat summary or historical SHA as current.
-- Work directly on `main`. Do not create branches or PRs for routine work.
+## 2. Owner expectations
+
+- Deliver working software and visible workflows. Do not replace implementation with plans or documentation.
+- Inspect the live repository before acting. Do not trust prior chat summaries or historical SHAs as current.
+- Work directly on `main`; do not create branches or PRs for routine work.
 - Never force-push, reset, rewrite history or move `main` backwards.
-- Use expected-SHA protection for ref updates. Stop and reconcile if the head changed.
+- Re-fetch before commits and use expected-SHA protection.
 - Read `AGENTS.md` and relevant docs before editing.
-- Add tests for normal behaviour, errors, edge cases and security boundaries.
-- Verify tests and CI for the exact commit. Never claim checks passed without evidence.
-- Distinguish designed, implemented, unit-tested, integration-tested, live-verified and production-ready.
-- Avoid speculative abstractions, empty modules, unnecessary docs and premature infrastructure.
-- Prefer local and low-cost operation. Do not add paid services without a clear reason and owner approval.
-- Report user-visible outcomes, exact commands, files, tests, SHA, CI evidence, limitations and owner actions.
+- Add normal, failure, edge and security tests.
+- Verify tests and CI for the exact commit.
+- Distinguish designed, implemented, tested, CI-verified, live-verified and production-ready.
+- Avoid speculative abstractions and documentation-only milestones.
+- Prefer local and low-cost operation. No paid service without a clear reason and owner approval.
+- Report user-visible outcomes, commands, files, tests, SHA, CI, limitations and owner actions.
 
-The required session lifecycle is in [AGENT_OPERATING_PROTOCOL.md](AGENT_OPERATING_PROTOCOL.md). Repository rules are in [AGENTS.md](../AGENTS.md).
+Follow [AGENT_OPERATING_PROTOCOL.md](AGENT_OPERATING_PROTOCOL.md).
 
-## 3. Product and architecture decisions
+## 3. Architecture and authority
 
 1. Modular monolith first.
-2. Provider-independent core. Provider-specific behaviour belongs in adapters.
-3. CLI first. Build reliable workflows before a dashboard or network API.
-4. Read-only discovery first.
-5. Evidence before claims. Store source, observation time, confidence, freshness and verification status.
-6. Incomplete scans must be visible. Never infer deletion from a partial scan.
-7. Keep provider-native IDs separate from mutable names and URLs.
-8. Deterministic code enforces identity, permissions, approvals and data integrity. An LLM cannot grant itself authority.
+2. Provider-independent core. Provider-specific logic stays in adapters.
+3. CLI first; API and dashboard later.
+4. Source providers remain authoritative. The hub stores references, observations, knowledge and operational state.
+5. Stable hub IDs are separate from provider-native IDs, names and URLs.
+6. Evidence has provenance, timestamp, source revision, freshness and confidence.
+7. Partial scans never imply deletion.
+8. Deterministic code enforces identity, permissions, approval, budgets, limits and audit.
 9. Agents do not receive provider credentials.
-10. Single-user, single-host initially. SQLite is not distributed coordination.
-11. Local and low-cost by default.
-12. No premature microservices, Kubernetes, graph database, event streaming, custom agent framework or dashboard.
+10. Agent registration does not grant access. Grants bind agent, resource, action, data class and expiry.
+11. Autonomy is scoped per action, not per agent.
+12. Multi-repository operations need per-target base revisions and independent verification. No cross-provider atomicity is assumed.
+13. Single-user and single-host first. SQLite does not provide distributed coordination.
+14. Read-only discovery first. Production writes stay disabled until security gates pass.
 
-Read ADRs under `docs/decisions/` before proposing a reversal.
+See [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [AGENT_POLICY.md](AGENT_POLICY.md) and [CENTRAL_HUB_MODEL.md](CENTRAL_HUB_MODEL.md).
 
-## 4. Repository baseline
+## 4. Owner's central-hub requirement
 
-At the verified baseline before this update:
+The owner explicitly wants this repository to act as the central hub for all repositories, so any authorised agent can use it to understand and control other repositories.
 
-- Repository was private and used `main` as its authoritative branch.
-- It contained a Python package, local CLI, SQLite-backed modules and unit tests.
-- It had provider-neutral discovery contracts and a local provider registry.
-- Documentation-only CI for SHA `5bc8e0440bb4535c6e13cdaea8145f8f6204cbe3` completed successfully (run [42889323331](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/42889323331)).
-- That CI result is not evidence of a fresh application test run.
+Interpret "control" as a governed capability, not unrestricted access:
+- Observe and analyse repositories within explicit read grants.
+- Prepare plans and patches in isolated workspaces.
+- Propose state-changing operations for review.
+- Execute only the exact actions authorised by deterministic policy and required human approval.
+- Never let an agent expand its own scope or obtain raw credentials.
 
-Fetch the latest `main` before relying on any SHA, file count, CI state or repository fact.
+A read-only agent should be able to use the hub context and approved read access to target repositories. It must not be able to write. The hub cannot transfer permissions that the agent does not have.
 
-## 5. Implementation reality — known foundations
+## 5. Current implementation reality
 
-Existing local foundations include:
+At the verified starting point for this scope update, the repository contains:
+- Python package and local CLI;
+- deterministic local policy and SQLite grants, approvals and audit;
+- GET-only GitHub discovery with explicit allowlist;
+- bounded metadata-only local filesystem discovery;
+- provider-neutral adapter contracts and GitHub/local adapters;
+- versioned SQLite provider registry;
+- evidence-backed project intelligence foundations;
+- agent registry, task contracts and controlled execution foundations;
+- local health, backup, verification, restore, consistency and action-resolution operations;
+- a broad documentation and CI baseline.
 
-- CLI, configuration, shared models and deterministic policy checks.
-- SQLite grants, approvals and audit records.
-- Read-only GitHub metadata discovery with an explicit repository allowlist.
-- Bounded, metadata-only local filesystem discovery.
-- Provider-neutral discovery contracts and GitHub/local adapters.
-- Versioned SQLite provider-neutral registry with atomic batch persistence.
-- Evidence-backed project profile, knowledge and relationship foundations.
-- Agent registry, task contracts and controlled execution foundations.
-- Local health, backup, verification, restore, consistency and interrupted-action operations.
+These are local foundations. They do not prove a complete central control plane.
 
-These are local foundations. They are not a complete hosted product.
+## 6. Confirmed gaps
 
-## 6. Important limitations
-
-- No complete account-wide GitHub inventory workflow.
+- No complete account-wide GitHub inventory. Existing discovery requires an explicit allowlist.
 - No live full-account inventory scan recorded.
-- Existing GitHub discovery filters through an explicit allowlist.
-- The app does not inherit ChatGPT's GitHub credentials. It needs its own runtime credential.
-- No automated repository source analysis or completed portfolio intelligence interface.
-- No end-to-end external AI agent delegation.
-- No production agent sandbox or hard process isolation.
-- No production write adapter or production credential flow.
-- No host authentication, production secrets manager or protected HMAC key lifecycle.
-- No dashboard, network API, scheduler, worker, remote backup or alert service.
+- No finished portfolio list/detail/search interface.
+- No complete repository source, dependency, CI, issue and PR intelligence.
+- No generated per-repository agent context packets.
+- No end-to-end external agent delegation or cross-repository workflow.
+- No production host identity, secret manager, hard sandbox or production write adapter.
+- No network API, dashboard, scheduler, background worker, monitoring or alert service.
 - SQLite coordination is single-host. Adapter timeouts are cooperative.
-- Discovered resources remain disabled.
+- No production deployment.
 
-The current code and tests are authoritative. See [IMPLEMENTATION_AUDIT.md](IMPLEMENTATION_AUDIT.md), [LIMITATIONS.md](LIMITATIONS.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
+The application does not inherit ChatGPT's GitHub credentials. It needs its own runtime credential. Never request tokens in chat or commit them.
 
-## 7. Next product milestone
+## 7. Priority order
 
-Deliver a working, read-only, account-wide GitHub inventory. Do not spend another milestone on architecture-only work.
+1. Complete read-only account-wide GitHub inventory with pagination and partial-scan safety.
+2. Portfolio CLI: list, show, search, filter, refresh, scan history and export.
+3. Repository intelligence from bounded, read-only metadata and file inspection.
+4. Evidence-backed per-repository context packets.
+5. Agent registry, scoped grants and denial tests.
+6. Task orchestration with base revisions, approval, cancellation and audit.
+7. Read-only cross-repository agent workflow.
+8. Controlled write workflows after security and recovery gates.
+9. Monitoring, automation and dashboard.
 
-Required behaviour:
+See [NEXT_AGENT_PLAN.md](NEXT_AGENT_PLAN.md) for acceptance criteria.
 
-- Use an owner-configured, narrowly scoped, read-only runtime credential. Never ask for it in chat.
-- Enumerate every repository visible to the configured identity, including private repositories the credential can access.
-- Follow all pagination and report completeness, pages, totals, warnings and errors.
-- Do not silently filter account-wide results through a hard-coded allowlist.
-- Preserve stable GitHub repository IDs and detect renames.
-- Make repeat scans idempotent.
-- Preserve last-known-good data after failed or partial scans.
-- Never infer deletion from a partial scan.
-- Record provenance and credential identity/scope metadata, never the secret.
-- Provide useful CLI output and then list/show/search/filter/refresh/export operations.
-- Test pagination, empty accounts, private repositories, rate limits, permission errors, malformed records, duplicate IDs, renames, partial failures and repeat scans.
-
-Do not claim completion until the owner can run the documented command locally, inspect the inventory and see an explicit completeness result.
-
-## 8. Recent handoff work
-
-- The owner requested Markdown-based project handoff so a new agent could continue after a chat change.
-- The repository gained a canonical continuation context, copy-ready startup prompt and chronological work log.
-- The handoff was then strengthened with a repeatable agent operating protocol and reusable task-state template.
-- These updates improve project continuity. They do not implement the GitHub inventory feature.
-
-Historical commits are recorded in [WORK_LOG.md](WORK_LOG.md). Historical SHAs are not current branch heads.
-
-## 9. New-agent startup
+## 8. New-agent startup
 
 1. Read `AGENTS.md`.
-2. Read this file, [NEXT_AGENT_PROMPT.md](NEXT_AGENT_PROMPT.md) and [AGENT_OPERATING_PROTOCOL.md](AGENT_OPERATING_PROTOCOL.md).
+2. Read this file, [CENTRAL_HUB_MODEL.md](CENTRAL_HUB_MODEL.md), [NEXT_AGENT_PROMPT.md](NEXT_AGENT_PROMPT.md) and [AGENT_OPERATING_PROTOCOL.md](AGENT_OPERATING_PROTOCOL.md).
 3. Read [AI_HANDOFF.md](AI_HANDOFF.md), [PRODUCT_SPEC.md](PRODUCT_SPEC.md), [IMPLEMENTATION_AUDIT.md](IMPLEMENTATION_AUDIT.md), [PROJECT_STATUS.md](PROJECT_STATUS.md) and [NEXT_AGENT_PLAN.md](NEXT_AGENT_PLAN.md).
-4. Read relevant architecture, security, data, phase and decision docs.
-5. Fetch current `main` SHA. Inspect tree, working state, recent commits and CI.
-6. Inspect actual source and tests. Run the existing test suite.
-7. Continue with the first incomplete user-visible milestone: GitHub inventory.
-8. Use [SESSION_STATE_TEMPLATE.md](SESSION_STATE_TEMPLATE.md) for substantial work.
-9. Update persistent state before handoff.
+4. Read relevant security, data, phase, integration and decision docs.
+5. Fetch current `main`, inspect tree, recent commits and CI.
+6. Inspect source and tests. Run the complete suite.
+7. Select the first incomplete user-visible milestone.
+8. Record active task state and update persistent records before handoff.
 
-## 10. What cannot transfer
+## 9. Context-transfer limits
 
-A repository cannot reproduce the exact chat transcript, hidden reasoning, temporary tool state, credentials, connected-app permissions or local machine state.
+The repository can preserve explicit project facts, decisions, failed approaches, open questions and evidence. It cannot reproduce the exact prior chat, hidden reasoning, temporary tool state, credentials, connected-app permissions or local machine state.
 
-It can preserve explicit decisions, technical facts, failed approaches, open questions, next actions and verification evidence. If a fact is not recorded in project artifacts, treat it as unknown and ask the owner. Never invent it.
-
-Do not commit secrets, raw credentials, private personal data or sensitive chat exports.
+If a fact is not in the repository or verified source, mark it unknown and ask. Never invent it. Never commit secrets or sensitive chat exports.

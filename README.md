@@ -1,6 +1,25 @@
-# Personal Digital Operations Platform — Core
+# Central Repository and Agent Operations Hub
 
-A private, provider-independent personal operations platform. The current repository contains local Python foundations and a CLI. It is not yet a complete hosted product or an automatically connected inventory of the owner's accounts.
+A private, provider-independent control plane for the owner's software repositories and authorised AI agents.
+
+The goal is to make this repository the central place to:
+- inventory all authorised repositories;
+- understand each project's purpose, architecture, dependencies and health;
+- preserve technical decisions and project history;
+- generate current context packets for new AI agents;
+- register agents and grant scoped repository access;
+- delegate, inspect, approve and verify work across repositories;
+- audit every controlled action.
+
+**Current reality:** The repository contains Python and SQLite foundations. It is not yet a complete central control plane. Full account-wide GitHub inventory, portfolio intelligence, context packet generation and end-to-end agent delegation remain incomplete.
+
+## Architecture rule
+
+The hub is the control plane. GitHub, GitLab and other target systems remain the source of truth for their own code and operational data. The hub stores stable resource identities, observations, derived knowledge, tasks, policy decisions and evidence.
+
+Agents do not receive broad provider credentials. Registration does not grant permission. Every action must be scoped to an agent, resource, action and task. Writes require deterministic policy and approval.
+
+See [Central Hub Model](docs/CENTRAL_HUB_MODEL.md).
 
 ## Current implementation
 
@@ -10,7 +29,7 @@ A private, provider-independent personal operations platform. The current reposi
 - Bounded metadata-only local filesystem discovery.
 - Evidence-backed project profile, knowledge and relationship foundations.
 - Agent registry, task contracts and controlled execution foundations.
-- Local CLI for discovery, health checks, backups, verification, restore, consistency inspection and operator-verified action resolution.
+- Local CLI for discovery, health checks, backups, verification, restore, consistency and operator-verified action resolution.
 
 **Important:** No live account-wide GitHub inventory scan is recorded. The application does not inherit ChatGPT's GitHub connection. It needs its own runtime credential. The current GitHub client filters results through an explicit allowlist.
 
@@ -22,34 +41,20 @@ odp --help
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
-See [Getting Started](docs/GETTING_STARTED.md) for platform-specific setup.
+See [Getting Started](docs/GETTING_STARTED.md).
 
 ## New-agent handoff
 
-For a new AI coding agent, start with [the canonical continuation context](docs/CONTINUATION_CONTEXT.md) and the [copy-ready startup prompt](docs/NEXT_AGENT_PROMPT.md). Follow the [agent operating protocol](docs/AGENT_OPERATING_PROTOCOL.md). Use the [session state template](docs/SESSION_STATE_TEMPLATE.md) for substantial work. The [work log](docs/WORK_LOG.md) records durable milestones.
-
-These files preserve explicit project context. They do not transfer credentials, connected-app permissions, local machine state or the exact prior chat transcript.
-
-## Documentation
-
-Start with the [documentation index](docs/DOCUMENTATION_INDEX.md). For another AI agent, read these first:
-
+For a new agent, start with:
 1. [Canonical continuation context](docs/CONTINUATION_CONTEXT.md)
-2. [Agent operating protocol](docs/AGENT_OPERATING_PROTOCOL.md)
+2. [Central hub model](docs/CENTRAL_HUB_MODEL.md)
 3. [Copy-ready startup prompt](docs/NEXT_AGENT_PROMPT.md)
-4. [AI handoff](docs/AI_HANDOFF.md)
-5. [Product specification and acceptance criteria](docs/PRODUCT_SPEC.md)
+4. [Agent operating protocol](docs/AGENT_OPERATING_PROTOCOL.md)
+5. [AI handoff](docs/AI_HANDOFF.md)
 6. [Implementation audit](docs/IMPLEMENTATION_AUDIT.md)
 7. [Next agent execution plan](docs/NEXT_AGENT_PLAN.md)
-8. [Development workflow](docs/DEVELOPMENT_WORKFLOW.md)
-9. [Project status](docs/PROJECT_STATUS.md)
 
-Operational references:
-- [CLI reference](docs/CLI_REFERENCE.md)
-- [Testing and CI](docs/TESTING_AND_CI.md)
-- [Data model](docs/DATA_MODEL.md)
-- [Integration development](docs/INTEGRATION_DEVELOPMENT.md)
-- [Security threat model](docs/THREAT_MODEL.md)
+Use [Session State Template](docs/SESSION_STATE_TEMPLATE.md) for substantial work and [Work Log](docs/WORK_LOG.md) for durable milestones. These files preserve project context. They do not transfer credentials, connected-app permissions or local machine state.
 
 ## Operations quick start
 
@@ -61,12 +66,10 @@ odp restore backups/snapshot-001 --output recovery/snapshot-001
 odp consistency --security-db var/security.sqlite3 --registry-db var/registry.sqlite3 --orchestration-db var/orchestration.sqlite3 --intelligence-db var/intelligence.sqlite3
 ```
 
-List each database explicitly. Backups contain sensitive operational data. Protect them with OS permissions and encrypted storage. Restore creates a new directory. It does not replace live databases.
+Protect operational databases and backups with OS permissions and encrypted storage.
 
 ## Security boundary
 
-Authentication is supplied by a trusted host interface. The host must map verified sessions to owner or agent roles. Never accept roles or actor IDs from agent request fields. Agents do not receive provider credentials.
+Authentication must come from a trusted host interface. The host must map verified sessions to owner or agent identities. Never accept roles or actor IDs from agent request fields. Agents do not receive provider credentials.
 
-The execution contract has no production provider adapter. It is not a sandbox. Adapter deadlines are cooperative. SQLite locks coordinate one host only. An interrupted external action needs reconciliation before retry.
-
-Do not connect production write credentials until authentication, key management, sandboxing, recovery and provider-side idempotency are implemented and reviewed.
+The current execution contract is not a production sandbox. Adapter deadlines are cooperative. SQLite locks coordinate one host only. Do not connect production write credentials until authentication, key management, sandboxing, recovery and provider-side idempotency are implemented and reviewed.
