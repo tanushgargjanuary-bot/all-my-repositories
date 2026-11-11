@@ -9,6 +9,7 @@ Before any repository change, read:
 - `docs/DOCUMENTATION_INDEX.md`
 - `docs/CONTINUATION_CONTEXT.md`
 - `docs/CENTRAL_HUB_MODEL.md`
+- `docs/AGENT_READINESS.md`
 - `docs/NEXT_AGENT_PROMPT.md`
 - `docs/AGENT_OPERATING_PROTOCOL.md`
 - `docs/AI_HANDOFF.md`
