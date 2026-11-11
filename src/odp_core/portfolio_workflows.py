@@ -18,7 +18,11 @@ from typing import Any, Callable, Iterable, Mapping
 
 
 class WorkflowError(RuntimeError):
-    pass
+    """Base error for the portfolio workflow layer."""
+
+
+class InputError(WorkflowError, ValueError):
+    """Invalid operator or caller input; surfaced as a CLI usage error."""
 
 
 class ScopeDenied(WorkflowError):
@@ -142,7 +146,7 @@ class PortfolioWorkflowStore:
 
     def start_scan(self, provider: str, identity: str, now: datetime | None = None) -> str:
         if not provider or not identity or len(provider) > 80 or len(identity) > 200:
-            raise ValueError("provider and credential identity are required")
+            raise InputError("provider and credential identity are required")
         scan_id = _id("scan")
         with closing(self._connect()) as db:
             db.execute("INSERT INTO scan_runs(scan_id,provider,identity,started_at,status) VALUES(?,?,?,?,?)",
@@ -154,13 +158,13 @@ class PortfolioWorkflowStore:
                     complete: bool, warnings: Iterable[str] = (), error: str | None = None,
                     now: datetime | None = None) -> dict[str, Any]:
         if isinstance(pages, bool) or not isinstance(pages, int) or pages < 0:
-            raise ValueError("pages must be a non-negative integer")
+            raise InputError("pages must be a non-negative integer")
         rows = tuple(items)
         if any(not isinstance(native, str) or not native or not isinstance(name, str) or not name
                for native, name in rows):
-            raise ValueError("scan item identity is invalid")
+            raise InputError("scan item identity is invalid")
         if len({native for native, _ in rows}) != len(rows):
-            raise ValueError("scan contains duplicate provider identities")
+            raise InputError("scan contains duplicate provider identities")
         warning_list = tuple(str(x)[:500] for x in warnings)
         status = "complete" if complete and not error and not warning_list else "partial"
         with closing(self._connect()) as db:
@@ -174,17 +178,8 @@ class PortfolioWorkflowStore:
             db.execute("""UPDATE scan_runs SET finished_at=?,status=?,pages=?,discovered=?,
                        warnings_json=?,error=? WHERE scan_id=?""",
                        (_now(now), status, pages, len(rows), _json(warning_list), error, scan_id))
-            # Reconciliation is deliberately informational. Never deactivate unseen resources.
-            previous = db.execute("""SELECT scan_id FROM scan_runs WHERE provider=? AND identity=?
-                AND status='complete' AND scan_id<>? ORDER BY finished_at DESC LIMIT 1""",
-                                  (run["provider"], run["identity"], scan_id)).fetchone()
-            renames = []
-            if status == "complete" and previous:
-                old = {r["native_id"]: r["full_name"] for r in db.execute(
-                    "SELECT native_id,full_name FROM scan_items WHERE scan_id=?", (previous["scan_id"],))}
-                for native, name in rows:
-                    if native in old and old[native].casefold() != name.casefold():
-                        renames.append({"provider_id": native, "from": old[native], "to": name})
+            renames = self._reconcile(db, run["provider"], run["identity"], scan_id,
+                                      status, rows)
             self._audit(db, {"type": "scan.finished", "scan_id": scan_id,
                              "status": status, "discovered": len(rows), "renames": renames}, now)
             db.commit()
@@ -194,11 +189,55 @@ class PortfolioWorkflowStore:
 
     def scan_history(self, provider: str, limit: int = 20) -> list[dict[str, Any]]:
         if not 1 <= limit <= 200:
-            raise ValueError("limit must be between 1 and 200")
+            raise InputError("limit must be between 1 and 200")
         with closing(self._connect()) as db:
             rows = db.execute("SELECT * FROM scan_runs WHERE provider=? ORDER BY started_at DESC LIMIT ?",
                               (provider, limit)).fetchall()
         return [{**dict(row), "warnings": json.loads(row["warnings_json"])} for row in rows]
+
+    def _reconcile(self, db: sqlite3.Connection, provider: str, identity: str,
+                   scan_id: str, status: str,
+                   rows: tuple[tuple[str, str], ...]) -> list[dict[str, Any]]:
+        """Detect renames against the last complete scan. Never infer deletion.
+
+        Only a complete scan may reconcile. A partial scan compares observations to
+        nothing, because an unseen repository is not an absent repository.
+        """
+        if status != "complete":
+            return []
+        previous = db.execute("""SELECT scan_id FROM scan_runs WHERE provider=? AND identity=?
+            AND status='complete' AND scan_id<>? ORDER BY finished_at DESC LIMIT 1""",
+                              (provider, identity, scan_id)).fetchone()
+        if not previous:
+            return []
+        old = {r["native_id"]: r["full_name"] for r in db.execute(
+            "SELECT native_id,full_name FROM scan_items WHERE scan_id=?", (previous["scan_id"],))}
+        return [{"provider_id": native, "from": old[native], "to": name}
+                for native, name in rows
+                if native in old and old[native].casefold() != name.casefold()]
+
+    def latest_scan(self, provider: str, identity: str,
+                    now: datetime | None = None) -> dict[str, Any] | None:
+        """Return the most recent scan for one provider identity, with counts and freshness."""
+        if not provider or not identity:
+            raise InputError("provider and credential identity are required")
+        with closing(self._connect()) as db:
+            row = db.execute("""SELECT * FROM scan_runs WHERE provider=? AND identity=?
+                ORDER BY started_at DESC LIMIT 1""", (provider, identity)).fetchone()
+            if row is None:
+                return None
+            previous = db.execute("""SELECT finished_at FROM scan_runs WHERE provider=? AND identity=?
+                AND status='complete' AND scan_id<>? AND finished_at IS NOT NULL
+                ORDER BY finished_at DESC LIMIT 1""", (provider, identity, row["scan_id"])).fetchone()
+        result = {**dict(row), "warnings": json.loads(row["warnings_json"])}
+        result["last_complete_finished_at"] = previous["finished_at"] if previous else None
+        if row["finished_at"] is None:
+            result["freshness"] = "running"
+        elif previous is None:
+            result["freshness"] = "no-baseline" if row["status"] == "complete" else "stale"
+        else:
+            result["freshness"] = "current" if row["finished_at"] > previous["finished_at"] else "stale"
+        return result
 
     def store_snapshot(self, *, provider: str, native_id: str, full_name: str,
                        revision: str, tree: list[dict[str, Any]], facts: Mapping[str, Any],

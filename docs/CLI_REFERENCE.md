@@ -17,7 +17,9 @@ The CLI emits JSON for operational results. Errors are written to stderr with th
 |---:|---|
 | 0 | Command completed successfully. |
 | 2 | Invalid input, operational error, discovery error or unhealthy result. |
-| 3 | Discovery completed with partial results. |
+| 3 | Partial result: discovery or scan is incomplete. Not a complete inventory. |
+| 4 | Requested record does not exist (for example, no scan for that identity). |
+| 5 | Access denied by the scope or identity layer. |
 
 A successful exit code does not prove a live provider inventory is complete unless the command's output and provider evidence confirm it.
 
@@ -113,20 +115,36 @@ The registry database must be outside the scanned root. Symlink roots are reject
 
 ## discover-github
 
-Read metadata for explicitly allowlisted repositories.
+Read metadata for every repository visible to the credential, or for an optional allowlist.
 
 ```bash
-ODP_GITHUB_TOKEN=... odp discover-github --allow owner/repository --db ./var/provider-registry.sqlite3
+# Account-wide inventory, with scan history
+ODP_GITHUB_TOKEN=... odp discover-github \
+  --db ./var/registry.sqlite3 --workflow-db ./var/workflows.sqlite3
+
+# Narrowed inventory
+ODP_GITHUB_TOKEN=... odp discover-github --allow owner/repository --db ./var/registry.sqlite3
 ```
 
 Arguments:
-- `--allow`: required; repeat for each `OWNER/REPOSITORY`.
+- `--allow`: optional; repeat for each `OWNER/REPOSITORY`. Omit for account-wide discovery.
 - `--db`: required provider registry database.
+- `--workflow-db`: optional workflow database. Enables persistent scan runs, rename
+  reconciliation and `scans-list`/`scan-status`.
 - `--token-env`: environment variable name; default `ODP_GITHUB_TOKEN`.
-- `--max-pages`: maximum pages; default 10; client accepts 1–100.
+- `--max-pages`: page ceiling; default 10; client accepts 1–100.
 - `--timeout`: request timeout in seconds; default 10; client accepts 1–60.
 
-The token must be present in the named environment variable. The client uses GET requests, paginates `/user/repos`, and persists only repositories in the allowlist. It does not clone source or write to GitHub. Rate-limit exhaustion and page limits can produce partial results.
+The token must be present in the named environment variable. The client uses GET requests,
+paginates `/user/repos`, and never clones source, writes to GitHub, or stores the token.
+Rate-limit exhaustion, malformed entries and the page ceiling produce partial results
+(exit code 3).
+
+Scan history never records the token. It records a derived, non-secret credential scope
+such as `pat|all-accessible` or `fine-grained-pat|allowlist:owner/repo`.
+
+Only a **complete** scan reconciles renames against the previous complete scan. Partial
+scans never report renames and never infer deletions.
 
 ## Portfolio MVP commands
 
@@ -144,11 +162,45 @@ Omit `--allow` to discover all repositories visible to the configured identity. 
 ```bash
 odp repos-list --db ./var/portfolio.sqlite3
 odp repos-list --db ./var/portfolio.sqlite3 --query ultron
+odp repos-list --db ./var/portfolio.sqlite3 --include-stale
 odp repos-show owner/repository --db ./var/portfolio.sqlite3
 odp context owner/repository --db ./var/portfolio.sqlite3 --output ./contexts/owner-repository.md
 ```
 
+`repos-list` hides observations older than the registry freshness window (24 hours by
+default) unless `--include-stale` is given. This prevents a stale index from being read as
+a current inventory.
+
 These commands use the local inventory. The context packet contains indexed metadata only. It is not a source-code audit and does not grant access to the target repository.
+
+### Export the inventory
+
+```bash
+odp repos-export --db ./var/portfolio.sqlite3 --format json --output ./exports/inventory.json
+odp repos-export --db ./var/portfolio.sqlite3 --format csv  --output ./exports/inventory.csv
+odp repos-export --db ./var/portfolio.sqlite3            # JSON to stdout
+```
+
+Accepted arguments: `--format json|csv` (default `json`), `--output PATH`, `--query TEXT`,
+`--include-stale`. CSV output is RFC 4180 quoted and includes a header row. Repository
+descriptions that contain commas, quotes or newlines cannot corrupt adjacent rows.
+
+### Scan history and completeness
+
+```bash
+odp scans-list  --workflow-db ./var/workflows.sqlite3
+odp scans-list  --workflow-db ./var/workflows.sqlite3 --identity pat|all-accessible
+odp scan-status --workflow-db ./var/workflows.sqlite3 --identity pat|all-accessible \
+                --db ./var/registry.sqlite3
+```
+
+`scan-status` reports `status` (`complete`, `partial`, `running`), `pages` actually
+requested, `discovered`, `warnings`, `last_complete_finished_at` and `freshness`
+(`current`, `stale`, `no-baseline`, `running`). It exits 0 for a complete latest scan,
+3 for a partial one, and 4 when no scan exists for that identity.
+
+A scan that crashes mid-flight is recorded as `partial`, never left `running`, so a failed
+scan can never be mistaken for a usable baseline.
 
 ## Operational cautions
 

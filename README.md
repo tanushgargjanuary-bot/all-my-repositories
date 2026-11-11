@@ -31,7 +31,7 @@ See [Central Hub Model](docs/CENTRAL_HUB_MODEL.md).
 - Bounded metadata-only local filesystem discovery.
 - Evidence-backed project profile, knowledge and relationship foundations.
 - Agent registry, task contracts and controlled execution foundations.
-- Local CLI for discovery, health checks, backups, verification, restore, consistency and operator-verified action resolution.
+- Local CLI for discovery, portfolio list/search/export, persistent scan history and completeness reporting, health checks, backups, verification, restore, consistency and operator-verified action resolution.
 
 **Important:** No live account-wide GitHub inventory scan is recorded. The application does not inherit ChatGPT's GitHub connection. It needs its own runtime credential. The current GitHub client filters results through an explicit allowlist.
 
@@ -43,7 +43,16 @@ odp discover-github --db ./var/portfolio.sqlite3
 odp repos-list --db ./var/portfolio.sqlite3
 odp repos-show OWNER/REPOSITORY --db ./var/portfolio.sqlite3
 odp context OWNER/REPOSITORY --db ./var/portfolio.sqlite3 --output ./contexts/OWNER-REPOSITORY.md
+
+# Scan history, completeness and export
+odp scans-list  --workflow-db ./var/workflows.sqlite3
+odp scan-status --workflow-db ./var/workflows.sqlite3 --identity pat|all-accessible --db ./var/portfolio.sqlite3
+odp repos-export --db ./var/portfolio.sqlite3 --format csv --output ./exports/inventory.csv
 ```
+
+Add `--workflow-db ./var/workflows.sqlite3` to `discover-github` to record scan history.
+`scan-status` reports whether the latest scan was complete and how fresh the inventory is.
+A partial scan never reconciles renames and never infers deletion.
 
 A scan that hits a page or rate limit returns partial status. Review the JSON warnings. Do not treat a partial scan as a complete account inventory.
 

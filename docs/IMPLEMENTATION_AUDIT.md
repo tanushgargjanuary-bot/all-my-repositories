@@ -142,3 +142,44 @@ The current branch now adds the following usable local workflows:
 
 ### Verification
 CI run [43032403181](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43032403181) passed for commit `b5aa0a3ab47845651dafce51cc8dbf9f58f8bf55`. A later defensive change marks malformed entries as partial and requires CI verification for the latest head.
+
+
+## 9. Phase A/B wiring audit — 2026-11-11
+
+### What changed
+`portfolio_workflows.py` was implemented but effectively unreachable: only
+`tests/test_portfolio_workflows.py` imported it. `discover-github` persisted observations and
+discarded all scan-level information. The CLI now wires the workflow layer end to end.
+
+### Workflow map (input → adapter → policy → storage → output → tests)
+
+| CLI command | Adapter | Storage | Output | Tests |
+|---|---|---|---|---|
+| `discover-github --workflow-db` | `GitHubDiscoveryAdapter` | `ProviderRegistry` + `PortfolioWorkflowStore.scan_runs/scan_items` | JSON summary with `scan` block | `test_portfolio_scan_history.py` |
+| `scans-list` | none | `PortfolioWorkflowStore.scan_history/latest_scan` | JSON list | same |
+| `scan-status` | none | `PortfolioWorkflowStore` + `ProviderRegistry` (totals) | JSON + exit 0/3/4 | same |
+| `repos-export` | none | `ProviderRegistry.list_resources` | JSON or CSV file/stdout | same |
+| `repos-list --include-stale` | none | `ProviderRegistry.list_resources` | JSON | same |
+
+### Honest status per capability
+
+- **Complete vs partial detection:** implemented and unit-tested with a faked transport.
+  Not verified against the live GitHub API.
+- **Rename reconciliation:** implemented between complete scans only, keyed on stable
+  provider ID. Unit-tested. Not verified live.
+- **Deletion reconciliation:** not implemented, deliberately. Unseen resources are never
+  deactivated or removed.
+- **Crash safety:** a failed scan is finalised as `partial`; a `running` row can only exist
+  while the process is alive. Unit-tested.
+- **Secret hygiene:** scan history stores a derived non-secret identity string. Unit-tested
+  by scanning the database bytes for the token.
+- **Export:** JSON and RFC 4180 CSV. Unit-tested including embedded commas and quotes.
+- **Freshness:** 24-hour registry window; stale rows hidden by default in list and export.
+
+`docs/AGENT_READINESS.md` (added to `main` during this session) names wiring the scan ledger into `discover-github` as the first engineering milestone; this work implements that half of it. The remaining half — a bounded source-inspection command — is tracked in `docs/NEXT_AGENT_PLAN.md`.
+
+### Verification
+- Full suite: 137 tests passing (`PYTHONPATH=src python -m unittest discover -s tests`).
+- No live GitHub call was made in this session. No network request was issued.
+- CI status for this commit must be verified in GitHub Actions before it is described as
+  green. See `docs/PROJECT_STATUS.md` section 11 for the remaining gaps.

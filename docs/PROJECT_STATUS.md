@@ -2,7 +2,13 @@
 
 **Status:** Local foundations exist. The central control-plane workflows are not complete.  
 **Last reviewed:** 2026-11-11  
-**Verified starting SHA for this scope update:** `ec416cc504e5054606a04e51d40fdefe258c5a39`  
+**Base of this session's work:** branch from `5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4`
+(source tree identical to `main@7d12d16`); `origin/main` moved to `947dd00` with
+documentation-only changes during the session.  
+**Authoritative handoff document:** `docs/AGENT_READINESS.md`.  
+**Note:** other documents in this tree cite SHAs (`1488edd`, `ec416cc`, `b5aa0a3`,
+`5bc8e044`) that are not present in this repository's history. Fetch `main` and use the git
+log; do not treat a documented SHA as the current head.  
 **Default branch:** `main`  
 **Repository visibility:** Private
 
@@ -77,3 +83,35 @@ Still not delivered:
 - No project source-tree or dependency analysis is included in the context packet.
 - No task assignment to an external agent or controlled GitHub write path exists.
 - Partial scans are reported. They do not establish that the inventory is complete.
+
+
+## 11. Phase A/B workflow wiring — 2026-11-11
+
+The portfolio workflow layer (`portfolio_workflows.py`) previously existed only as a library.
+Its scan-history API was reachable only from tests, and the CLI rewrote discovery from scratch
+each run. The following operator workflows are now wired end to end:
+
+- `discover-github --workflow-db` records every scan run (status, pages actually fetched,
+  discovered count, warnings, start/finish times) in a separate workflow database.
+- Failed scans are finalised as `partial`. A crashed scan is never left `running`, so it can
+  never be mistaken for a usable baseline.
+- Rename reconciliation runs only between complete scans, compares by stable provider ID and
+  never infers deletion. A partial scan reconciles nothing.
+- `scans-list` and `scan-status` expose history, completeness and freshness without requiring
+  direct SQLite queries.
+- `repos-export` writes JSON or RFC 4180-quoted CSV to a file or stdout.
+- `repos-list` and `repos-export` hide stale observations unless `--include-stale` is passed.
+- Scan history stores a derived, non-secret credential scope (for example
+  `pat|all-accessible`), never the token. This is covered by a test that scans the database
+  file for the secret.
+
+### Still not implemented or not proven
+- No live account-wide scan has been run with the application's own runtime token. All new
+  tests replace only the HTTP transport; no network call is made.
+- Scan history and the resource registry are separate databases by design. `scan-status`
+  reads inventory totals from the registry through `ProviderRegistry`, not by joining stores.
+- No scheduled/background scan. Scans are operator-invoked only.
+- No deletion reconciliation at all, by design. A repository removed upstream stays in the
+  inventory as an outdated observation until an operator decides otherwise.
+- No repository source/dependency/CI intelligence in the packet; `context` is still
+  metadata-only.

@@ -32,6 +32,10 @@ class DiscoveryResult:
     repositories: tuple[dict[str, Any], ...]
     partial: bool
     warnings: tuple[str, ...]
+    # Non-secret credential scope used for scan history. Never contains the token.
+    identity: str = "unknown"
+    # Pages actually requested, as distinct from the configured page ceiling.
+    pages_fetched: int = 0
 
 
 class GitHubReadOnlyClient:
@@ -49,6 +53,27 @@ class GitHubReadOnlyClient:
         self._transport = transport or self._http_get
         self._max_pages = max_pages
         self._timeout = timeout
+
+    def credential_identity(self) -> str:
+        """Non-secret description of the credential scope, safe for scan history.
+
+        Derived from token shape only. Token values are never stored, logged or returned.
+        """
+        token = self._token
+        if token.startswith("github_pat_"):
+            kind = "fine-grained-pat"
+        elif token.startswith("ghp_"):
+            kind = "pat"
+        elif token.startswith("ghs_"):
+            kind = "app-installation"
+        elif token.startswith("ghu_"):
+            kind = "user-to-server"
+        else:
+            kind = "unknown-token"
+        scope = "allowlist:" + ",".join(sorted(self._allowlist)) if self._allowlist else "all-accessible"
+        if len(scope) > 200:
+            scope = scope[:197] + "..."
+        return f"{kind}|{scope}"
 
     @staticmethod
     def _valid_full_name(value: str) -> bool:
@@ -160,9 +185,11 @@ class GitHubReadOnlyClient:
         found: dict[str, dict[str, Any]] = {}
         warnings: list[str] = []
         partial = False
+        pages_fetched = 0
         for page in range(self._max_pages):
             try:
                 payload, headers = self._get_json(url)
+                pages_fetched += 1
             except RateLimitError as exc:
                 warnings.append(str(exc))
                 partial = True
@@ -208,4 +235,5 @@ class GitHubReadOnlyClient:
                 partial = True
                 break
             url = next_url
-        return DiscoveryResult(tuple(found[k] for k in sorted(found)), partial, tuple(warnings))
+        return DiscoveryResult(tuple(found[k] for k in sorted(found)), partial,
+                              tuple(warnings), self.credential_identity(), pages_fetched)

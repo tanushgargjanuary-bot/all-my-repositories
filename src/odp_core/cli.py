@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
 import os
 import sys
@@ -11,7 +13,17 @@ from .discovery_adapters import GitHubDiscoveryAdapter, LocalFilesystemDiscovery
 from .github_discovery import DiscoveryError, GitHubReadOnlyClient
 from .operations import (OperationsError, create_backup, health_check, restore_backup,
                          verify_backup, consistency_check, resolve_interrupted_action)
+from .portfolio_workflows import PortfolioWorkflowStore, ScopeDenied, WorkflowError
 from .provider_registry import ProviderRegistry
+
+
+class CliUsageError(ValueError):
+    """Operator input error. Reported as a usage failure, never as a traceback."""
+
+
+EXPORT_FIELDS = ("provider", "provider_resource_id", "full_name", "visibility",
+                 "default_branch", "archived", "classification", "canonical_uri",
+                 "observed_at", "freshness")
 
 
 def _databases(values: list[str]) -> dict[str, Path]:
@@ -62,14 +74,35 @@ def build_parser() -> argparse.ArgumentParser:
     github = commands.add_parser("discover-github", help="discover all accessible GitHub repositories or an explicit allowlist")
     github.add_argument("--allow", action="append", metavar="OWNER/REPOSITORY", help="optional repository filter")
     github.add_argument("--db", required=True, help="separate provider registry SQLite file")
+    github.add_argument("--workflow-db", metavar="PATH",
+                        help="optional workflow SQLite file; enables persistent scan history")
     github.add_argument("--token-env", default="ODP_GITHUB_TOKEN",
                         help="environment variable containing a least-privilege token")
     github.add_argument("--max-pages", type=int, default=10)
     github.add_argument("--timeout", type=int, default=10)
 
+    scans = commands.add_parser("scans-list", help="list recorded scan runs for one provider")
+    scans.add_argument("--workflow-db", required=True)
+    scans.add_argument("--provider", default="github")
+    scans.add_argument("--identity", help="restrict to one credential identity")
+    scans.add_argument("--limit", type=int, default=20)
+    status = commands.add_parser("scan-status", help="show scan completeness and freshness")
+    status.add_argument("--workflow-db", required=True)
+    status.add_argument("--provider", default="github")
+    status.add_argument("--identity", required=True)
+    status.add_argument("--db", help="optional provider registry file; adds inventory totals")
+
     listing = commands.add_parser("repos-list", help="list repositories in the local portfolio registry")
     listing.add_argument("--db", required=True)
     listing.add_argument("--query", default="")
+    listing.add_argument("--include-stale", action="store_true",
+                         help="include observations older than the freshness window")
+    export = commands.add_parser("repos-export", help="export the inventory as JSON or CSV")
+    export.add_argument("--db", required=True)
+    export.add_argument("--format", choices=("json", "csv"), default="json")
+    export.add_argument("--output", help="write to this path instead of stdout")
+    export.add_argument("--query", default="")
+    export.add_argument("--include-stale", action="store_true")
     show = commands.add_parser("repos-show", help="show one repository by OWNER/REPOSITORY")
     show.add_argument("repository")
     show.add_argument("--db", required=True)
@@ -101,26 +134,95 @@ def _discover_local(args) -> int:
 def _discover_github(args) -> int:
     token = os.environ.get(args.token_env, "")
     if not token.strip():
-        raise ValueError(f"required token environment variable is not set: {args.token_env}")
+        raise CliUsageError(f"required token environment variable is not set: {args.token_env}")
+    allowlist = set(args.allow) if args.allow else None
     client = GitHubReadOnlyClient(
-        token, set(args.allow) if args.allow else None, max_pages=args.max_pages, timeout=args.timeout
+        token, allowlist, max_pages=args.max_pages, timeout=args.timeout
     )
     adapter = GitHubDiscoveryAdapter(client)
-    batch = adapter.discover()
-    ids = ProviderRegistry(args.db).record_adapter_batch(adapter, batch)
-    print(json.dumps({
+
+    workflow = None
+    scan_id = None
+    if args.workflow_db:
+        workflow = PortfolioWorkflowStore(args.workflow_db)
+        scan_id = workflow.start_scan("github", client.credential_identity())
+
+    summary: dict[str, object] = {}
+    try:
+        batch = adapter.discover()
+        ids = ProviderRegistry(args.db).record_adapter_batch(adapter, batch)
+        if workflow is not None:
+            # finish_scan receives exactly what the adapter observed, so scan history and
+            # the inventory cannot disagree about which repositories were seen.
+            summary = workflow.finish_scan(
+                scan_id,
+                items=tuple((item.provider_resource_id, item.display_name)
+                            for item in batch.observations),
+                pages=getattr(adapter, "pages_fetched", 0),
+                complete=not batch.partial,
+                warnings=batch.warnings,
+            )
+    except BaseException as exc:
+        if workflow is not None and scan_id is not None:
+            # Fail closed: an aborted scan is recorded as partial so it can never
+            # become the baseline that a later scan reconciles renames or deletions against.
+            try:
+                workflow.finish_scan(
+                    scan_id, items=(), pages=getattr(adapter, "pages_fetched", 0),
+                    complete=False,
+                    warnings=(f"scan aborted: {type(exc).__name__}",),
+                )
+            except Exception:
+                pass
+        raise
+
+    report = {
         "provider": "github", "resources_recorded": len(ids),
         "partial": batch.partial, "warnings": list(batch.warnings),
-        "scope": "allowlist" if args.allow else "all-accessible",
+        "scope": "allowlist" if allowlist else "all-accessible",
         "registry": str(Path(args.db)),
-    }, indent=2))
+    }
+    if summary:
+        report["scan"] = {
+            "scan_id": summary["scan_id"], "status": summary["status"],
+            "discovered": summary["discovered"], "renames": summary["renames"],
+            "deletions_inferred": summary["deletions_inferred"],
+            "workflow_db": str(Path(args.workflow_db)),
+        }
+    print(json.dumps(report, indent=2))
     return 3 if batch.partial else 0
-
 
 
 def _repository_rows(db_path: str) -> list[dict[str, object]]:
     return [row for row in ProviderRegistry(db_path).list_resources()
             if row["provider"] == "github" and row["resource_type"] == "repository"]
+
+
+def _filtered_rows(args) -> list[dict[str, object]]:
+    rows = _repository_rows(args.db)
+    query = args.query.casefold().strip()
+    if query:
+        rows = [row for row in rows if query in str(row["display_name"]).casefold()
+                or query in str(row["metadata"].get("description") or "").casefold()]
+    if not args.include_stale:
+        rows = [row for row in rows if row["freshness"] != "outdated"]
+    return rows
+
+
+def _export_row(row: dict[str, object]) -> dict[str, object]:
+    metadata = row["metadata"]
+    return {
+        "provider": row["provider"],
+        "provider_resource_id": row["provider_resource_id"],
+        "full_name": metadata.get("full_name") or row["display_name"],
+        "visibility": metadata.get("visibility", ""),
+        "default_branch": metadata.get("default_branch") or "",
+        "archived": metadata.get("archived", ""),
+        "classification": row["classification"],
+        "canonical_uri": row["canonical_uri"] or "",
+        "observed_at": row["observed_at"] or "",
+        "freshness": row["freshness"],
+    }
 
 
 def _find_repository(db_path: str, full_name: str) -> dict[str, object]:
@@ -134,13 +236,63 @@ def _find_repository(db_path: str, full_name: str) -> dict[str, object]:
 
 
 def _repos_list(args) -> int:
-    rows = _repository_rows(args.db)
-    query = args.query.casefold().strip()
-    if query:
-        rows = [row for row in rows if query in str(row["display_name"]).casefold()
-                or query in str(row["metadata"].get("description") or "").casefold()]
+    rows = _filtered_rows(args)
     print(json.dumps({"count": len(rows), "repositories": rows}, indent=2))
     return 0
+
+
+def _repos_export(args) -> int:
+    records = [_export_row(row) for row in _filtered_rows(args)]
+    if args.format == "json":
+        body = json.dumps({"count": len(records), "repositories": records},
+                          indent=2, ensure_ascii=False)
+    else:
+        buffer = io.StringIO()
+        writer = csv.DictWriter(buffer, fieldnames=EXPORT_FIELDS, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(records)
+        body = buffer.getvalue()
+    if args.output:
+        target = Path(args.output).expanduser()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body, encoding="utf-8")
+        print(json.dumps({"created": str(target), "format": args.format,
+                          "count": len(records)}, indent=2))
+    else:
+        sys.stdout.write(body)
+    return 0
+
+
+def _scans_list(args) -> int:
+    store = PortfolioWorkflowStore(args.workflow_db)
+    if args.identity:
+        latest = store.latest_scan(args.provider, args.identity)
+        runs = [latest] if latest else []
+    else:
+        runs = store.scan_history(args.provider, args.limit)
+    print(json.dumps({"provider": args.provider, "count": len(runs), "scans": runs}, indent=2))
+    return 0
+
+
+def _scan_status(args) -> int:
+    store = PortfolioWorkflowStore(args.workflow_db)
+    latest = store.latest_scan(args.provider, args.identity)
+    if latest is None:
+        print(f"odp: no scan recorded for {args.provider} identity {args.identity}",
+              file=sys.stderr)
+        return 4
+    if args.db:
+        # Inventory totals come from the registry store, not the workflow store. Keeping
+        # the read on the owning module preserves the store boundary.
+        totals: dict[str, int] = {}
+        for row in ProviderRegistry(args.db).list_resources():
+            if row["provider"] == args.provider:
+                key = str(row["resource_type"])
+                totals[key] = totals.get(key, 0) + 1
+        latest["inventory_totals"] = totals
+        latest["registry"] = str(Path(args.db))
+    print(json.dumps(latest, indent=2))
+    return 0 if latest["status"] == "complete" else 3
 
 
 def _repos_show(args) -> int:
@@ -230,11 +382,21 @@ def main(argv: list[str] | None = None) -> int:
             return _discover_github(args)
         if args.command == "repos-list":
             return _repos_list(args)
+        if args.command == "repos-export":
+            return _repos_export(args)
         if args.command == "repos-show":
             return _repos_show(args)
+        if args.command == "scans-list":
+            return _scans_list(args)
+        if args.command == "scan-status":
+            return _scan_status(args)
         if args.command == "context":
             return _context(args)
-    except (ValueError, FileExistsError, OperationsError, DiscoveryError, OSError) as exc:
+    except ScopeDenied as exc:
+        print(f"odp: access denied: {exc}", file=sys.stderr)
+        return 5
+    except (ValueError, FileExistsError, OperationsError, DiscoveryError,
+            WorkflowError, OSError) as exc:
         print(f"odp: {exc}", file=sys.stderr)
         return 2
     return 2

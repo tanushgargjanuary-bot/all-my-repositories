@@ -15,6 +15,7 @@ class GitHubDiscoveryAdapter:
 
     def __init__(self, client):
         self.client = client
+        self.pages_fetched = 0
 
     def discover(self) -> DiscoveryBatch:
         result: GitHubResult = self.client.discover()
@@ -42,6 +43,8 @@ class GitHubDiscoveryAdapter:
                     "description": item.get("description"),
                 },
             ))
+        # Expose real page usage so scan history does not overstate coverage.
+        self.pages_fetched = result.pages_fetched
         return DiscoveryBatch(tuple(observations), result.partial, result.warnings)
 
 

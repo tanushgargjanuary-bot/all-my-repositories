@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-11-11 — Scan history, completeness and export CLI
+
+- `discover-github --workflow-db` records persistent scan runs: status, pages actually
+  fetched, discovered count, warnings and timestamps.
+- Added `scans-list` and `scan-status`. Freshness is reported against the previous complete
+  scan as `current`, `stale`, `no-baseline` or `running`.
+- Added `repos-export` for JSON and RFC 4180-quoted CSV, to a file or stdout.
+- Added `--include-stale` to `repos-list`; stale observations are hidden by default.
+- Added exit codes 4 (record not found) and 5 (access denied).
+- Failed scans are finalised as `partial`; a crashed scan is never left `running`.
+- Rename reconciliation runs only between complete scans and never infers deletion.
+- Credential scope in scan history is derived and non-secret; token values are never stored.
+- Fixed `latest_scan` crossing the store boundary by reading registry tables.
+- Fixed scan `pages` recording the configured ceiling instead of pages fetched.
+- 16 new tests; 137 total passing.
+
 ## 2026-11-11 — Agent continuity operations
 
 - Added an operating protocol for source-of-truth precedence, session startup and closure, evidence levels, failure investigations, decisions, recovery and stop conditions.
