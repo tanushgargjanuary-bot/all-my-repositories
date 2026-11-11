@@ -7,6 +7,7 @@ Use this page to find the correct source of project context. The source code and
 | Document | Read when |
 |---|---|
 | [Continuation context](CONTINUATION_CONTEXT.md) | Canonical project state, owner expectations, decisions, limitations and next milestone. |
+| [New agent readiness contract](AGENT_READINESS.md) | Readiness limits, startup checks, permissions and known gaps for a fresh agent. |
 | [New agent startup prompt](NEXT_AGENT_PROMPT.md) | Copy-ready instructions for a new AI coding agent. |
 | [Agent operating protocol](AGENT_OPERATING_PROTOCOL.md) | Session lifecycle, evidence labels, failures, decisions and handoff rules. |
 | [Session state template](SESSION_STATE_TEMPLATE.md) | Reusable task and handoff record for substantial work. |
