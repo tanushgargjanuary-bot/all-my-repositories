@@ -85,3 +85,5 @@ Use this page to find the correct source of project context. The source code and
 | [Central Hub Model](CENTRAL_HUB_MODEL.md) | Product mission, control-plane boundaries, agent permissions, multi-repository operations and acceptance tests. |
 | [Continuation Context](CONTINUATION_CONTEXT.md) | Canonical current project state and next priority. |
 | [Next Agent Prompt](NEXT_AGENT_PROMPT.md) | Copy-ready startup instructions for a new coding agent. |
+
+- Portfolio workflow implementation: src/odp_core/portfolio_workflows.py — scan history, source snapshots, agent grants, tasks, workspaces, approvals and context packets.

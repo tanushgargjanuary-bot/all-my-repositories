@@ -151,3 +151,14 @@ Set `ODP_GITHUB_TOKEN` in the application runtime environment. The app does not 
 Discovery is GET-only. It does not clone source or write to GitHub. The default page limit is 10 pages of up to 100 repositories. Increase `--max-pages` when required. Page-limit, rate-limit and malformed-entry cases are marked partial. Partial scans do not prove inventory completeness and do not mark unseen resources as deleted.
 
 The context packet is a starting index, not a code audit. The agent must read the live target repository's `AGENTS.md`, source and tests. No external agent runtime, task delegation or GitHub write adapter is included in this MVP.
+
+
+## Current implementation addendum — 2026-11-11
+
+Latest verified source commit: 5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4.
+
+New module src/odp_core/portfolio_workflows.py provides persistent scan history, stable-ID rename observations, safe partial-scan semantics, source snapshots, scoped agent grants, authenticated owner/agent facade, exact-revision task records, bounded local proposal workspaces, proposal digests, owner approval, expiry, revision checks, uncertain-outcome reconciliation and versioned context packets. GitHubReadOnlyClient.inspect_repository performs bounded static inspection at one immutable revision.
+
+CI run 43077340052 passed for the exact commit. APIs are library interfaces, not CLI/hosted workflows. Scan history is not wired into odp discover-github. No live scan was run. No external agent runtime, hard sandbox or GitHub write adapter exists. The apply callback requires provider-side compare-and-swap. Workflow storage is single-host SQLite and audit is not immutable against privileged access.
+
+Next: integrate scan ledger and source snapshots into CLI; add trusted operator interfaces; unify task state/cost accounting with orchestration.TaskManager; harden workspace isolation; implement GitHub writes only with provider-side concurrency guarantees.

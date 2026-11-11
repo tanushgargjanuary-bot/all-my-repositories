@@ -77,3 +77,12 @@ Still not delivered:
 - No project source-tree or dependency analysis is included in the context packet.
 - No task assignment to an external agent or controlled GitHub write path exists.
 - Partial scans are reported. They do not establish that the inventory is complete.
+
+
+## Major workflow implementation — 2026-11-11
+
+Implemented and CI-verified at source level: immutable-revision GitHub source inspection; persistent scan-run history and rename observations; safe partial-scan handling; source snapshots; scoped agent grants with expiry/revocation; authenticated owner/agent facade; target-revision task records; bounded local proposal workspaces; proposal digests, owner approval, expiry and revision checks; reconciliation-required state after uncertain adapter outcomes; versioned evidence-linked context packets.
+
+Not yet complete: new APIs are not exposed as CLI or network commands; scan history is not wired into odp discover-github; no live inventory/source scan has run with the app token; task records are not unified with orchestration.TaskManager; no hard sandbox or external agent runtime exists; no production GitHub write adapter exists. Provider apply requires compare-and-swap. Workflow storage is single-host SQLite and its hash chain is not immutable against privileged DB access.
+
+Latest verified implementation SHA: 5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4.

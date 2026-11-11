@@ -49,3 +49,12 @@ Maintain backups and test restoration. Keep secrets under separate controls. Dur
 
 ## Residual risk
 No policy engine, scanner, sandbox or approval process eliminates all risk. Compromised owner accounts, provider outages, unknown vulnerabilities, malicious dependencies and incorrect human approvals remain possible. Keep permissions narrow and limit blast radius.
+
+
+## Portfolio workflow controls
+
+The new workflow APIs are secure only when called through PortfolioWorkflowService from a trusted host. The host authenticator must derive subjects and roles from verified sessions. Never accept identity/role fields from agent payloads. Do not expose PortfolioWorkflowStore directly to agents.
+
+Grants bind agent, resource, action set, data classes and expiry. Revocation is audited. Tasks bind exact target revisions. Proposal digests bind the exact task, agent, resource, revision and patch. Owner approval expires. Apply rechecks grant and revision. An uncertain adapter result enters reconciliation_required; never retry before provider reconciliation.
+
+Provider adapters must implement atomic compare-and-swap and idempotent recovery. No production GitHub write adapter is included. Workspace materialisation is not a hard sandbox. Never execute untrusted repository code in the hub process.

@@ -104,3 +104,12 @@ Inspect current discovery and registry code, then implement complete read-only a
 - No live inventory scan was run because no application runtime token was supplied.
 - The context packet does not yet include source-tree, dependency, CI, issue or PR intelligence.
 - No external agent execution or GitHub write capability was added.
+
+
+## 2026-11-11 — Major portfolio workflow implementation
+
+Code: src/odp_core/github_discovery.py adds immutable-revision inspection; src/odp_core/portfolio_workflows.py adds scan history, snapshots, grants, authenticated facade, task records, workspace materialisation, proposal approval/apply state and context packets; tests cover these workflows and truncated-tree denial.
+
+Commits: 6ed6c7cc392c56a7ea6c4c44ae51622fcd04064b (initial workflow/source inspection); a694e0cdc4f21dd48aa719e2473a676621e3a3 (authenticated facade); 83fa12bd4da2f0b16056df746d9647cd083df152 (local workspaces); 5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4 (source inspection tests).
+
+CI runs 43076851824, 43077059611, 43077209402 and 43077340052 passed for the respective commits. No live GitHub scan/source inspection was run. No CLI integration for the new scan ledger, hard sandbox, external agent runtime or production GitHub write adapter exists. Apply callback requires provider-side compare-and-swap.

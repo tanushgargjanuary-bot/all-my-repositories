@@ -64,3 +64,15 @@
 - Added local portfolio list, search, detail and metadata-only context packet CLI commands.
 - Added tests for unfiltered discovery and context generation.
 - No agent delegation or GitHub write capability was added.
+
+
+## 2026-11-11 — Bounded portfolio intelligence and proposal workflows
+
+- Added immutable-revision GitHub tree and selected-file inspection with truncated-tree rejection and content budgets.
+- Added persistent scan-run history, completeness status, stable-ID rename observations and safe partial-scan behaviour.
+- Added source snapshot persistence and evidence-linked context packet generation.
+- Added scoped agent grants, expiry, revocation and authenticated owner/agent service facade.
+- Added exact-revision task records, bounded local proposal workspaces, proposal digests, owner approval and expiry.
+- Added revision rechecks and reconciliation-required state for uncertain provider outcomes.
+- Added tests for scan, rename, partial failure, access scope, revocation, task scope, proposal approval, revision conflict, workspace path safety and source inspection.
+- No live GitHub scan or production provider write was performed. No hard sandbox or production GitHub write adapter was added.

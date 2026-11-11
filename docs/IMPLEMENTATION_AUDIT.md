@@ -142,3 +142,22 @@ The current branch now adds the following usable local workflows:
 
 ### Verification
 CI run [43032403181](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43032403181) passed for commit `b5aa0a3ab47845651dafce51cc8dbf9f58f8bf55`. A later defensive change marks malformed entries as partial and requires CI verification for the latest head.
+
+
+## 12. Portfolio intelligence and proposal workflow audit — 2026-11-11
+
+New module: src/odp_core/portfolio_workflows.py.
+
+- Immutable source inspection: GitHubReadOnlyClient.inspect_repository reads selected files at one revision, rejects truncated trees, skips symlinks/submodules and enforces byte/entry limits. Unit tests cover selected-file reads and truncated-tree denial.
+- Persistent scan history: start_scan, finish_scan and scan_history store identity label, status, pages, counts and warnings. Complete scans detect renames by stable provider ID. Partial scans never infer deletion. Not yet connected to CLI discovery.
+- Source snapshots: idempotent by provider/native ID/revision.
+- Agent grants: resource/action/data-class/expiry scope, revocation and audit.
+- Authenticated facade: PortfolioWorkflowService uses host-supplied authentication. The low-level store is not an auth boundary.
+- Tasks: objective, exact target revisions, acceptance criteria, budget and deadline. Not unified with orchestration.TaskManager.
+- Workspace: bounded UTF-8 patch materialisation; no execution; not a hard sandbox.
+- Proposals: digest binding, owner approval, expiry, grant and revision recheck, reconciliation_required on uncertain adapter outcomes.
+- Context: versioned packet with source revision, blob SHA/content hashes and unknowns.
+
+Verification: CI runs 43076851824, 43077059611, 43077209402 and 43077340052 passed for commits 6ed6c7c, a694e0c, 83fa12b and 5c48a67 respectively. CI runs the unit suite. No live GitHub scan/source inspection or provider write was performed.
+
+Security caveats: trusted host authentication is mandatory; do not expose low-level store methods. Workspace is not a hardened sandbox. No production GitHub write adapter exists. Apply callbacks must provide provider-side compare-and-swap and idempotent recovery. SQLite audit is not immutable against privileged DB access.

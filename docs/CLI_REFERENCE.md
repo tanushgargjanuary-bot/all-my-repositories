@@ -158,3 +158,17 @@ These commands use the local inventory. The context packet contains indexed meta
 - Do not retry an ambiguous external action before reconciliation.
 - Back up before schema or data migrations.
 - For the exact implementation, inspect `src/odp_core/cli.py` and the called module.
+
+
+## Python portfolio workflow APIs
+
+These are library APIs in odp_core.portfolio_workflows, not CLI commands yet.
+
+- Immutable source inspection: GitHubReadOnlyClient.inspect_repository(OWNER/REPO, REVISION) reads a recursive Git tree and selected instructions, README, dependency manifests and CI files at one immutable revision. It rejects truncated trees, skips symlinks/submodules, applies entry/file/total-byte limits, and does not execute code. The token needs Contents read permission.
+- Scan history: PortfolioWorkflowStore.start_scan, finish_scan and scan_history persist identity labels, status, page count, warnings and stable IDs. Complete scans can report renames. Partial scans never infer deletion. The store is not yet wired into odp discover-github.
+- Snapshots and context: store_snapshot, latest_snapshot and build_context_packet preserve source revision, blob SHA, content hashes and unknowns.
+- Agent grants and tasks: use PortfolioWorkflowService with an authenticator that returns a trusted principal with subject and roles. Owner role grants/revokes access, creates tasks and approves proposals. Agent role submits proposals for its own task. Grants bind agent, resource, actions, data classes and expiry. Tasks bind exact target revisions and acceptance criteria.
+- Workspace: WorkspaceManager.materialise writes bounded UTF-8 proposal files into a task-specific directory. It does not execute code and is not a hardened sandbox.
+- Approval/apply: proposal digest binds task, agent, resource, base revision and patch. Approval expires. Apply rechecks grant and current revision. An uncertain adapter outcome enters reconciliation_required. The callback must provide provider-side compare-and-swap. No production GitHub write adapter is included.
+
+Do not expose PortfolioWorkflowStore directly to untrusted callers. The trusted host must authenticate owner and agent identities.

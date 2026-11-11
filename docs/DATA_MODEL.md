@@ -142,3 +142,10 @@ Treat external provider content as untrusted data, including repository descript
 Do not infer deletion from a partial scan. Deletion should require a complete scan of the same authorised scope, an explicit provider absence rule and a retention/grace policy. Prefer tombstones or archived state over destructive removal.
 
 The current application does not provide general retention automation or a complete deletion workflow.
+
+
+## Portfolio workflow records
+
+PortfolioWorkflowStore uses a separate versioned SQLite database. It stores scan_runs/scan_items (identity label, status, page count, counts, warnings and stable IDs); repo_snapshots (provider/native identity, revision, observation, tree/facts and packet hash); agent_grants (agent, resource, actions, data classes, expiry and revocation); workflow_tasks (owner, agent, target-to-base-revision map, criteria, budget, deadline and version); proposals (task, resource, revision, patch digest, approval, expiry and apply/reconciliation state); and workflow_audit (append-only event rows with a hash chain).
+
+This database is separate from the provider registry, security store, orchestration store and project-intelligence store. Do not assume cross-database transactions. The audit chain is tamper-evident, not immutable against privileged database access.

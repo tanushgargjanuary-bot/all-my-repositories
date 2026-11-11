@@ -138,3 +138,22 @@ Production writes require trusted host identity, protected credential storage, p
 - Update status, audit, context, work log and handoff only when facts change.
 - Report exact commands, outcomes, SHA, CI, live checks, limitations and owner actions.
 - Do not describe a design as an implementation or a unit test as live verification.
+
+
+## 12. Implementation update — 2026-11-11
+
+Library capabilities now implemented and covered by CI:
+1. Repository intelligence: immutable-revision Git tree and selected-file inspection; truncated-tree rejection; symlink/submodule exclusion; strict limits.
+2. Persistent scan history: status, warnings, counts and stable-ID rename observations; partial scans never infer deletion. CLI integration remains open.
+3. Agent access manager: resource/action/data-class/expiry grants, revocation and authenticated service facade.
+4. Task records: objective, target base revisions, criteria, budget and deadline. Existing orchestration.TaskManager remains separate and richer.
+5. Local workspace: bounded proposal materialisation without code execution. Not a hard sandbox.
+6. Approval and controlled apply boundary: proposal digest, owner approval, expiry, revision recheck and reconciliation-required state. No production GitHub write adapter exists because safe provider-side compare-and-swap is not yet available.
+
+### Next work
+A. Wire scan ledger into discover-github and expose scan history. Record real page counts and identity labels. Keep partial scans non-destructive.
+B. Add CLI or trusted local service for inspect/snapshot/context, pinning one commit SHA.
+C. Reconcile PortfolioWorkflowStore task records with orchestration.TaskManager and SecurityStore. Avoid competing sources of truth.
+D. Add workspace retention and stronger filesystem race protection before untrusted agent execution.
+E. Implement a GitHub write adapter only when provider-side compare-and-swap, idempotency and recovery are guaranteed. Do not use read-then-write ref updates.
+F. Add disposable-resource integration tests and verify actual app token permissions. No live checks have been performed.

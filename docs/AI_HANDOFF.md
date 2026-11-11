@@ -201,3 +201,14 @@ odp context OWNER/REPOSITORY --db ./var/portfolio.sqlite3 --output ./contexts/re
 ```
 
 The application needs its own `ODP_GITHUB_TOKEN` environment variable. The context command uses indexed metadata only. It does not inspect source files. No external agent execution or GitHub write capability exists in this MVP.
+
+
+## 12. Latest portfolio workflow implementation
+
+Latest verified source SHA: 5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4.
+
+Read src/odp_core/portfolio_workflows.py and tests/test_portfolio_workflows.py. It adds persistent scan history, source snapshots, scoped grants, authenticated facade, revision-bound task records, local proposal workspaces, approval/apply state and context packets. GitHubReadOnlyClient.inspect_repository reads selected files at an immutable revision with strict limits and no code execution.
+
+These are library interfaces, not CLI commands. Scan history is not wired into discover-github. No live GitHub scan/source inspection was run. Use PortfolioWorkflowService with an authenticator from a trusted host. Never expose PortfolioWorkflowStore directly to an agent. Workspace is not a hard sandbox. apply_proposal requires a trusted provider adapter with compare-and-swap. No production GitHub write adapter exists. Uncertain outcomes require reconciliation before retry.
+
+Latest CI run 43077340052 passed for the exact SHA above.

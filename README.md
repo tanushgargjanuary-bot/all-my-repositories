@@ -11,7 +11,7 @@ The goal is to make this repository the central place to:
 - delegate, inspect, approve and verify work across repositories;
 - audit every controlled action.
 
-**Current reality:** The repository contains Python and SQLite foundations. It is not yet a complete central control plane. Full account-wide GitHub inventory, portfolio intelligence, context packet generation and end-to-end agent delegation remain incomplete.
+**Current reality:** The repository now includes bounded GitHub source inspection, versioned evidence packets, persistent scan history, scoped agent grants, task records, local proposal workspaces and an authenticated approval facade. These are local library workflows, not a production control plane.
 
 ## Architecture rule
 
@@ -26,14 +26,17 @@ See [Central Hub Model](docs/CENTRAL_HUB_MODEL.md).
 - Deterministic local policy and durable SQLite grants, approvals and audit records.
 - Read-only GitHub metadata discovery for all accessible repositories or an optional allowlist.
 - Local portfolio list, detail and search commands.
-- Metadata-based Markdown context packet generation.
+- Bounded immutable-revision GitHub source inspection and evidence-linked context packets.
+- Persistent scan-run history with completeness status and rename detection.
+- Scoped agent grants with expiry, revocation and an authenticated service facade.
+- Revision-bound task records, safe local proposal workspaces and approval state.
 - Provider-neutral discovery contracts, GitHub/local adapters and a versioned SQLite registry.
 - Bounded metadata-only local filesystem discovery.
 - Evidence-backed project profile, knowledge and relationship foundations.
 - Agent registry, task contracts and controlled execution foundations.
 - Local CLI for discovery, health checks, backups, verification, restore, consistency and operator-verified action resolution.
 
-**Important:** No live account-wide GitHub inventory scan is recorded. The application does not inherit ChatGPT's GitHub connection. It needs its own runtime credential. The current GitHub client filters results through an explicit allowlist.
+**Important:** No live account-wide scan has been run by this application. It does not inherit ChatGPT's GitHub connection. It needs its own runtime credential. Source inspection needs Contents read permission. New workflow APIs are Python library interfaces, not CLI commands.
 
 ## Portfolio MVP quick start
 
@@ -86,4 +89,4 @@ Protect operational databases and backups with OS permissions and encrypted stor
 
 Authentication must come from a trusted host interface. The host must map verified sessions to owner or agent identities. Never accept roles or actor IDs from agent request fields. Agents do not receive provider credentials.
 
-The current execution contract is not a production sandbox. Adapter deadlines are cooperative. SQLite locks coordinate one host only. Do not connect production write credentials until authentication, key management, sandboxing, recovery and provider-side idempotency are implemented and reviewed.
+The proposal workflow does not include a GitHub write adapter. A host must supply trusted authentication and a provider adapter with compare-and-swap revision enforcement. The local audit chain is not immutable against a privileged database administrator. Do not connect production write credentials until identity, key management, isolation, recovery and provider idempotency are reviewed.

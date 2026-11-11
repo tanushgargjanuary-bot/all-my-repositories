@@ -57,3 +57,16 @@ For the detailed module and workflow audit, see [IMPLEMENTATION_AUDIT.md](IMPLEM
 ## Decision rule
 
 Record what is supported, what is not, what evidence exists and what must happen before enabling a capability. Do not hide limitations behind optimistic wording.
+
+
+## Portfolio workflow limits after 2026-11-11
+
+- Source inspection is bounded and read-only. It is not a complete code audit, dependency resolver or vulnerability scanner.
+- Source inspection needs Contents read permission. No live scan has been performed by the app.
+- Scan history and rename observations exist, but discover-github does not yet populate the ledger.
+- Grant and proposal APIs require trusted host authentication. Do not expose the low-level store to agents.
+- Workflow task records are not unified with orchestration.TaskManager.
+- Local proposal workspaces do not execute code and are not a hardened sandbox. Symlink checks do not eliminate filesystem race conditions.
+- Proposal apply requires a provider adapter with provider-side compare-and-swap. No production GitHub write adapter exists.
+- The audit chain is not immutable against privileged database access. Storage is single-host SQLite.
+- New APIs are not yet exposed through CLI or network service.

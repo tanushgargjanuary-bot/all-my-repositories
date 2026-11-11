@@ -81,3 +81,12 @@ A request must flow through trusted identity, task validation, resource resoluti
 For multi-repository tasks, capture a base revision per target. Execute and verify each target independently. Do not claim atomicity across repositories. Stop on conflict and report partial completion.
 
 The detailed boundaries and release gates are in [CENTRAL_HUB_MODEL.md](CENTRAL_HUB_MODEL.md).
+
+
+## Portfolio workflow module
+
+portfolio_workflows.py adds a local SQLite boundary for scan history, immutable source snapshots, scoped grants, revision-bound task records, proposal workspaces and approval/apply state. It does not replace orchestration.py or security_store.py. The task stores must be reconciled before a single user-facing task workflow is claimed.
+
+Repository inspection reads a recursive Git tree and selected files at one immutable revision. It preserves provenance and unknowns. It does not execute remote code. The authenticated facade requires a trusted host authenticator. Low-level store methods are not an authentication boundary.
+
+Provider writes remain behind an adapter callback. The callback must provide atomic compare-and-swap and idempotent recovery. No production GitHub write adapter is present.
