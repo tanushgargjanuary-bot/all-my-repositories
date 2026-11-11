@@ -120,3 +120,25 @@ A future audit should:
 - distinguish unit-tested, integration-tested, manually verified and unverified capabilities.
 
 Until that work is complete, treat this document as a bounded source-tree audit, not a production certification.
+
+
+## 8. Portfolio MVP follow-up audit — 2026-11-11
+
+The current branch now adds the following usable local workflows:
+- `GitHubReadOnlyClient` accepts no allowlist to discover all repositories returned by `/user/repos`, or an explicit allowlist to narrow the result.
+- Pagination is followed through GitHub's `Link` header, with a configurable page ceiling.
+- Page-limit and rate-limit outcomes are partial. Malformed repository entries and invalid provider IDs are also marked partial.
+- `odp discover-github` persists observations to the provider-neutral SQLite registry. Omit `--allow` for account-visible discovery.
+- `odp repos-list`, `odp repos-show` and `odp context` provide local portfolio list/search, detail and metadata-only Markdown context generation.
+- Tests cover unfiltered discovery and the local portfolio/context workflow.
+
+### Still not proven or implemented
+- No live account-wide scan was run by the application with its own runtime token.
+- The default scan ceiling is 10 pages (up to 1,000 entries). The operator must raise `--max-pages` for larger inventories and inspect the partial flag.
+- The current registry does not persist explicit scan-run history or prove a full scan over time.
+- No source-tree, dependency, architecture, CI, issue or PR intelligence is included in the context packet.
+- No task UI, external agent runtime, scoped remote agent gateway or GitHub write path is implemented.
+- No rename history or deleted-resource reconciliation is implemented. Partial scans do not infer deletion.
+
+### Verification
+CI run [43032403181](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43032403181) passed for commit `b5aa0a3ab47845651dafce51cc8dbf9f58f8bf55`. A later defensive change marks malformed entries as partial and requires CI verification for the latest head.

@@ -3,7 +3,7 @@
 **Last updated:** 2026-11-11  
 **Repository:** `tanushgargjanuary-bot/all-my-repositories` (private)  
 **Authoritative branch:** `main`  
-**Verified starting SHA for the central-hub scope update:** `ec416cc504e5054606a04e51d40fdefe258c5a39`
+**Historical central-hub baseline:** `ec416cc504e5054606a04e51d40fdefe258c5a39`
 
 This is the compact, durable project context. It is not a transcript. Always fetch current `main`; this SHA is a historical starting point, not a current-head guarantee.
 
@@ -79,7 +79,8 @@ A read-only agent should be able to use the hub context and approved read access
 At the verified starting point for this scope update, the repository contains:
 - Python package and local CLI;
 - deterministic local policy and SQLite grants, approvals and audit;
-- GET-only GitHub discovery with explicit allowlist;
+- GET-only GitHub discovery for all accessible repositories or an optional allowlist;
+- CLI portfolio listing, detail, search and metadata-only context packet generation;
 - bounded metadata-only local filesystem discovery;
 - provider-neutral adapter contracts and GitHub/local adapters;
 - versioned SQLite provider registry;
@@ -92,11 +93,11 @@ These are local foundations. They do not prove a complete central control plane.
 
 ## 6. Confirmed gaps
 
-- No complete account-wide GitHub inventory. Existing discovery requires an explicit allowlist.
+- No live full-account inventory scan has been run by the application. Unfiltered discovery is implemented, but live completeness still needs verification with the application's runtime token.
 - No live full-account inventory scan recorded.
-- No finished portfolio list/detail/search interface.
+- Basic portfolio list/detail/search CLI commands are implemented. Scan history, export and explicit completeness history remain outstanding.
 - No complete repository source, dependency, CI, issue and PR intelligence.
-- No generated per-repository agent context packets.
+- Basic metadata-only Markdown context packets are implemented. Source intelligence and repository-specific knowledge are not yet included.
 - No end-to-end external agent delegation or cross-repository workflow.
 - No production host identity, secret manager, hard sandbox or production write adapter.
 - No network API, dashboard, scheduler, background worker, monitoring or alert service.
@@ -135,3 +136,18 @@ See [NEXT_AGENT_PLAN.md](NEXT_AGENT_PLAN.md) for acceptance criteria.
 The repository can preserve explicit project facts, decisions, failed approaches, open questions and evidence. It cannot reproduce the exact prior chat, hidden reasoning, temporary tool state, credentials, connected-app permissions or local machine state.
 
 If a fact is not in the repository or verified source, mark it unknown and ask. Never invent it. Never commit secrets or sensitive chat exports.
+
+
+## 10. First usable portfolio MVP
+
+The local MVP workflows are implemented on current `main`:
+- `odp discover-github --db ./var/portfolio.sqlite3` discovers all repositories visible to the configured identity. Add repeatable `--allow OWNER/REPOSITORY` options to narrow scope.
+- `odp repos-list --db ./var/portfolio.sqlite3 [--query TEXT]` lists and searches the local index.
+- `odp repos-show OWNER/REPOSITORY --db ./var/portfolio.sqlite3` shows one indexed repository.
+- `odp context OWNER/REPOSITORY --db ./var/portfolio.sqlite3 --output ./contexts/repo.md` writes a metadata-only context packet.
+
+Set `ODP_GITHUB_TOKEN` in the application runtime environment. The app does not inherit ChatGPT's connected GitHub credentials. Do not paste tokens into chat or command-line arguments.
+
+Discovery is GET-only. It does not clone source or write to GitHub. The default page limit is 10 pages of up to 100 repositories. Increase `--max-pages` when required. Page-limit, rate-limit and malformed-entry cases are marked partial. Partial scans do not prove inventory completeness and do not mark unseen resources as deleted.
+
+The context packet is a starting index, not a code audit. The agent must read the live target repository's `AGENTS.md`, source and tests. No external agent runtime, task delegation or GitHub write adapter is included in this MVP.

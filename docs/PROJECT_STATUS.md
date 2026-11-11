@@ -17,7 +17,7 @@ This is a product direction, not a claim that those workflows exist today. See [
 - Python package, local CLI, configuration and tests.
 - Deterministic local policy.
 - SQLite grants, approvals and hash-chained audit records.
-- GET-only GitHub metadata discovery with explicit allowlist.
+- GET-only GitHub metadata discovery for all accessible repositories or an optional allowlist.
 - Bounded metadata-only local filesystem discovery.
 - Provider-neutral discovery contract and GitHub/local adapters.
 - Versioned provider-neutral SQLite registry with atomic batch persistence.
@@ -43,7 +43,7 @@ These are local foundations. Do not describe them as a production control plane.
 
 ## GitHub access boundary
 
-The application does not inherit ChatGPT's GitHub connection. It requires its own runtime credential. The current client performs GET-only requests but filters through an explicit repository allowlist. No live full-account inventory scan is recorded.
+The application does not inherit ChatGPT's GitHub connection. It requires its own runtime credential. The current client performs GET-only requests and supports unfiltered account-visible discovery. No live full-account inventory scan is recorded.
 
 ## Security boundaries
 

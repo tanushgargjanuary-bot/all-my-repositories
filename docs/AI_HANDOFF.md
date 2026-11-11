@@ -104,8 +104,8 @@ The application needs its own runtime credential on the machine where its CLI ru
 - uses a GitHub API token;
 - performs GET-only requests;
 - requests `/user/repos` with pagination;
-- requires an explicit repository allowlist;
-- filters results to repositories in that allowlist;
+- supports account-visible discovery without a filter;
+- supports an optional explicit repository allowlist;
 - collects metadata only;
 - does not clone source or write to GitHub.
 
@@ -113,7 +113,7 @@ The provider registry is local SQLite. It does not fetch anything by itself.
 
 No live complete inventory scan is recorded at the historical audit baseline. Do not say that the owner's other repositories are connected, imported, indexed or monitored.
 
-The first implementation milestone must deliver an account-wide, read-only inventory with pagination, completeness reporting, idempotent repeat scans, rename detection and safe partial-scan behaviour. See `docs/NEXT_AGENT_PLAN.md`.
+The first portfolio MVP now includes unfiltered read-only discovery, local list/detail/search commands and metadata-only context packet generation. It still needs a live scan using the application's own token, persistent scan-run completeness history, rename-aware presentation and deeper repository intelligence. See `docs/NEXT_AGENT_PLAN.md`.
 
 ## 7. Historical engineering context
 
@@ -188,3 +188,16 @@ The target outcome is not only repository inventory. The hub must generate evide
 Current implementation does not yet deliver that full outcome. The immediate priority remains complete read-only GitHub inventory. Then build portfolio operations, repository intelligence, context packets, scoped agent grants and controlled task workflows.
 
 A read-only agent must not gain write authority. The hub cannot transfer credentials or provider permissions. All writes require deterministic policy and the required owner approval.
+
+
+## Current portfolio MVP commands
+
+```bash
+odp discover-github --db ./var/portfolio.sqlite3
+odp repos-list --db ./var/portfolio.sqlite3
+odp repos-list --db ./var/portfolio.sqlite3 --query ultron
+odp repos-show OWNER/REPOSITORY --db ./var/portfolio.sqlite3
+odp context OWNER/REPOSITORY --db ./var/portfolio.sqlite3 --output ./contexts/repo.md
+```
+
+The application needs its own `ODP_GITHUB_TOKEN` environment variable. The context command uses indexed metadata only. It does not inspect source files. No external agent execution or GitHub write capability exists in this MVP.
