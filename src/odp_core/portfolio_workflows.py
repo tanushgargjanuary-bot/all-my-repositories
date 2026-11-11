@@ -450,6 +450,64 @@ class PortfolioWorkflowStore:
         return True
 
 
+
+
+class PortfolioWorkflowService:
+    """Authenticated facade. The authenticator must derive identity from a trusted host session."""
+
+    def __init__(self, store: PortfolioWorkflowStore,
+                 authenticate: Callable[[str], Any]):
+        self.store = store
+        self._authenticate = authenticate
+
+    def _principal(self, credential: str, role: str) -> str:
+        if not isinstance(credential, str) or not credential:
+            raise ScopeDenied("authenticated host credential is required")
+        principal = self._authenticate(credential)
+        if principal is None or not isinstance(getattr(principal, "subject", None), str):
+            raise ScopeDenied("authentication failed")
+        if role not in getattr(principal, "roles", frozenset()):
+            raise ScopeDenied("required owner or agent role is missing")
+        return principal.subject
+
+    def grant_access(self, owner_credential: str, **grant: Any) -> str:
+        owner_id = self._principal(owner_credential, "owner")
+        return self.store.grant_access(owner_id=owner_id, **grant)
+
+    def revoke_access(self, owner_credential: str, grant_id: str,
+                      now: datetime | None = None) -> None:
+        owner_id = self._principal(owner_credential, "owner")
+        self.store.revoke_access(grant_id, owner_id, now)
+
+    def create_task(self, owner_credential: str, **task: Any) -> str:
+        owner_id = self._principal(owner_credential, "owner")
+        return self.store.create_task(owner_id=owner_id, **task)
+
+    def submit_proposal(self, agent_credential: str, **proposal: Any) -> tuple[str, str]:
+        agent_id = self._principal(agent_credential, "agent")
+        if proposal.get("agent_id") != agent_id:
+            raise ScopeDenied("proposal agent identity does not match authenticated principal")
+        return self.store.submit_proposal(**proposal)
+
+    def approve_proposal(self, owner_credential: str, **approval: Any) -> None:
+        owner_id = self._principal(owner_credential, "owner")
+        self.store.approve_proposal(owner_id=owner_id, **approval)
+
+    def apply_proposal(self, owner_credential: str, **operation: Any) -> dict[str, Any]:
+        self._principal(owner_credential, "owner")
+        return self.store.apply_proposal(**operation)
+
+    def check_agent_access(self, agent_credential: str, *, resource_id: str,
+                           action: str, data_class: str,
+                           now: datetime | None = None) -> bool:
+        agent_id = self._principal(agent_credential, "agent")
+        allowed = self.store.check_access(agent_id=agent_id, resource_id=resource_id,
+                                          action=action, data_class=data_class, now=now)
+        if not allowed:
+            raise ScopeDenied("agent access denied")
+        return True
+
+
 # Bounded, static repository intelligence. The caller supplies a tree and a read-only
 # file callback tied to one immutable commit SHA.
 MAX_TREE_ENTRIES = 5000

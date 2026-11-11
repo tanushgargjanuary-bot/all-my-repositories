@@ -1,11 +1,12 @@
 import tempfile
 import unittest
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from odp_core.portfolio_workflows import (
     PortfolioWorkflowStore, WorkflowError, ScopeDenied, RevisionConflict,
-    inspect_repository_tree, build_context_packet,
+    inspect_repository_tree, build_context_packet, PortfolioWorkflowService,
 )
 
 NOW = datetime(2026, 11, 11, 12, 0, tzinfo=timezone.utc)
@@ -147,6 +148,49 @@ class PortfolioWorkflowTests(unittest.TestCase):
                 current_revision=lambda _: "base-sha-1",
                 apply=lambda *args: (_ for _ in ()).throw(TimeoutError()), now=NOW)
         self.assertEqual(self.store._proposal_status(proposal_id), "reconciliation_required")
+
+
+    def test_authenticated_service_rejects_role_spoofing(self):
+        principals = {
+            "owner-token": SimpleNamespace(subject="owner-1", roles=frozenset({"owner"})),
+            "agent-token": SimpleNamespace(subject="agent-1", roles=frozenset({"agent"})),
+        }
+        service = PortfolioWorkflowService(self.store, lambda token: principals.get(token))
+        with self.assertRaises(ScopeDenied):
+            service.grant_access("agent-token", agent_id="agent-1", resource_id="repo-1",
+                actions=("read_source",), data_classes=("internal",),
+                expires_at=NOW + timedelta(hours=1))
+        with self.assertRaises(ScopeDenied):
+            service.submit_proposal("agent-token", task_id="task-x", agent_id="other-agent",
+                resource_id="repo-1", base_revision="sha", patch={"a.py": "pass"})
+
+    def test_authenticated_owner_can_approve_and_apply_once(self):
+        principals = {
+            "owner-token": SimpleNamespace(subject="owner-1", roles=frozenset({"owner"})),
+            "agent-token": SimpleNamespace(subject="agent-1", roles=frozenset({"agent"})),
+        }
+        service = PortfolioWorkflowService(self.store, lambda token: principals.get(token))
+        service.grant_access("owner-token", agent_id="agent-1", resource_id="repo-1",
+            actions=("local_analysis", "create_draft", "modify_external"),
+            data_classes=("internal",), expires_at=NOW + timedelta(hours=1), now=NOW)
+        task_id = service.create_task("owner-token", agent_id="agent-1",
+            objective="change one file", targets={"repo-1": "base-sha-1"},
+            acceptance_criteria=("change is verified",), budget=10,
+            deadline=NOW + timedelta(minutes=30), now=NOW)
+        proposal_id, digest = service.submit_proposal("agent-token", task_id=task_id,
+            agent_id="agent-1", resource_id="repo-1", base_revision="base-sha-1",
+            patch={"src/a.py": "pass"}, now=NOW)
+        service.approve_proposal("owner-token", proposal_id=proposal_id,
+                                 expected_digest=digest, now=NOW)
+        result = service.apply_proposal("owner-token", proposal_id=proposal_id,
+            current_revision=lambda _: "base-sha-1",
+            apply=lambda resource, revision, patch: {"new_revision": "new-sha"},
+            now=NOW)
+        self.assertEqual(result["status"], "applied")
+        with self.assertRaises(ScopeDenied):
+            service.apply_proposal("owner-token", proposal_id=proposal_id,
+                current_revision=lambda _: "new-sha",
+                apply=lambda *args: {"new_revision": "another"}, now=NOW)
 
     def test_repository_inspection_is_bounded_and_does_not_execute(self):
         tree = [
