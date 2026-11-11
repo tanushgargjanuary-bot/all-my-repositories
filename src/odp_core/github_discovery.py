@@ -6,12 +6,13 @@ downloads source, creates refs, opens PRs or writes to GitHub.
 """
 from __future__ import annotations
 
+import base64
 import json
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
 
@@ -106,6 +107,53 @@ class GitHubReadOnlyClient:
                 if left >= 0 and right > left:
                     return item[left + 1:right]
         return None
+
+
+    def inspect_repository(self, full_name: str, revision: str, *,
+                           max_entries: int = 5000,
+                           max_file_bytes: int = 256_000,
+                           max_total_bytes: int = 2_000_000) -> dict[str, Any]:
+        """Read a bounded Git tree and selected text manifests at one immutable revision."""
+        if not self._valid_full_name(full_name) or not isinstance(revision, str) or not revision:
+            raise ValueError("repository and immutable revision are required")
+        if not 1 <= max_entries <= 5000 or not 1 <= max_file_bytes <= 256_000:
+            raise ValueError("inspection limits exceed safe bounds")
+        if not 1 <= max_total_bytes <= 2_000_000:
+            raise ValueError("total inspection byte limit exceeds safe bounds")
+        owner, name = full_name.split("/", 1)
+        tree_url = (API_ROOT + "/repos/" + quote(owner, safe="") + "/" +
+                    quote(name, safe="") + "/git/trees/" + quote(revision, safe="") +
+                    "?recursive=1")
+        payload, _ = self._get_json(tree_url)
+        if not isinstance(payload, dict) or not isinstance(payload.get("tree"), list):
+            raise DiscoveryError("GitHub returned an invalid repository tree")
+        if payload.get("truncated") is True:
+            raise DiscoveryError("GitHub truncated the repository tree; inspection is incomplete")
+        if len(payload["tree"]) > max_entries:
+            raise DiscoveryError("repository tree exceeds the configured entry limit")
+        from .portfolio_workflows import inspect_repository_tree
+
+        def read_file(path: str) -> str:
+            url = (API_ROOT + "/repos/" + quote(owner, safe="") + "/" +
+                   quote(name, safe="") + "/contents/" + quote(path, safe="/") +
+                   "?ref=" + quote(revision, safe=""))
+            item, _ = self._get_json(url)
+            if not isinstance(item, dict) or item.get("type") != "file":
+                raise DiscoveryError("selected repository path is not a regular file")
+            if item.get("encoding") != "base64" or not isinstance(item.get("content"), str):
+                raise DiscoveryError("selected repository file is not returned as base64 text")
+            try:
+                raw = base64.b64decode(item["content"], validate=False)
+                return raw.decode("utf-8")
+            except (ValueError, UnicodeDecodeError) as exc:
+                raise DiscoveryError("selected repository file is not valid UTF-8 text") from exc
+
+        try:
+            return inspect_repository_tree(payload["tree"], read_file,
+                revision=revision, max_entries=max_entries,
+                max_file_bytes=max_file_bytes, max_total_bytes=max_total_bytes)
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise DiscoveryError("repository inspection failed validation") from exc
 
     def discover(self) -> DiscoveryResult:
         url = API_ROOT + "/user/repos?per_page=100&sort=updated&direction=desc"
