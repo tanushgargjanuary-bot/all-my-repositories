@@ -1,159 +1,82 @@
 # Next Agent Execution Plan
 
-**Priority:** Build the central repository and agent control plane through complete, testable workflows.  
-**Branch policy:** Work directly on `main` only.  
-**Current verified starting SHA for this handoff:** `ec416cc504e5054606a04e51d40fdefe258c5a39`. Re-fetch before work.
+**Current state:** Local foundations and several portfolio/agent workflow APIs exist. The product is not a production control plane. Always fetch main; do not trust historical SHAs in this file.
+**Branch policy:** main only, forward-only, expected-SHA guarded updates.
 
-## 1. First actions
+## 1. Start-up gate
+1. Follow AGENTS.md and docs/AGENT_OPERATING_PROTOCOL.md.
+2. Complete docs/AGENT_READINESS.md startup checks.
+3. Inspect current source, tests, config, recent commits and CI.
+4. Run the full test suite and CLI help.
+5. Create an active task record for substantial work.
+6. Define acceptance criteria and risks before coding.
 
-1. Follow `AGENTS.md` and `docs/AGENT_OPERATING_PROTOCOL.md`.
-2. Read `docs/CONTINUATION_CONTEXT.md`, `docs/CENTRAL_HUB_MODEL.md`, `docs/PRODUCT_SPEC.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/IMPLEMENTATION_AUDIT.md`, `docs/PROJECT_STATUS.md` and relevant decisions.
-3. Fetch current `main`, inspect recent commits, source, tests and CI.
-4. Run the full test suite and inspect all CLI commands.
-5. Build a verified workflow map from CLI input to adapter, policy, storage, output and tests.
-6. Create an active task record for substantial work.
-7. Do not assume that documentation proves implementation.
+## 2. Verified implementation baseline
+- GitHub GET-only metadata discovery supports account-visible discovery and optional allowlists.
+- CLI commands include discover-github, repos-list, repos-show and metadata-only context generation.
+- Provider-neutral discovery contracts/adapters and a versioned SQLite registry exist.
+- Bounded local metadata discovery exists.
+- GitHubReadOnlyClient.inspect_repository reads selected files at an immutable revision, applies limits, rejects truncated trees and does not execute code.
+- PortfolioWorkflowStore contains scan history, snapshots, grants, task/proposal records and audit state.
+- PortfolioWorkflowService provides an authenticated facade only when supplied with a trusted host authenticator.
+- WorkspaceManager materialises bounded patch files; it is not a hardened sandbox.
 
-## 2. Product target
+## 3. Known gaps — do not hide
+- Portfolio scan history is not wired into odp discover-github.
+- The new scan/snapshot/agent/task/proposal APIs are not exposed through CLI or network service.
+- No live inventory or source scan has been run by the application with its own token.
+- PortfolioWorkflowStore task state is separate from orchestration.TaskManager and SecurityStore. This creates competing sources of truth.
+- Task budget is stored but actual usage/cost enforcement is not implemented in this workflow module.
+- No external agent runtime, hardened process sandbox or production GitHub write adapter exists.
+- Workspace symlink checks do not remove hostile filesystem TOCTOU risk.
+- The audit hash chain is not immutable against privileged database access.
+- SQLite is single-host; there are no cross-database transactions.
 
-This repository is the central control plane for all owner-authorised repositories and agents. It must inventory projects, understand their current state, provide reusable context to agents, assign scoped work and mediate actions through deterministic policy.
+## 4. Priority 1 — usable CLI portfolio workflow
+Integrate scan ledger into discover-github. Capture authenticated identity label, actual pages, counts, warnings, status and stable native IDs. Preserve existing inventory after partial failures. A partial scan must never infer deletion. Expose scan history and completeness in CLI output.
 
-The hub does not replace target repositories. Source code, issues, pull requests, CI and releases remain authoritative in their providers.
+Add a bounded inspect-github command or equivalent trusted local interface. Pin all tree/file reads to one commit SHA. Persist source snapshots and generate evidence-linked context packets. Never execute remote code.
 
-## 3. Phase A — Complete GitHub inventory
+Acceptance:
+- One documented command performs an account-visible read-only scan.
+- Output clearly reports complete, partial or failed status and why.
+- Scan history is durable and repeat runs do not create duplicates.
+- Partial scans do not deactivate or delete unseen resources.
+- Source inspection records exact revision and evidence hashes.
+- Tests cover pagination, limits, rate limits, malformed responses, truncation, repeated scans, rename and partial failure.
 
-**MVP implementation update:** The GitHub client now supports unfiltered account-visible discovery, and the CLI now supports `repos-list`, `repos-show` and metadata-only `context` generation. The remaining Phase A work is to verify the live scan with an owner-provided runtime token, add explicit scan-run/completeness history, test safe partial-scan retention and add rename-aware inventory presentation.
+## 5. Priority 2 — one task and security source of truth
+Inspect PortfolioWorkflowStore, orchestration.TaskManager and SecurityStore. Define the canonical owner for task state, grants, approvals, audit and budget. Prefer reuse or a safe migration over adding another store. Add schema migrations, cross-store consistency tests and recovery tests. Do not silently discard existing data.
 
-This is the immediate implementation priority.
+Acceptance:
+- A task has one authoritative state and one clear lifecycle.
+- Identity comes from trusted host authentication, never agent-supplied role fields.
+- Access is scoped by agent, resource, action, data class and expiry.
+- Revocation and approval checks are deterministic and audited.
+- Budgets are enforced or clearly excluded from the accepted task contract.
 
-- Use the application's own narrowly scoped read-only GitHub credential. Do not assume ChatGPT connector credentials are available to the application.
-- Enumerate every repository visible to the authenticated identity, including accessible private repositories.
-- Follow pagination to completion and record page counts, totals, warnings, errors and completeness.
-- Remove the current hard-coded allowlist as a mandatory filter for account-wide inventory. Preserve optional owner-controlled exclusions.
-- Store stable GitHub repository ID separately from mutable full name and URL.
-- Make repeated scans idempotent and detect renames.
-- Preserve last-known-good inventory after partial failure.
-- Never infer deletion from partial or failed scans.
-- Store credential identity/scope metadata only. Never store or log token values.
-- Test pagination, empty accounts, private repositories, permission errors, rate limits, malformed payloads, duplicate IDs, renames, repeated scans, cancellation and partial failure.
+## 6. Priority 3 — read-only agent handoff workflow
+Produce a fresh evidence-backed context packet for a selected target repository. Include exact source revision, instructions, architecture signals, setup/test commands, CI evidence, known gaps and unknowns. A separate read-only agent must be able to prepare a correct next-step plan using the packet plus independently granted target read access.
 
-**Acceptance:** One documented command imports every repository visible to the configured identity and reports whether the scan is complete. A second run creates no duplicates. A partial run cannot deactivate unseen repositories.
+Acceptance:
+- Packet is versioned, bounded and provenance-linked.
+- Stale or missing evidence is marked clearly.
+- Packet does not grant access or include credentials.
+- Target repository instructions and tests remain authoritative.
 
-## 4. Phase B — Portfolio operations
+## 7. Security release gate — writes remain disabled
+Do not implement production writes until all of the following exist and are verified: trusted host identity, protected credentials, action-scoped grants, explicit owner approval, provider-side concurrency control, idempotent recovery, hardened process isolation, audit protection, cancellation and disposable-resource integration tests.
 
-Implement end-to-end CLI commands backed by the registry:
-- connection status and provider identity;
-- inventory list, show, search and filters;
-- scan status and history;
-- refresh and cancellation;
-- JSON/CSV export;
-- explicit exclusions and owner annotations.
+Never use a GitHub read-then-write ref update as compare-and-swap. If the provider cannot guarantee the required concurrency semantics, keep the write adapter disabled.
 
-Do not require direct SQLite queries. Do not display secrets.
+## 8. Deferred work
+Do not prioritise dashboard, microservices, Kubernetes, graph database, event streaming, custom agent framework, scheduler, hosted API or autonomous multi-repository writes before the workflows above work end-to-end.
 
-## 5. Phase C — Repository intelligence
-
-Collect bounded read-only data:
-1. README and repository metadata.
-2. Directory/file tree with depth, size and entry limits.
-3. Language and framework signals.
-4. Dependency manifests and lockfiles.
-5. Build, test and development commands.
-6. CI workflow definitions and latest run evidence.
-7. Issues, pull requests, commits, tags and releases.
-8. Cross-repository references and dependencies.
-
-Do not execute repository code or install dependencies during discovery. Treat all remote text as untrusted. Store source URL, source revision, observation time, classification and confidence. Separate facts, inferences and unknowns.
-
-## 6. Phase D — Agent-ready project context
-
-Generate a versioned context packet for each repository. Include:
-- verified purpose and status;
-- architecture/module map;
-- setup/build/test/run instructions;
-- source and dependency map;
-- CI and test evidence;
-- current issues/PRs and recent changes;
-- security constraints and repository instructions;
-- accepted decisions, failed approaches and open questions;
-- exact source revision and observation timestamps;
-- recommended next task with evidence and confidence.
-
-A context packet is not a replacement for reading current source, tests and `AGENTS.md`. It must link to authoritative files and clearly show stale or missing data.
-
-**Acceptance:** A separate read-only agent, given the hub repository and approved read access to target repositories, can explain the portfolio, select a project and prepare a correct next-step plan without the previous chat. It cannot perform writes.
-
-## 7. Phase E — Agent registry and access grants
-
-- Register agent identity, runtime, model, capabilities, tools, limits, cost and health.
-- Separate registration from authorisation.
-- Grant access by stable resource ID, action, data class and expiry.
-- Deny unknown identities, targets and actions.
-- Keep provider credentials outside agent context.
-- Add audit records for grant creation, use, denial and revocation.
-- Test cross-repository isolation and privilege escalation attempts.
-
-**Acceptance:** An agent can read only repositories and data granted to it. A denied access attempt is recorded. Agent-provided role or actor fields cannot grant authority.
-
-## 8. Phase F — Task orchestration and controlled operations
-
-- Create structured tasks with objective, acceptance criteria, exact target IDs, base revisions, scope, deadline, budget and verification plan.
-- Assign tasks to registered agents.
-- Provide isolated workspaces and bounded tool access.
-- Require approval for writes. Require explicit owner approval for merge, deploy, delete, permission and secret changes.
-- Check expected revisions before writes.
-- Prevent conflicting tasks from writing to the same target.
-- Verify results independently and preserve evidence.
-- Reconcile ambiguous external actions before retry.
-- Support cancellation and partial success.
-
-**Acceptance:** The owner can create a task for one or more repositories, inspect its scope, approve or deny it, and see exact results and evidence. No agent can expand its own permissions.
-
-## 9. Phase G — Controlled multi-repository workflows
-
-Only after single-repository task execution is secure:
-- Resolve all target repositories before execution.
-- Capture a base revision for every target.
-- Define dependency order and per-repository acceptance criteria.
-- Execute bounded steps.
-- Verify each target separately.
-- Stop on conflicts, policy denial or failed prerequisites.
-- Report partial success. Do not claim cross-repository atomicity.
-- Provide a recovery plan before any write.
-
-## 10. Deferred work
-
-Do not prioritise dashboard, microservices, Kubernetes, graph database, event streaming, custom agent framework, public API, scheduler or production autonomous write workflows before the phases above work end-to-end.
-
-Production writes require trusted host identity, protected credential storage, process isolation, provider-side idempotency, recovery, audit protection and disposable-resource integration tests.
-
-## 11. Engineering and completion rules
-
-- Deliver one coherent user-visible workflow per milestone.
-- Work on `main` only. Re-fetch before every commit and use expected-SHA protection.
-- Never force-push, reset, rewrite history or move `main` backwards.
-- Add normal, boundary, failure and security tests.
+## 9. Completion requirements
+- Implement one coherent user-visible workflow per milestone.
+- Add normal, boundary, failure, security and recovery tests.
 - Run focused tests and the full suite.
-- Verify CI for the exact commit.
-- Update status, audit, context, work log and handoff only when facts change.
-- Report exact commands, outcomes, SHA, CI, live checks, limitations and owner actions.
-- Do not describe a design as an implementation or a unit test as live verification.
-
-
-## 12. Implementation update — 2026-11-11
-
-Library capabilities now implemented and covered by CI:
-1. Repository intelligence: immutable-revision Git tree and selected-file inspection; truncated-tree rejection; symlink/submodule exclusion; strict limits.
-2. Persistent scan history: status, warnings, counts and stable-ID rename observations; partial scans never infer deletion. CLI integration remains open.
-3. Agent access manager: resource/action/data-class/expiry grants, revocation and authenticated service facade.
-4. Task records: objective, target base revisions, criteria, budget and deadline. Existing orchestration.TaskManager remains separate and richer.
-5. Local workspace: bounded proposal materialisation without code execution. Not a hard sandbox.
-6. Approval and controlled apply boundary: proposal digest, owner approval, expiry, revision recheck and reconciliation-required state. No production GitHub write adapter exists because safe provider-side compare-and-swap is not yet available.
-
-### Next work
-A. Wire scan ledger into discover-github and expose scan history. Record real page counts and identity labels. Keep partial scans non-destructive.
-B. Add CLI or trusted local service for inspect/snapshot/context, pinning one commit SHA.
-C. Reconcile PortfolioWorkflowStore task records with orchestration.TaskManager and SecurityStore. Avoid competing sources of truth.
-D. Add workspace retention and stronger filesystem race protection before untrusted agent execution.
-E. Implement a GitHub write adapter only when provider-side compare-and-swap, idempotency and recovery are guaranteed. Do not use read-then-write ref updates.
-F. Add disposable-resource integration tests and verify actual app token permissions. No live checks have been performed.
+- Verify CI for the exact final SHA.
+- Run live checks only with owner-authorised credentials; never claim a mock is live verification.
+- Update status, audit, continuation context and work log only after code behaviour is established.
+- Report exact commands, outcomes, SHA, CI URL, live evidence, limitations and owner actions.
