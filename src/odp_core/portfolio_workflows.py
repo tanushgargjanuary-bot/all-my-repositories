@@ -508,6 +508,55 @@ class PortfolioWorkflowService:
         return True
 
 
+
+
+class WorkspaceManager:
+    """Materialise agent proposals in a bounded local workspace without running code."""
+
+    def __init__(self, root: str | Path, *, max_files: int = 100, max_bytes: int = 2_000_000):
+        self.root = Path(root).expanduser().resolve()
+        if not 1 <= max_files <= 100 or not 1 <= max_bytes <= 2_000_000:
+            raise ValueError("workspace limits exceed supported bounds")
+        self.max_files, self.max_bytes = max_files, max_bytes
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def materialise(self, task_id: str, proposal_id: str,
+                    patch: Mapping[str, str]) -> Path:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", task_id or ""):
+            raise ValueError("invalid task ID for workspace path")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", proposal_id or ""):
+            raise ValueError("invalid proposal ID for workspace path")
+        safe = PortfolioWorkflowStore._safe_patch(patch)
+        total = sum(len(value.encode("utf-8")) for value in safe.values())
+        if len(safe) > self.max_files or total > self.max_bytes:
+            raise WorkflowError("proposal exceeds workspace limits")
+        workspace = self.root / task_id / proposal_id
+        workspace.mkdir(parents=True, exist_ok=True)
+        root_resolved = self.root.resolve()
+        for relative, content in safe.items():
+            target = workspace.joinpath(*PurePosixPath(relative).parts)
+            parent = target.parent
+            parent.mkdir(parents=True, exist_ok=True)
+            # Reject symlinked path components. This is a local single-user boundary,
+            # not a defence against a hostile process racing filesystem operations.
+            current = workspace
+            for part in PurePosixPath(relative).parts[:-1]:
+                current = current / part
+                if current.is_symlink():
+                    raise WorkflowError("workspace path contains a symlink")
+            resolved_parent = parent.resolve()
+            if resolved_parent != root_resolved and root_resolved not in resolved_parent.parents:
+                raise WorkflowError("workspace path escaped its configured root")
+            if target.is_symlink():
+                raise WorkflowError("workspace target is a symlink")
+            temporary = target.with_name(target.name + ".odp-tmp")
+            if temporary.exists() or temporary.is_symlink():
+                raise WorkflowError("workspace temporary path already exists")
+            temporary.write_text(content, encoding="utf-8", newline="")
+            temporary.replace(target)
+        return workspace
+
+
 # Bounded, static repository intelligence. The caller supplies a tree and a read-only
 # file callback tied to one immutable commit SHA.
 MAX_TREE_ENTRIES = 5000

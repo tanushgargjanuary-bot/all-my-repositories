@@ -6,7 +6,7 @@ from pathlib import Path
 
 from odp_core.portfolio_workflows import (
     PortfolioWorkflowStore, WorkflowError, ScopeDenied, RevisionConflict,
-    inspect_repository_tree, build_context_packet, PortfolioWorkflowService,
+    inspect_repository_tree, build_context_packet, PortfolioWorkflowService, WorkspaceManager,
 )
 
 NOW = datetime(2026, 11, 11, 12, 0, tzinfo=timezone.utc)
@@ -191,6 +191,16 @@ class PortfolioWorkflowTests(unittest.TestCase):
             service.apply_proposal("owner-token", proposal_id=proposal_id,
                 current_revision=lambda _: "new-sha",
                 apply=lambda *args: {"new_revision": "another"}, now=NOW)
+
+
+    def test_workspace_materialises_proposal_without_running_it(self):
+        manager = WorkspaceManager(Path(self.tmp.name) / "workspaces")
+        workspace = manager.materialise("task-1", "proposal-1",
+                                        {"src/module.py": "value = 1\n"})
+        target = workspace / "src" / "module.py"
+        self.assertEqual(target.read_text(encoding="utf-8"), "value = 1\n")
+        with self.assertRaises(ValueError):
+            manager.materialise("../escape", "proposal-1", {"file.txt": "bad"})
 
     def test_repository_inspection_is_bounded_and_does_not_execute(self):
         tree = [
