@@ -40,8 +40,11 @@ Measured locally on 2026-11-11 after the current changes:
   245 tests passed.
 - `coverage report --fail-under=90`: pass at 90% total coverage.
 
-The CI workflow was updated to run these gates, but remote CI for the current
-uncommitted changes is **not verified**. No live GitHub API scan was run.
+The code-hardening commit `b545882` passed all CI gates in run
+[43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615).
+The workflow was subsequently refreshed to SHA-pinned Node 24 actions and a fixed
+Ubuntu 24.04 runner; CI for that workflow-only follow-up is pending. No live GitHub API
+scan was run.
 
 ## Not delivered as complete workflows
 

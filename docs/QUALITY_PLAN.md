@@ -109,9 +109,9 @@ transport/rate-limit errors, cross-store integrity findings, workflow approval e
 workspace path safety and inspection bounds. A failing injected-clock test exposed and
 fixed execution deadline logic that mixed the supplied clock with wall time.
 
-The CI workflow now installs the pinned development tools and runs formatting, Ruff,
-strict mypy, all tests under coverage and the 90% floor. **Remote CI for these changes
-is not yet verified.** No live GitHub provider request or production write was made.
+The CI workflow installs the pinned development tools and runs formatting, Ruff, strict
+mypy, all tests under coverage and the 90% floor. The code-hardening commit
+`b545882` passed GitHub Actions run [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615), including every gate. After that run, the workflow was updated to current SHA-pinned Node 24 actions and a fixed Ubuntu 24.04 runner; CI for that final workflow update is pending. No live GitHub provider request or production write was made.
 
 ## 7. Remaining implementation plan
 

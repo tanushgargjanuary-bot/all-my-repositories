@@ -10,8 +10,10 @@
   pass locally.
 - Added CI checks for formatting, lint, strict typing, the full suite and the 90%
   coverage floor.
-- Added a current agent-readiness handoff and corrected the project status. Remote CI for
-  these changes and live provider behavior remain unverified.
+- Added a current agent-readiness handoff and corrected the project status. Code commit
+  `b545882` passed all gates in CI run [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615); live provider behavior remains unverified.
+- Refreshed workflow actions to current pinned Node 24 releases and fixed Ubuntu 24.04;
+  this workflow-only follow-up awaits CI.
 
 ## 2026-11-11 — Bounded immutable-revision source inspection
 
