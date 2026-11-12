@@ -2,6 +2,136 @@
 
 This log records durable project milestones and handoff-relevant corrections. It is not a transcript of private chat.
 
+## 2026-11-11 — Grant-owner authorization review
+
+- Manual security review found `PortfolioWorkflowStore.revoke_access` accepted an
+  `owner_id` but did not constrain its UPDATE by the stored grant creator. A second owner
+  could revoke someone else's grant using a known grant ID.
+- Reproduced with a failing test, then changed the update to match `created_by` and added
+  a service-level test for both denied cross-owner revocation and successful owner revoke.
+- Local verification: 248 tests pass at 90% coverage; Ruff, strict source mypy, package
+  dependency check and diff whitespace check pass. Current follow-up is uncommitted; no
+  remote CI result exists yet. No live provider call was made.
+
+## 2026-11-11 — Monotonic deadline regression follow-up
+
+- Review found that task deadline checks compared the same captured wall-clock value
+  before and after an adapter call, so a slow call could exceed its deadline undetected.
+- Added monotonic elapsed-time enforcement and fail-closed validation for malformed
+  naive persisted deadlines. The new tests cover timeout during adapter execution,
+  reconciliation lock retention and malformed deadline rejection.
+- Local verification: 247 tests pass; Ruff, formatting, strict source mypy and the 90%
+  coverage threshold pass. Commit `97b5bd7` passed CI run [43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328); no live provider call was made.
+
+## 2026-11-11 — Quality hardening and regression coverage
+
+### Work completed
+- Added adversarial/property tests and extensive execution-service, provider-contract,
+  operations, workflow and source-inspection boundary tests.
+- Fixed execution deadline handling to use one injected clock consistently; extended
+  agent status updates to support the injected time used by deterministic workflows.
+- Reached a local quality baseline of Ruff clean, strict mypy clean for all 20 source
+  files, 245 passing tests and 90% total coverage.
+- Configured CI to enforce formatting, Ruff, mypy, the full suite and the 90% coverage
+  floor. Added `docs/QUALITY_PLAN.md` and the missing `docs/AGENT_READINESS.md` handoff.
+
+### Verification and limits
+- Local commands pass in the isolated development environment; exact commands and results
+  are recorded in `docs/QUALITY_PLAN.md`.
+- Remote CI for the current worktree has not run. No live GitHub request or production
+  write was made. Changes remain uncommitted at the time of this entry.
+- Next: review the complete diff, commit to the active branch, and verify CI for that
+  exact SHA; then resume the product sequence in `docs/NEXT_AGENT_PLAN.md`.
+
+## 2026-11-11 — Phase A/B (second half): bounded immutable-revision source inspection
+
+### Starting state
+- Commit `4766246` wired the scan ledger and export into the CLI.
+- `GitHubReadOnlyClient.inspect_repository`, `PortfolioWorkflowStore.store_snapshot` and
+  `build_context_packet` existed as library APIs with no operator entry point.
+- `docs/AGENT_READINESS.md` (landed on `main` during this session) named both halves as the
+  first engineering milestone.
+
+### Actions
+- `GitHubReadOnlyClient.default_branch_revision()` resolves a branch to a validated 40-char
+  commit SHA, so every later read is pinned and immutable.
+- New `odp inspect-github OWNER/REPO` command: bounded tree read, selected-manifest read,
+  snapshot persistence, optional evidence-linked JSON packet.
+- Snapshot facts now include `dependency_manifests`, `ci_workflows`, `has_agents_md`,
+  `has_readme`, `test_commands` and `content_incomplete`; packets surface these plus explicit
+  unknowns.
+- `_test_commands` extracts declared commands from CI `run:` steps, `Makefile` test targets
+  and `package.json` `scripts.test`. Nothing is executed.
+- Separated policy exclusions from read failures: symlinks and submodules no longer mark a
+  snapshot incomplete, but a selected file that could not be read does (exit 3).
+
+### Verification
+- 153 tests pass (137 after the first commit, plus 16 new inspection tests).
+- Inspection tests cover SHA pinning, symlink exclusion, truncated-tree rejection, entry-limit
+  rejection, malformed SHA rejection, unknown repository without network calls, snapshot
+  idempotency, packet evidence hashes, and a secret scan of the workflow database.
+- End-to-end CLI run executed against a faked transport with separate registry and workflow
+  databases; output inspected manually.
+- No live GitHub API call was made.
+
+### Failed approaches / notes
+- First attempt counted every skipped entry as incompleteness, which made a normal symlink
+  produce exit 3. Corrected by distinguishing policy exclusion from read failure.
+- First `_test_commands` gate required the line to start with "test", so YAML `- run: pytest`
+  steps were missed. Rewritten to handle workflow and Makefile syntax separately.
+- `latest_scan` initially joined registry tables from the workflow database, which fails when
+  the two stores are separate files. Moved to the owning store.
+
+### Next task
+Reconcile the split task/security stores (Priority 2 in `docs/AGENT_READINESS.md`). Also
+required: an owner-authorised live scan to replace mocked verification.
+
+## 2026-11-11 — Phase A/B: scan history, completeness and export wired to the CLI
+
+### Starting state
+- Working tree verified with `main` one commit ahead of the session branch; the source tree
+  is identical between them, and only documentation differed. No source divergence existed.
+- `portfolio_workflows.py` implemented scan runs, rename reconciliation, grants, tasks and
+  proposals, but only tests imported it. `discover-github` persisted observations and threw
+  away all scan level information, so an operator could not tell a complete scan from a
+  partial one after the fact.
+
+### Actions
+- Added `PortfolioWorkflowStore.latest_scan` (status, real page count, freshness relative to
+  the previous complete scan) and extracted `_reconcile` so rename logic is reusable and
+  testable.
+- Added `WorkflowError` / `InputError` hierarchy; input-validation failures stay `ValueError`
+  subclasses, so existing callers are unaffected.
+- `GitHubDiscoveryAdapter` now exposes `pages_fetched`; `DiscoveryResult` gained
+  `identity` and `pages_fetched` with defaults, preserving positional compatibility.
+- `GitHubReadOnlyClient.credential_identity()` derives a non-secret scope string from token
+  shape and allowlist. The token value is never stored.
+- CLI: `--workflow-db` on `discover-github`, `scans-list`, `scan-status`, `repos-export`,
+  `--include-stale` on `repos-list`. Exit codes 4 (missing record) and 5 (access denied)
+  added.
+- Failed discovery is finalised as `partial` in a `finally`-style handler so no run is left
+  `running`.
+- Fixed a boundary violation found by the new tests: `latest_scan` initially queried
+  `provider_resources` from the workflow database. Inventory totals now come from
+  `ProviderRegistry` in the CLI layer.
+- Fixed an accuracy defect: scan `pages` previously recorded the configured ceiling rather
+  than pages actually fetched.
+
+### Verification
+- `PYTHONPATH=src python -m unittest discover -s tests` → 137 tests, all passing
+  (121 pre-existing + 16 new).
+- New tests cover complete-scan history, rename reconciliation, partial-scan refusal to
+  reconcile, rate-limit partials, crashed-scan finalisation, freshness, JSON/CSV export with
+  embedded punctuation, stale filtering, unknown-identity exit code, and a secret-scan of the
+  workflow database.
+- An end-to-end CLI run with two separate databases was executed and inspected.
+- No live GitHub API call was made. Live inventory remains unverified.
+
+### Next task
+Verify a live account-wide scan with the owner's own read-only token, then begin Phase C
+intelligence (README and manifest facts into the context packet). Do not claim live
+verification until it is performed.
+
 ## 2026-11-11 — Agent operating protocol
 
 ### Starting state
@@ -104,3 +234,57 @@ Inspect current discovery and registry code, then implement complete read-only a
 - No live inventory scan was run because no application runtime token was supplied.
 - The context packet does not yet include source-tree, dependency, CI, issue or PR intelligence.
 - No external agent execution or GitHub write capability was added.
+
+## 2026-11-11 — First-run portfolio workflow and local verification
+
+### Implemented
+- Added GitHub CLI credential fallback: use `ODP_GITHUB_TOKEN` when configured, otherwise
+  retrieve the user's `gh auth login` credential without logging or persisting the token.
+- Added shared default portfolio and workflow database paths under `./data`, configurable
+  through `ODP_DATA_DIR`; existing explicit `--db` flags remain available.
+- Added a regression for `discover-github` using mocked `gh` authentication, default
+  database creation, and subsequent `repos-list` against the same inventory.
+- Updated README, getting-started instructions and CLI reference to explain connection,
+  discovery, defaults and the read-only/no-auto-sync boundary.
+- Fixed Hypothesis settings placement in property tests so the suite runs under both the
+  configured unittest CI command and pytest.
+
+### Verification
+- CI-equivalent local run: 256 tests passed; coverage is 90%.
+- Ruff lint and format checks, strict mypy (20 source files), `pip check`, and
+  `git diff --check` passed. CLI help confirms the defaults.
+- Ran `odp discover-github` twice through the authenticated GitHub CLI. Both scans
+  completed with 26 repositories on one page and no warnings; `repos-list` returned the
+  same count, the repeat created no duplicates, and `scan-status` reported the latest scan
+  complete/current. Generated databases are ignored under `data/`.
+- The changes are uncommitted and no remote CI result is available. A separate connected
+  code-review tool is unavailable; this work received a local diff and quality-check review.
+
+## 2026-11-11 — Portfolio status, bulk context and private local files
+
+### Implemented
+- Added `odp github-status` to verify the configured GitHub credential with a read-only
+  `/user` request and report the login and provider-reported scopes without printing the
+  token.
+- Added `odp portfolio-summary` for repository visibility/archive/freshness, latest scan,
+  source-inspection coverage and inspection freshness.
+- Added bounded `odp inspect-portfolio`: selects up to 100 indexed repositories, pins each
+  inspection to a commit, writes redacted evidence-linked context packets and an index,
+  reports failures/content limits, and never runs repository code. Packets explicitly mark
+  fetched repository text as untrusted.
+- CLI-created files now use a restrictive umask. The default POSIX `data/` directory and
+  SQLite files are owner-only; `/data/` is ignored so local private inventory and packets
+  are not committed accidentally.
+
+### Live verification and quality
+- Two metadata scans via authenticated `gh` completed with the same 26 repositories, one
+  page, zero warnings. `scan-status` reported the latest scan complete/current.
+- Inspected all 26 repositories and generated packets. No repo code or tests were run. One
+  packet is partial due to the safe file/byte limits; 11 repository files had
+  secret-shaped values redacted. `portfolio-summary` reported 26 current snapshots and one
+  incomplete inspection.
+- Full suite: 270 tests passed; 87 subtests passed; total coverage 90%. Ruff, format,
+  strict mypy, dependency check and `git diff --check` passed. Follow-up adversarial tests
+  cover rate-limit batch stopping, incomplete packet truthfulness, GitHub response-size
+  caps and rejection of symlinked default data paths. Changes remain uncommitted; remote CI
+  and a separate independent code review are not available in this session.

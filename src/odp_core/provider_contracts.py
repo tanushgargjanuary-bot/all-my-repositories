@@ -3,6 +3,7 @@
 These contracts describe metadata observations. They do not grant permission to
 read, modify, execute or synchronise the underlying resources.
 """
+
 from __future__ import annotations
 
 import copy
@@ -10,9 +11,8 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
-
 
 ALLOWED_CLASSIFICATIONS = frozenset({"public", "internal", "confidential", "restricted"})
 ALLOWED_STATUSES = frozenset({"observed", "partial", "stale", "error"})
@@ -24,9 +24,10 @@ _MAX_WARNINGS = 100
 
 
 def utc_iso(value: datetime) -> str:
-    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+    raw: object = value
+    if not isinstance(raw, datetime) or raw.tzinfo is None or raw.utcoffset() is None:
         raise ValueError("observed_at must be a timezone-aware datetime")
-    return value.astimezone(timezone.utc).isoformat(timespec="microseconds")
+    return value.astimezone(UTC).isoformat(timespec="microseconds")
 
 
 def _require_text(name: str, value: object, *, maximum: int = _MAX_FIELD_LENGTH) -> None:
@@ -38,11 +39,14 @@ def _require_text(name: str, value: object, *, maximum: int = _MAX_FIELD_LENGTH)
 
 def _canonical_metadata(value: object) -> tuple[dict[str, Any], str]:
     if not isinstance(value, dict):
-        raise ValueError("metadata must be a JSON object")
+        raise TypeError("metadata must be a JSON object")
     try:
         encoded = json.dumps(
-            value, sort_keys=True, separators=(",", ":"),
-            ensure_ascii=False, allow_nan=False,
+            value,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
         )
         raw = encoded.encode("utf-8")
         if len(raw) > _MAX_METADATA_BYTES:
@@ -80,9 +84,14 @@ class ResourceObservation:
             ("source_uri", self.source_uri),
         ):
             _require_text(name, value)
-        if not isinstance(self.classification, str) or self.classification not in ALLOWED_CLASSIFICATIONS:
+        raw_classification: object = self.classification
+        if (
+            not isinstance(raw_classification, str)
+            or raw_classification not in ALLOWED_CLASSIFICATIONS
+        ):
             raise ValueError("unsupported data classification")
-        if not isinstance(self.status, str) or self.status not in ALLOWED_STATUSES:
+        raw_status: object = self.status
+        if not isinstance(raw_status, str) or raw_status not in ALLOWED_STATUSES:
             raise ValueError("unsupported observation status")
         utc_iso(self.observed_at)
         if self.canonical_uri is not None:
@@ -103,8 +112,9 @@ class ResourceObservation:
             "status": self.status,
             "metadata": self.metadata,
         }
-        raw = json.dumps(payload, sort_keys=True, separators=(",", ":"),
-                         ensure_ascii=False, allow_nan=False)
+        raw = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        )
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -116,24 +126,27 @@ class DiscoveryBatch:
 
     def __post_init__(self) -> None:
         if not isinstance(self.observations, tuple):
-            raise ValueError("observations must be a tuple")
+            raise TypeError("observations must be a tuple")
         if any(not isinstance(item, ResourceObservation) for item in self.observations):
-            raise ValueError("every observation must be a ResourceObservation")
+            raise TypeError("every observation must be a ResourceObservation")
         if not isinstance(self.partial, bool):
-            raise ValueError("partial must be a boolean")
-        if not isinstance(self.warnings, tuple) or len(self.warnings) > _MAX_WARNINGS:
+            raise TypeError("partial must be a boolean")
+        raw_warnings: object = self.warnings
+        if not isinstance(raw_warnings, tuple) or len(raw_warnings) > _MAX_WARNINGS:
             raise ValueError("warnings must be a tuple with at most 100 entries")
         for warning in self.warnings:
             _require_text("warning", warning, maximum=1024)
-        identities = [
-            (item.provider, item.provider_resource_id) for item in self.observations
-        ]
+        identities = [(item.provider, item.provider_resource_id) for item in self.observations]
         if len(identities) != len(set(identities)):
             raise ValueError("a discovery batch cannot contain duplicate provider resource IDs")
-        if self.partial and self.observations and any(
-            item.status == "observed" for item in self.observations
+        if (
+            self.partial
+            and self.observations
+            and any(item.status == "observed" for item in self.observations)
         ):
-            raise ValueError("observations in a partial batch must use partial, stale or error status")
+            raise ValueError(
+                "observations in a partial batch must use partial, stale or error status"
+            )
         if not self.partial and any(
             item.status in {"partial", "error"} for item in self.observations
         ):
@@ -158,10 +171,11 @@ def validate_adapter_batch(adapter: DiscoveryAdapter, batch: object) -> Discover
     """
     if not isinstance(adapter, DiscoveryAdapter):
         raise TypeError("adapter does not implement the DiscoveryAdapter protocol")
-    if not isinstance(adapter.provider, str) or not _PROVIDER_PATTERN.fullmatch(adapter.provider):
+    provider: object = adapter.provider
+    if not isinstance(provider, str) or not _PROVIDER_PATTERN.fullmatch(provider):
         raise ValueError("adapter provider must be a lowercase provider slug")
     if not isinstance(batch, DiscoveryBatch):
-        raise ValueError("adapter discover() must return DiscoveryBatch")
+        raise TypeError("adapter discover() must return DiscoveryBatch")
     if any(item.provider != adapter.provider for item in batch.observations):
         raise ValueError("observation provider does not match adapter provider")
     return batch

@@ -53,7 +53,9 @@ class LocalDiscoveryTests(unittest.TestCase):
                 result = LocalFilesystemDiscovery(root).scan()
                 self.assertEqual(result.entries, ())
                 self.assertTrue(result.warnings)
-                self.assertFalse(any("private.txt" in item.relative_path for item in result.entries))
+                self.assertFalse(
+                    any("private.txt" in item.relative_path for item in result.entries)
+                )
             finally:
                 (root / "escape").unlink(missing_ok=True)
                 (outside / "private.txt").unlink(missing_ok=True)
@@ -68,7 +70,9 @@ class LocalDiscoveryTests(unittest.TestCase):
             result = LocalFilesystemDiscovery(root, max_depth=1).scan()
             self.assertTrue(result.partial)
             self.assertIn("one", [entry.relative_path for entry in result.entries])
-            self.assertFalse(any(entry.relative_path == "one/two/data.txt" for entry in result.entries))
+            self.assertFalse(
+                any(entry.relative_path == "one/two/data.txt" for entry in result.entries)
+            )
 
     def test_entry_limit_is_bounded(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -16,6 +16,8 @@ Use separate identities for the owner, agents, adapters, background workflows an
 
 Do not expose raw credentials to agents. Give adapters narrowly scoped secret references. Keep secrets in a supported secret store or protected runtime configuration, never in source control, manifests, logs, prompts or snapshots.
 
+A grant may be revoked only by the identity recorded as its creator. The store enforces this in the conditional database update; `test_only_grant_owner_can_revoke_it` covers cross-owner denial, no state change and successful owner revocation.
+
 ## Approval
 - Read metadata: automatic when authorised.
 - Read source files: automatic only for allowlisted resources.
@@ -36,7 +38,7 @@ Do not execute imported scripts or workflows during discovery. Do not install de
 Each task gets a separate context, workspace, resource allowlist, permission set, timeout and resource budget. Support cancellation. Bound retries. Do not retry non-idempotent writes blindly.
 
 ## Data protection
-Classify data before collection. Collect only what a feature needs. Do not copy secrets, tokens, private keys, personal data or local state into snapshots. Apply retention limits. Redact secrets and unnecessary personal data. Encrypt sensitive data at rest and in transit where supported.
+Classify data before collection. Collect only what a feature needs. Do not copy secrets, tokens, private keys, personal data or local state into snapshots. Apply retention limits. Redact secrets and unnecessary personal data. Encrypt sensitive data at rest and in transit where supported. CLI-created files use a restrictive process umask; on POSIX systems the default `./data` directory is restricted to the current user. Repository context packets still contain private project text, so protect custom output locations and backups too. Redaction is pattern-based, not a guarantee that content is secret-free.
 
 ## Audit and monitoring
 Record actor, task, adapter, target, action, policy result, approval reference, timestamp, outcome and evidence reference. Do not log secret values. Protect audit records from ordinary agent modification. Alert on denied high-risk actions, repeated failures, unusual access and credential errors.

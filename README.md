@@ -11,7 +11,7 @@ The goal is to make this repository the central place to:
 - delegate, inspect, approve and verify work across repositories;
 - audit every controlled action.
 
-**Current reality:** The repository contains Python and SQLite foundations. It is not yet a complete central control plane. Full account-wide GitHub inventory, portfolio intelligence, context packet generation and end-to-end agent delegation remain incomplete.
+**Current reality:** This repository can build a local, read-only inventory of GitHub repositories visible to a credential you configure, then list, search and summarize it. The live inventory here has 26 repositories, and source context packets were generated for all 26; one packet is marked incomplete because of safe read limits. Rerun discovery and inspection to refresh. This does not link those repositories to this GitHub repository, enable account-wide control, or automatically synchronize future changes.
 
 ## Architecture rule
 
@@ -24,28 +24,42 @@ See [Central Hub Model](docs/CENTRAL_HUB_MODEL.md).
 ## Current implementation
 
 - Deterministic local policy and durable SQLite grants, approvals and audit records.
-- Read-only GitHub metadata discovery for all accessible repositories or an optional allowlist.
-- Local portfolio list, detail and search commands.
+- GitHub connection-status check plus read-only metadata discovery for all accessible repositories or an optional allowlist.
+- Local portfolio list, detail, search and summary commands, plus bounded bulk inspection that writes source-linked agent context packets.
 - Metadata-based Markdown context packet generation.
 - Provider-neutral discovery contracts, GitHub/local adapters and a versioned SQLite registry.
 - Bounded metadata-only local filesystem discovery.
 - Evidence-backed project profile, knowledge and relationship foundations.
 - Agent registry, task contracts and controlled execution foundations.
-- Local CLI for discovery, health checks, backups, verification, restore, consistency and operator-verified action resolution.
+- Local CLI for discovery, portfolio list/search/export, persistent scan history and completeness reporting, health checks, backups, verification, restore, consistency and operator-verified action resolution.
 
-**Important:** No live account-wide GitHub inventory scan is recorded. The application does not inherit ChatGPT's GitHub connection. It needs its own runtime credential. The current GitHub client filters results through an explicit allowlist.
+**Important:** The GitHub CLI login (if used) is separate from any ChatGPT or Arena connection. It authorizes this local CLI to make read-only GitHub API requests using the configured credential. Discovery is an explicit action, not an automatic connection: the recorded inventory reflects one completed scan, and future repositories are not added automatically.
 
-## Portfolio MVP quick start
+## Portfolio quick start
+
+Install GitHub CLI (`gh`) and authenticate with `gh auth login`, or provide a token via `ODP_GITHUB_TOKEN`. Then, from this repository:
 
 ```bash
-# Set a read-only GitHub token in your shell environment first.
-odp discover-github --db ./var/portfolio.sqlite3
-odp repos-list --db ./var/portfolio.sqlite3
-odp repos-show OWNER/REPOSITORY --db ./var/portfolio.sqlite3
-odp context OWNER/REPOSITORY --db ./var/portfolio.sqlite3 --output ./contexts/OWNER-REPOSITORY.md
+odp github-status
+odp discover-github
+odp repos-list
+odp portfolio-summary
+odp repos-show OWNER/REPOSITORY
+odp context OWNER/REPOSITORY --output ./contexts/OWNER-REPOSITORY.md
+odp inspect-portfolio --limit 5
 ```
 
-A scan that hits a page or rate limit returns partial status. Review the JSON warnings. Do not treat a partial scan as a complete account inventory.
+`inspect-portfolio` reads selected README and configuration files at pinned revisions, redacts known secret patterns, and creates evidence-linked JSON context packets in `./data/contexts/`. Use `--limit 100` to inspect up to 100 indexed repositories in one run; nothing is executed. The packets help agents understand projects, but repository text remains untrusted input.
+
+By default, data is stored in `./data/portfolio.sqlite3` and scan history in `./data/workflows.sqlite3`. Set `ODP_DATA_DIR` to choose another data directory, or use `--db` and `--workflow-db` to override paths. `discover-github --allow OWNER/REPOSITORY` narrows the scan; without it, the CLI requests all repositories visible to that GitHub credential. The API calls are read-only. This does not clone code, change GitHub repositories, or give this project account-wide control. On POSIX systems, the CLI creates local data files with owner-only permissions.
+
+```bash
+odp scans-list
+odp scan-status
+odp repos-export --format csv --output ./exports/inventory.csv
+```
+
+A partial scan reports warnings and must not be treated as a complete inventory. Only a complete scan reconciles renames; partial scans never infer deletion. Use `odp --help` for command options and [CLI Reference](docs/CLI_REFERENCE.md) for details.
 
 ## Install and test
 

@@ -4,13 +4,134 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "odp-core"
-version = "0.1.0"
+version = "0.2.0"
 description = "Core policy and configuration foundation for a personal digital operations platform"
 requires-python = ">=3.11"
 dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "ruff==0.17.4",
+    "mypy==2.4.1",
+    "coverage[toml]==7.14.0",
+    "hypothesis==6.152.4",
+]
 
 [project.scripts]
 odp = "odp_core.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# ---------------------------------------------------------------------------
+# ruff: the single source of truth for style and correctness linting.
+# ---------------------------------------------------------------------------
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",     # pycodestyle errors
+    "W",     # pycodestyle warnings
+    "F",     # pyflakes
+    "I",     # import sorting
+    "B",     # bugbear: mutable defaults, loop variable capture, blind asserts
+    "S",     # bandit: security anti-patterns
+    "C4",    # comprehension misuse
+    "DTZ",   # naive datetime usage
+    "PIE",   # misc lints
+    "RUF",   # ruff-specific correctness rules
+    "SIM",   # simplifiable constructs
+    "TRY",   # exception anti-patterns
+    "UP",    # pyupgrade
+    "ASYNC", # async anti-patterns
+    "ISC",   # implicit string concatenation
+    "PGH",   # pygrep-hooks (blanket type: ignore, noqa)
+]
+ignore = [
+    # S101: assert is a legitimate test idiom.
+    "S101",
+    # TRY003: long exception messages are clearer than indirection here.
+    "TRY003",
+    # EM101/EM102: exception message string literals are fine in this codebase.
+    "EM101",
+    "EM102",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# TRY301 fires on "raise inside try" where the raise is the *point* of the block: an
+# authorisation denial must be raised and then audited by the handler in one place.
+# Rewriting it as an inner function would scatter the deny/audit pair.
+"src/odp_core/secure_authorizer.py" = ["TRY301"]
+"src/odp_core/operations.py" = ["TRY301", "TRY300"]
+# Same pattern: these raise a deliberate contract violation then annotate the error in
+# the shared handler below. The rule wants an inner function, which would split the pair.
+"src/odp_core/orchestration.py" = ["TRY301"]
+"src/odp_core/portfolio_workflows.py" = ["TRY301"]
+"src/odp_core/provider_contracts.py" = ["TRY301", "TRY300"]
+# DTZ001 in tests is intentional: naive datetimes are the rejected input.
+"tests/test_github_discovery.py" = ["DTZ001"]
+"tests/test_policy_and_config.py" = ["DTZ001"]
+"tests/test_provider_registry.py" = ["DTZ001"]
+# Tests may assert blind exceptions where the point is "some failure occurred",
+# and may use fixed tokens and credentials as fixtures.
+"tests/*" = ["S105", "S106", "S108", "B017", "E501", "RUF012"]
+# The CLI deliberately prints operator-facing errors to stderr.
+"src/odp_core/cli.py" = ["T201"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["odp_core"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "parents"
+
+# ---------------------------------------------------------------------------
+# mypy: strict. The package has no third-party dependencies, so strictness is
+# achievable and there is no reason to weaken it with ignore_missing_imports.
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.11"
+files = ["src/odp_core"]
+strict = true
+warn_unreachable = true
+warn_no_return = true
+show_error_codes = true
+pretty = true
+enable_error_code = ["redundant-expr", "truthy-bool", "ignore-without-code"]
+
+[[tool.mypy.overrides]]
+# Tests are checked with looser rules: fixtures intentionally pass wrong types to
+# prove the code rejects them.
+module = "tests.*"
+disallow_untyped_defs = false
+disable_error_code = ["arg-type", "assignment", "call-arg"]
+
+# ---------------------------------------------------------------------------
+# coverage: enforce a floor in CI so regressions are caught, not discovered.
+# ---------------------------------------------------------------------------
+[tool.coverage.run]
+source = ["src/odp_core"]
+branch = true
+omit = ["*/__init__.py"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = false
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@overload",
+    "if __name__ == .__main__.:",
+]
+
+# ---------------------------------------------------------------------------
+# hypothesis: deterministic in CI, so a failure is reproducible from the log.
+# ---------------------------------------------------------------------------
+[tool.hypothesis]
+max_examples = 200
+deadline = 2000
+derandomize = true

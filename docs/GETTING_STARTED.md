@@ -1,13 +1,13 @@
 # Getting Started
 
-This guide covers the current local Python application. It does not describe a hosted deployment. The application is not yet a complete account-wide inventory product.
+This guide covers the current local Python application. It does not describe a hosted deployment or a system with account-wide control. The portfolio workflow explicitly scans repositories visible to a configured GitHub credential and records their metadata locally.
 
 ## Requirements
 
 - Python 3.11 or newer.
 - Git, if cloning the repository.
 - A local directory for SQLite databases and backups.
-- For GitHub discovery only: a GitHub token with read-only Metadata access to the repositories explicitly named in the allowlist.
+- For GitHub discovery only: either GitHub CLI (`gh`) authenticated with `gh auth login`, or a GitHub token in `ODP_GITHUB_TOKEN`. Discovery uses read-only API requests; the credential must be able to read repository metadata.
 
 The package has no runtime Python dependencies declared in `pyproject.toml`.
 
@@ -85,28 +85,28 @@ odp discover-local --root ./some-project --db ./var/provider-registry.sqlite3 --
 
 A partial scan returns exit code 3. A failed operation returns exit code 2. A complete scan returns 0.
 
-## 5. Discover explicitly allowlisted GitHub repositories
+## 5. Connect GitHub and discover repositories
 
-The application does not inherit credentials from ChatGPT, a browser session or another AI tool. It needs its own runtime token.
+This application does not inherit credentials from ChatGPT, Arena, a browser session or another AI tool. Set up a credential for the local CLI. The simplest option is GitHub CLI:
 
-Use a fine-grained token with read-only Metadata permission and access only to the repositories you name. Do not paste the token into chat, source files, shell history, command arguments or documentation.
-
-**PowerShell**
-```powershell
-$env:ODP_GITHUB_TOKEN = "YOUR_TOKEN"
-odp discover-github --allow owner/repository --db ./var/provider-registry.sqlite3
-Remove-Item Env:ODP_GITHUB_TOKEN
-```
-
-**Linux / macOS**
 ```bash
-read -s ODP_GITHUB_TOKEN
-export ODP_GITHUB_TOKEN
-odp discover-github --allow owner/repository --db ./var/provider-registry.sqlite3
-unset ODP_GITHUB_TOKEN
+gh auth login
+gh auth status
+odp github-status
 ```
 
-Add one `--allow owner/repository` argument for each repository. The current client filters the paginated authenticated-user repository list through this allowlist. It is not yet an account-wide inventory workflow.
+Alternatively, set `ODP_GITHUB_TOKEN` in your shell. Do not paste tokens into chat, source files, shell history, command arguments or documentation. This CLI uses the credential to make GET requests; it does not write to GitHub.
+
+Run an explicit discovery scan:
+
+```bash
+odp discover-github
+odp repos-list
+odp portfolio-summary
+odp inspect-portfolio --limit 5
+```
+
+By default, discovery requests all repositories visible to that credential and saves a local inventory at `./data/portfolio.sqlite3`, with scan history at `./data/workflows.sqlite3`. Use `--allow owner/repository` to narrow the scan. `inspect-portfolio` reads selected source files at fixed commit revisions and writes redacted context packets under `./data/contexts/`; increase `--limit` (up to 100) to inspect more repositories. It does not run code or tests. Set `ODP_DATA_DIR` or pass `--db` / `--workflow-db` to choose other paths. A partial scan returns exit code 3 and is not a complete inventory. Discovery does not clone repositories, automatically watch for future repositories, or grant this project control over them.
 
 ## 6. Inspect local database health and backups
 

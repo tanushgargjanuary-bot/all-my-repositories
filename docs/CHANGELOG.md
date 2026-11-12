@@ -1,5 +1,92 @@
 # Changelog
 
+## 2026-11-11 — Usable portfolio intelligence workflow
+
+- GitHub discovery now uses an existing `gh auth login` when `ODP_GITHUB_TOKEN` is unset,
+  and emits setup guidance without including process output or the credential.
+- Portfolio, scan-history and inspection commands share default SQLite paths under `./data`
+  (or `ODP_DATA_DIR`); default local files are protected with restrictive permissions.
+- Added `portfolio-summary` and bounded `inspect-portfolio`: inspect selected repositories
+  at pinned revisions and write redacted, evidence-linked context packets plus an index.
+  Packets label repository text as untrusted. No repository code or tests are executed.
+- `scan-status` defaults to the latest scan identity, so operators do not need to guess an
+  identity label. Updated the README, setup guide and CLI reference with the full workflow
+  and the explicit-refresh/read-only boundaries.
+- Two consecutive live GitHub CLI scans completed in this workspace: 26 repositories on
+  each run, one page, zero warnings, and the second scan was current with no duplicates.
+  Inventory and scan history are in ignored `data/` files; rerun discovery to refresh.
+- Inspected all 26 repositories in the current inventory and generated packets; 25 were
+  complete and one is explicitly incomplete due to bounded content limits. Eleven files
+  had secret-shaped text redacted. No code or tests were executed in target repositories.
+- Local verification: 270 tests pass with 90% total coverage; Ruff, format, strict mypy,
+  dependency and whitespace checks pass. No remote CI result or independent code review
+  is available for these uncommitted changes.
+
+## 2026-11-11 — Owner-bound grant revocation
+
+- Security review found that revocation audited the caller-supplied owner but updated a
+  grant by ID alone. The update now also matches the grant creator in the same atomic SQL
+  statement, preventing a different owner from revoking it.
+- Added a service-level regression test: unauthorized revocation fails without changing
+  access or appending a revoke audit event; the owning principal can still revoke.
+- Local checks pass: 248 tests, 90% coverage, Ruff and strict mypy. CI for this uncommitted
+  follow-up has not run.
+
+## 2026-11-11 — Monotonic execution deadline enforcement
+
+- Enforced task elapsed-time limits with a monotonic clock across slow adapter calls;
+  wall-clock adjustments and frozen injected authorization time can no longer extend
+  execution indefinitely.
+- Rejected naive persisted deadlines before comparison, failing closed instead of raising
+  an unhandled datetime error.
+- Added deterministic timeout/reconciliation regression tests; 247 tests pass locally at
+  the 90% coverage floor. Follow-up commit `97b5bd7` passed CI run [43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328).
+
+## 2026-11-11 — Quality hardening and enforced verification
+
+- Added regression and adversarial coverage for execution authorization, approval replay,
+  injected-clock deadlines, reconciliation, cross-store consistency, workflow scope and
+  expiry, provider contracts, GitHub transport errors and repository inspection bounds.
+- Fixed an execution deadline path that compared injected time with wall-clock time.
+- Reached 245 passing tests and 90% total measured coverage; Ruff and strict source mypy
+  pass locally.
+- Added CI checks for formatting, lint, strict typing, the full suite and the 90%
+  coverage floor.
+- Added a current agent-readiness handoff and corrected the project status. Code commit
+  `b545882` passed all gates in CI run [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615); live provider behavior remains unverified.
+- Refreshed workflow actions to current pinned Node 24 releases and fixed Ubuntu 24.04;
+  the workflow-only follow-up commit `994e7ac` passed CI run [43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897).
+
+## 2026-11-11 — Bounded immutable-revision source inspection
+
+- Added `odp inspect-github OWNER/REPO`: pins the default branch to one commit SHA, reads a
+  bounded tree and selected manifests, and persists an idempotent per-revision snapshot.
+- Added `--packet` to emit an evidence-linked JSON context packet with per-file hashes,
+  declared test commands, dependency manifests and CI workflow paths.
+- Added `GitHubReadOnlyClient.default_branch_revision()` with SHA validation.
+- Inspection facts now include `content_incomplete`, distinguishing policy exclusions
+  (symlinks, submodules) from selected files that could not be read.
+- Declared test commands are extracted statically from CI steps, Makefile targets and
+  `package.json` scripts. Nothing is executed.
+- Fixed `_test_commands` missing YAML `run:` steps.
+- 16 new tests; 153 total passing.
+
+## 2026-11-11 — Scan history, completeness and export CLI
+
+- `discover-github --workflow-db` records persistent scan runs: status, pages actually
+  fetched, discovered count, warnings and timestamps.
+- Added `scans-list` and `scan-status`. Freshness is reported against the previous complete
+  scan as `current`, `stale`, `no-baseline` or `running`.
+- Added `repos-export` for JSON and RFC 4180-quoted CSV, to a file or stdout.
+- Added `--include-stale` to `repos-list`; stale observations are hidden by default.
+- Added exit codes 4 (record not found) and 5 (access denied).
+- Failed scans are finalised as `partial`; a crashed scan is never left `running`.
+- Rename reconciliation runs only between complete scans and never infers deletion.
+- Credential scope in scan history is derived and non-secret; token values are never stored.
+- Fixed `latest_scan` crossing the store boundary by reading registry tables.
+- Fixed scan `pages` recording the configured ceiling instead of pages fetched.
+- 16 new tests; 137 total passing.
+
 ## 2026-11-11 — Agent continuity operations
 
 - Added an operating protocol for source-of-truth precedence, session startup and closure, evidence levels, failure investigations, decisions, recovery and stop conditions.

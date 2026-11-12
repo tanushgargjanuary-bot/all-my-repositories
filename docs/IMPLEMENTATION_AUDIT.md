@@ -1,9 +1,9 @@
 # Implementation Audit — Reality Check
 
-**Audit date:** 2026-11-11  
-**Audited branch:** `main`  
-**Audited commit:** `1488edd31515edb24c31e7ed536dab6c9c5bcd9d`  
-**Purpose:** Give a new agent an honest view of what exists, what works at unit-test level, and what is not a usable end-to-end product.
+**Document type:** Historical audit with dated follow-up updates below. The initial snapshot
+is not the current branch state. Use the current source, tests, `PROJECT_STATUS.md` and
+`AGENT_READINESS.md` as the current truth. Old SHA and CI references in the historical
+snapshot are not current verification evidence.
 
 > This is a source-tree and documentation audit. It is not a complete line-by-line security review, a live integration test, or proof that every subsystem works in a real deployment. Re-check the current branch before relying on this snapshot.
 
@@ -31,7 +31,7 @@ The audited tree contains these implementation modules under `src/odp_core/`:
 | `security_store.py` | SQLite grants, approvals and audit records | Local persistence. Does not provide host authentication or protected key lifecycle. |
 | `audit.py` | Audit-related functionality | Local audit support; hash chaining is not immutable against privileged database access. |
 | `resource_registry.py` | Legacy GitHub-oriented resource registry | Exists. Kept separate from provider-neutral registry. |
-| `github_discovery.py` | GET-only GitHub metadata client | Implemented with explicit repository allowlist, token, bounded pagination and partial-result reporting. Not a complete account-wide inventory workflow because of allowlist filtering. |
+| `github_discovery.py` | GET-only GitHub metadata and bounded source-inspection client | Supports optional allowlisting, account-visible paginated discovery and immutable-SHA-bounded file inspection. Live provider behavior has not been verified. |
 | `local_discovery.py` | Local filesystem metadata scanner | Implemented bounded metadata scan. Not a hardened sandbox. |
 | `provider_contracts.py` | Provider-neutral observation and batch contracts | Implemented and tested contract. Does not itself discover resources. |
 | `discovery_adapters.py` | GitHub and local provider adapters | Implemented adapter wrappers. |
@@ -41,7 +41,7 @@ The audited tree contains these implementation modules under `src/odp_core/`:
 | `operations.py` | Health, backup, verify, restore, consistency and interrupted-action resolution | Local single-host operations. No remote backup or alerting. |
 | `errors.py` | Shared error definitions | Support module. |
 
-Tests present at the audited tree include adapter contract, discovery CLI, durable security, GitHub discovery, local discovery, operations, orchestration, policy/configuration, project intelligence and provider registry tests.
+The initial test inventory above was incomplete. Current tests also include execution-service, security-claim, property, workflow scan-history and source-inspection suites; see `tests/` and `QUALITY_PLAN.md` for exact local results.
 
 The existence of a module or passing unit test does **not** prove the feature is connected to a complete user workflow.
 
@@ -52,7 +52,7 @@ The existence of a module or passing unit test does **not** prove the feature is
 | Install Python package | Available | `pyproject.toml` defines the package and CLI. Re-test install from clean environment. |
 | Run CLI help | Available | CLI parser exists. Re-run `odp --help`. |
 | Discover selected GitHub repositories | Implemented locally | Requires token, explicit allowlist and local invocation. |
-| Discover every accessible repository | Not delivered as a usable product workflow | Client calls `/user/repos`, but filters results through an explicit allowlist. No live inventory scan has been recorded. |
+| Discover every repository visible to the configured identity | Implemented locally; live use unverified | Optional allowlist and bounded pagination are supported; completeness and scan history are persisted when the workflow store is configured. No live inventory scan is recorded. |
 | Persist discovered metadata | Implemented locally | Provider-neutral SQLite registry accepts validated batches. |
 | View/search all discovered repositories in a useful portfolio view | Incomplete | No dashboard; inspect CLI read/list coverage. No populated live inventory is established. |
 | Discover local folders | Implemented locally | Explicit root, bounded metadata scan; not automatic across the machine. |
@@ -72,10 +72,10 @@ The existence of a module or passing unit test does **not** prove the feature is
 There are three separate access contexts. Do not confuse them.
 
 1. **ChatGPT's connected GitHub integration:** This is the access available to an AI agent in its own environment. It does not automatically pass credentials into this application.
-2. **The application’s GitHub client:** `GitHubReadOnlyClient` requires a token and an explicit allowlist. It uses GitHub's API from the machine running the CLI.
-3. **The registry:** The registry is only a local database. It does not connect to GitHub by itself. It stores observations that a discovery adapter has already collected.
+2. **The application’s GitHub client:** `GitHubReadOnlyClient` requires a runtime token; an allowlist is optional. It uses GitHub's API from the machine running the CLI.
+3. **The registry:** The registry is only a local database. It does not connect to GitHub by itself. It stores observations collected by a discovery adapter.
 
-The GitHub client requests `/user/repos` with pagination and filters returned repositories against the configured allowlist. This means it can enumerate pages but only retains repositories named in the allowlist. This is not an unrestricted account inventory.
+The GitHub client requests `/user/repos` with pagination. With no allowlist, it can retain all repositories visible to the configured identity within the configured page limit. A partial result is reported; a successful mocked test does not establish live account completeness.
 
 No live GitHub inventory scan has been recorded in the project history. Do not claim that the user's repositories are linked, imported, indexed or monitored.
 
@@ -90,7 +90,7 @@ No live GitHub inventory scan has been recorded in the project history. Do not c
 - No production provider write adapter or production credentials exist.
 - No secret manager is included.
 - No live GitHub account inventory scan has been run.
-- GitHub discovery is metadata-only. It does not clone repositories or inspect source code.
+- GitHub discovery is metadata-only; the separate bounded inspection path reads selected text manifests at an immutable revision. Neither path clones repositories or executes repository code.
 - Local discovery is metadata-only, bounded and symlink-aware, but not hardened against all filesystem races.
 - All discovered resources remain disabled.
 - The provider-neutral registry is separate from the legacy GitHub registry. No destructive migration has been performed.
@@ -141,4 +141,98 @@ The current branch now adds the following usable local workflows:
 - No rename history or deleted-resource reconciliation is implemented. Partial scans do not infer deletion.
 
 ### Verification
-CI run [43032403181](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43032403181) passed for commit `b5aa0a3ab47845651dafce51cc8dbf9f58f8bf55`. A later defensive change marks malformed entries as partial and requires CI verification for the latest head.
+Historical CI references are not evidence for the current worktree. The current local quality results and remote-CI status are recorded in `QUALITY_PLAN.md` and `AGENT_READINESS.md`; remote CI for the current quality changes is not yet verified.
+
+
+## 9. Phase A/B wiring audit — 2026-11-11
+
+### What changed
+`portfolio_workflows.py` was implemented but effectively unreachable: only
+`tests/test_portfolio_workflows.py` imported it. `discover-github` persisted observations and
+discarded all scan-level information. The CLI now wires the workflow layer end to end.
+
+### Workflow map (input → adapter → policy → storage → output → tests)
+
+| CLI command | Adapter | Storage | Output | Tests |
+|---|---|---|---|---|
+| `discover-github --workflow-db` | `GitHubDiscoveryAdapter` | `ProviderRegistry` + `PortfolioWorkflowStore.scan_runs/scan_items` | JSON summary with `scan` block | `test_portfolio_scan_history.py` |
+| `scans-list` | none | `PortfolioWorkflowStore.scan_history/latest_scan` | JSON list | same |
+| `scan-status` | none | `PortfolioWorkflowStore` + `ProviderRegistry` (totals) | JSON + exit 0/3/4 | same |
+| `repos-export` | none | `ProviderRegistry.list_resources` | JSON or CSV file/stdout | same |
+| `repos-list --include-stale` | none | `ProviderRegistry.list_resources` | JSON | same |
+
+### Honest status per capability
+
+- **Complete vs partial detection:** implemented and unit-tested with a faked transport.
+  Not verified against the live GitHub API.
+- **Rename reconciliation:** implemented between complete scans only, keyed on stable
+  provider ID. Unit-tested. Not verified live.
+- **Deletion reconciliation:** not implemented, deliberately. Unseen resources are never
+  deactivated or removed.
+- **Crash safety:** a failed scan is finalised as `partial`; a `running` row can only exist
+  while the process is alive. Unit-tested.
+- **Secret hygiene:** scan history stores a derived non-secret identity string. Unit-tested
+  by scanning the database bytes for the token.
+- **Export:** JSON and RFC 4180 CSV. Unit-tested including embedded commas and quotes.
+- **Freshness:** 24-hour registry window; stale rows hidden by default in list and export.
+
+The current handoff is `docs/AGENT_READINESS.md`. It distinguishes implemented local workflows from missing live integrations and production requirements.
+
+### Verification
+- Full suite: 137 tests passing (`PYTHONPATH=src python -m unittest discover -s tests`).
+- No live GitHub call was made in this session. No network request was issued.
+- CI status for this commit must be verified in GitHub Actions before it is described as
+  green. See `docs/PROJECT_STATUS.md` section 11 for the remaining gaps.
+
+
+## 10. Quality-hardening follow-up — 2026-11-11
+
+The local quality milestone added adversarial execution, approval/replay, provider-contract,
+workflow, inspection, operations and cross-store tests, plus property tests. It fixed a
+deadline comparison that mixed injected time with wall-clock time. Ruff and strict mypy
+pass locally; 245 tests pass at 90% total coverage. CI now enforces formatting, lint, source
+typing, full tests and the coverage floor. Code commit `b545882` passed run
+[43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615).
+Workflow-only refresh commit `994e7ac` also passed CI run
+[43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897).
+No live GitHub API call or production write was performed. See `docs/QUALITY_PLAN.md`
+for exact commands and acceptance status.
+
+
+## 11. Execution deadline regression follow-up — 2026-11-11
+
+A second review found that comparing a fixed injected wall-clock value both before and
+after provider execution did not measure elapsed time. `ExecutionService.execute` now
+uses a monotonic deadline across authorization, reservation and adapter execution, while
+retaining UTC wall time for policy/audit timestamps. Naive persisted deadlines fail closed.
+Deterministic regression tests pass; the full local suite is 247 tests at 90% coverage.
+Commit `97b5bd7` passed CI run [43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328).
+
+
+## 12. Grant revocation owner-binding review — 2026-11-11
+
+`revoke_access(grant_id, owner_id)` previously wrote `owner_id` into the audit event but
+updated by grant ID alone. The store now conditions the atomic update on `created_by`, and
+the service-level regression test proves that another owner cannot revoke a grant or add a
+revocation audit event. The owner can still revoke it. Local suite: 248 tests at 90%
+coverage; remote CI for this uncommitted follow-up is not yet available.
+
+## 13. Live portfolio workflow follow-up — 2026-11-11
+
+The local first-run workflow now uses an existing `gh auth login` when no
+`ODP_GITHUB_TOKEN` is set, stores its inventory and scan history under the ignored local
+`data/` directory by default, and allows `scan-status` to infer the most recent scan's
+credential identity.
+
+A live read-only scan through GitHub CLI completed successfully in this workspace:
+
+- 26 repositories returned, on one page;
+- complete status, with zero warnings;
+- `repos-list` returned the same inventory count;
+- scan history is stored locally in `data/workflows.sqlite3` and inventory in
+  `data/portfolio.sqlite3`.
+
+This is evidence for one credential at one point in time. It is not continuous sync,
+independent verification of account completeness, or write control. Future repositories
+are not automatically added. Local verification is 256 tests at 90% coverage; current
+uncommitted changes have no remote CI result.
