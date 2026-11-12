@@ -206,4 +206,4 @@ after provider execution did not measure elapsed time. `ExecutionService.execute
 uses a monotonic deadline across authorization, reservation and adapter execution, while
 retaining UTC wall time for policy/audit timestamps. Naive persisted deadlines fail closed.
 Deterministic regression tests pass; the full local suite is 247 tests at 90% coverage.
-Remote CI for this follow-up is pending.
+Commit `97b5bd7` passed CI run [43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328).

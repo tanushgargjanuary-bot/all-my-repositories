@@ -8,7 +8,7 @@
 - Rejected naive persisted deadlines before comparison, failing closed instead of raising
   an unhandled datetime error.
 - Added deterministic timeout/reconciliation regression tests; 247 tests pass locally at
-  the 90% coverage floor. CI for this follow-up is pending.
+  the 90% coverage floor. Follow-up commit `97b5bd7` passed CI run [43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328).
 
 ## 2026-11-11 — Quality hardening and enforced verification
 

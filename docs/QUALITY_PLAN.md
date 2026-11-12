@@ -1,7 +1,7 @@
 # Quality Plan and Enforcement Gates
 
 **Created:** 2026-11-11
-**Status:** Local gates pass; monotonic deadline follow-up is awaiting CI.
+**Status:** Local and CI gates pass, including monotonic deadline regression coverage.
 This document is the acceptance record for the quality-hardening milestone.
 
 ## 1. Why this exists
@@ -112,7 +112,9 @@ expiry, workspace path safety and inspection bounds.
 
 The CI workflow installs the pinned development tools and runs formatting, Ruff, strict
 mypy, all tests under coverage and the 90% floor. The code-hardening commit
-`b545882` passed GitHub Actions run [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615), including every gate. The workflow was then refreshed to current SHA-pinned Node 24 actions and a fixed Ubuntu 24.04 runner. Follow-up commit `994e7ac` passed all gates in run [43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897). No live GitHub provider request or production write was made.
+`b545882` passed GitHub Actions run [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615), including every gate. The workflow was then refreshed to current SHA-pinned Node 24 actions and a fixed Ubuntu 24.04 runner. Follow-up commit `994e7ac` passed all gates in run [43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897). Monotonic-deadline follow-up commit `97b5bd7` passed CI run
+[43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328).
+No live GitHub provider request or production write was made.
 
 ## 7. Remaining implementation plan
 

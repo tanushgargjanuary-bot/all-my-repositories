@@ -8,7 +8,8 @@
 The workflow-only refresh to current action pins and Ubuntu 24.04 passed in follow-up
 commit `994e7ac`, CI run
 [43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897).
-A monotonic elapsed-deadline follow-up is locally verified; its CI run is pending.
+Monotonic elapsed-deadline follow-up commit `97b5bd7` passed CI run
+[43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328).
 
 This is the concise operational handoff. Product scope and phase acceptance remain in
 [`NEXT_AGENT_PLAN.md`](NEXT_AGENT_PLAN.md); current measured quality work is in
@@ -39,8 +40,9 @@ deletions from partial scans or claim that a mocked integration was live-verifie
   full unittest discovery under coverage, and a 90% coverage floor.
 
 Measured in this workspace on 2026-11-11: Ruff passed; mypy reported no issues in 20
-source files; 247 tests passed; coverage reported 90%. CI for the latest local deadline regression
-change is pending. No live GitHub API scan or production write was performed.
+source files; 247 tests passed; coverage reported 90%. The latest deadline regression is CI-verified
+on commit `97b5bd7` (run [43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328)).
+No live GitHub API scan or production write was performed.
 
 ## Known limitations and stop conditions
 

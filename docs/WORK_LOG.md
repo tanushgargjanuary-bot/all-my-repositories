@@ -10,7 +10,7 @@ This log records durable project milestones and handoff-relevant corrections. It
   naive persisted deadlines. The new tests cover timeout during adapter execution,
   reconciliation lock retention and malformed deadline rejection.
 - Local verification: 247 tests pass; Ruff, formatting, strict source mypy and the 90%
-  coverage threshold pass. CI for this follow-up is pending; no live provider call was made.
+  coverage threshold pass. Commit `97b5bd7` passed CI run [43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328); no live provider call was made.
 
 ## 2026-11-11 — Quality hardening and regression coverage
 
