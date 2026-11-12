@@ -197,3 +197,13 @@ Workflow-only refresh commit `994e7ac` also passed CI run
 [43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897).
 No live GitHub API call or production write was performed. See `docs/QUALITY_PLAN.md`
 for exact commands and acceptance status.
+
+
+## 11. Execution deadline regression follow-up — 2026-11-11
+
+A second review found that comparing a fixed injected wall-clock value both before and
+after provider execution did not measure elapsed time. `ExecutionService.execute` now
+uses a monotonic deadline across authorization, reservation and adapter execution, while
+retaining UTC wall time for policy/audit timestamps. Naive persisted deadlines fail closed.
+Deterministic regression tests pass; the full local suite is 247 tests at 90% coverage.
+Remote CI for this follow-up is pending.

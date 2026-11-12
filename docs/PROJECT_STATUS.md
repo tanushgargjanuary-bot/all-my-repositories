@@ -37,7 +37,7 @@ Measured locally on 2026-11-11 after the current changes:
 - `ruff check src tests`: pass.
 - `mypy src/odp_core`: pass, no issues in 20 source files.
 - `PYTHONPATH=src python -m coverage run --source=src/odp_core -m unittest discover -s tests`:
-  245 tests passed.
+  247 tests passed.
 - `coverage report --fail-under=90`: pass at 90% total coverage.
 
 The code-hardening commit `b545882` passed all CI gates in run

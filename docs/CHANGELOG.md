@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-11 — Monotonic execution deadline enforcement
+
+- Enforced task elapsed-time limits with a monotonic clock across slow adapter calls;
+  wall-clock adjustments and frozen injected authorization time can no longer extend
+  execution indefinitely.
+- Rejected naive persisted deadlines before comparison, failing closed instead of raising
+  an unhandled datetime error.
+- Added deterministic timeout/reconciliation regression tests; 247 tests pass locally at
+  the 90% coverage floor. CI for this follow-up is pending.
+
 ## 2026-11-11 — Quality hardening and enforced verification
 
 - Added regression and adversarial coverage for execution authorization, approval replay,

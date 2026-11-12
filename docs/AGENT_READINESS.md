@@ -8,6 +8,7 @@
 The workflow-only refresh to current action pins and Ubuntu 24.04 passed in follow-up
 commit `994e7ac`, CI run
 [43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897).
+A monotonic elapsed-deadline follow-up is locally verified; its CI run is pending.
 
 This is the concise operational handoff. Product scope and phase acceptance remain in
 [`NEXT_AGENT_PLAN.md`](NEXT_AGENT_PLAN.md); current measured quality work is in
@@ -38,9 +39,8 @@ deletions from partial scans or claim that a mocked integration was live-verifie
   full unittest discovery under coverage, and a 90% coverage floor.
 
 Measured in this workspace on 2026-11-11: Ruff passed; mypy reported no issues in 20
-source files; 245 tests passed; coverage reported 90%. The new CI workflow has not yet
-run for these uncommitted changes. No live GitHub API scan or production write was
-performed.
+source files; 247 tests passed; coverage reported 90%. CI for the latest local deadline regression
+change is pending. No live GitHub API scan or production write was performed.
 
 ## Known limitations and stop conditions
 
@@ -58,7 +58,7 @@ performed.
 ## Recommended next steps
 
 1. Review the current diff, run the documented CI commands and verify the workflow on
-   the exact commit once the quality-hardening changes are committed to the active
+   the exact commit after the latest deadline regression change is committed to the active
    branch. Record the actual SHA and CI result; do not infer a pass.
 2. Continue [`NEXT_AGENT_PLAN.md`](NEXT_AGENT_PLAN.md) in order: owner-authorized
    read-only inventory and safe partial-scan retention; complete portfolio operations;

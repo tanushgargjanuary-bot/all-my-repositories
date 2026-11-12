@@ -195,6 +195,35 @@ class ExecutionServiceTests(unittest.TestCase):
         self.assertTrue(self.security.verify_audit_chain())
         self.assertGreaterEqual(self.security.audit_count(), 2)
 
+    def test_naive_persisted_deadline_fails_closed(self):
+        with self.store._connect() as db:
+            db.execute(
+                "UPDATE tasks SET deadline=? WHERE task_id=?",
+                ((NOW + timedelta(minutes=1)).replace(tzinfo=None).isoformat(), self.task.task_id),
+            )
+        with self.assertRaisesRegex(PolicyDenied, "task_expired"):
+            self.run_execute(approval=self.approval())
+        self.assertEqual(self.adapter.calls, 0)
+
+    def test_deadline_is_enforced_with_monotonic_time_after_slow_adapter(self):
+        from unittest.mock import patch
+
+        approval = self.approval()
+        # A fixed injected wall clock is useful for deterministic authorization tests,
+        # but must not freeze elapsed-time enforcement around provider work.
+        with (
+            patch("odp_core.orchestration.time.monotonic", side_effect=(10.0, 10.0, 10.0, 71.0)),
+            self.assertRaisesRegex(TimeoutError, "deadline"),
+        ):
+            self.run_execute(approval=approval)
+        self.assertEqual(self.adapter.calls, 1)
+        with self.store._connect() as db:
+            action = db.execute("SELECT status FROM action_runs").fetchone()
+            lock_count = db.execute("SELECT COUNT(*) FROM resource_locks").fetchone()[0]
+        self.assertEqual(action["status"], "reconciliation_required")
+        self.assertEqual(lock_count, 1)
+        self.assertTrue(self.security.verify_audit_chain())
+
     def test_context_carries_identity_and_a_cancellation_event(self):
         self.run_execute(approval=self.approval())
         context = self.adapter.contexts[0]

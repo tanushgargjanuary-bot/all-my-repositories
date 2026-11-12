@@ -1,7 +1,7 @@
 # Quality Plan and Enforcement Gates
 
 **Created:** 2026-11-11
-**Status:** Local gates pass; CI enforcement is configured but not yet remotely verified.
+**Status:** Local gates pass; monotonic deadline follow-up is awaiting CI.
 This document is the acceptance record for the quality-hardening milestone.
 
 ## 1. Why this exists
@@ -99,15 +99,16 @@ Local commands and observed results:
 | Formatting | `ruff format --check src tests` | Pass |
 | Lint | `ruff check src tests` | Pass |
 | Strict typing | `mypy src/odp_core` | Pass; no issues in 20 source files |
-| Full tests and coverage collection | `PYTHONPATH=src python -m coverage run --source=src/odp_core -m unittest discover -s tests` | 245 tests passed |
+| Full tests and coverage collection | `PYTHONPATH=src python -m coverage run --source=src/odp_core -m unittest discover -s tests` | 247 tests passed |
 | Coverage threshold | `coverage report --fail-under=90` | Pass; 90% total |
 
 The execution-service suite tests approval binding/replay, identity and resource scope,
-expiry, idempotency, cost budgets, resource locks, adapter failures, failed verification
-and reconciliation. Additional tests exercise malformed provider contracts, GitHub
-transport/rate-limit errors, cross-store integrity findings, workflow approval expiry,
-workspace path safety and inspection bounds. A failing injected-clock test exposed and
-fixed execution deadline logic that mixed the supplied clock with wall time.
+expiry, idempotency, cost budgets, resource locks, adapter failures, failed verification,
+reconciliation and elapsed-time enforcement. A fake monotonic clock proves that a slow
+adapter cannot bypass the task deadline even when authorization uses an injected wall
+clock; malformed persisted naive deadlines fail closed. Additional tests exercise provider
+contracts, GitHub transport/rate-limit errors, cross-store invariants, workflow approval
+expiry, workspace path safety and inspection bounds.
 
 The CI workflow installs the pinned development tools and runs formatting, Ruff, strict
 mypy, all tests under coverage and the 90% floor. The code-hardening commit

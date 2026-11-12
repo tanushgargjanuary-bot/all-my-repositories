@@ -2,6 +2,16 @@
 
 This log records durable project milestones and handoff-relevant corrections. It is not a transcript of private chat.
 
+## 2026-11-11 — Monotonic deadline regression follow-up
+
+- Review found that task deadline checks compared the same captured wall-clock value
+  before and after an adapter call, so a slow call could exceed its deadline undetected.
+- Added monotonic elapsed-time enforcement and fail-closed validation for malformed
+  naive persisted deadlines. The new tests cover timeout during adapter execution,
+  reconciliation lock retention and malformed deadline rejection.
+- Local verification: 247 tests pass; Ruff, formatting, strict source mypy and the 90%
+  coverage threshold pass. CI for this follow-up is pending; no live provider call was made.
+
 ## 2026-11-11 — Quality hardening and regression coverage
 
 ### Work completed

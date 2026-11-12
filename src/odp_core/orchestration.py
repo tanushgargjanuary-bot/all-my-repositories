@@ -10,6 +10,7 @@ import hashlib
 import json
 import sqlite3
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from contextlib import closing
@@ -607,8 +608,17 @@ class ExecutionService:
             raise AuthenticationError("agent does not own task")
         current = now or datetime.now(UTC)
         deadline = datetime.fromisoformat(task.deadline)
-        if current.tzinfo is None or current >= deadline:
+        if (
+            current.tzinfo is None
+            or current.utcoffset() is None
+            or deadline.tzinfo is None
+            or deadline.utcoffset() is None
+            or current >= deadline
+        ):
             raise PolicyDenied("task_expired")
+        # Wall time establishes how much task budget remains; monotonic time enforces
+        # it across slow provider calls without being affected by clock adjustments.
+        monotonic_deadline = time.monotonic() + (deadline - current).total_seconds()
         if resource_id not in task.resource_ids or action not in task.actions:
             raise PolicyDenied("task_scope_violation")
         agent = self.store.get_agent(task.agent_id)
@@ -637,6 +647,8 @@ class ExecutionService:
             approval=approval,
             now=current,
         )
+        if time.monotonic() >= monotonic_deadline:
+            raise PolicyDenied("task_expired")
         if task.status == TaskStatus.QUEUED:
             self.store.transition_task(
                 task_id, task.version, {TaskStatus.QUEUED}, TaskStatus.RUNNING, current
@@ -666,10 +678,10 @@ class ExecutionService:
         try:
             # Every deadline decision uses the caller-supplied clock so a single
             # execution never mixes injected and wall-clock time.
-            if current >= deadline:
+            if time.monotonic() >= monotonic_deadline:
                 raise TimeoutError("task deadline reached")
             result = adapter.execute(context, payload)
-            if context.cancellation.is_set() or current >= deadline:
+            if context.cancellation.is_set() or time.monotonic() >= monotonic_deadline:
                 raise TimeoutError("adapter exceeded task deadline or was cancelled")
             if adapter.current_revision(resource_id) == expected_revision:
                 raise TaskConflict(
