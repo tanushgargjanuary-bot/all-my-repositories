@@ -13,7 +13,7 @@
 - Added a current agent-readiness handoff and corrected the project status. Code commit
   `b545882` passed all gates in CI run [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615); live provider behavior remains unverified.
 - Refreshed workflow actions to current pinned Node 24 releases and fixed Ubuntu 24.04;
-  this workflow-only follow-up awaits CI.
+  the workflow-only follow-up commit `994e7ac` passed CI run [43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897).
 
 ## 2026-11-11 — Bounded immutable-revision source inspection
 

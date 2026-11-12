@@ -111,7 +111,7 @@ fixed execution deadline logic that mixed the supplied clock with wall time.
 
 The CI workflow installs the pinned development tools and runs formatting, Ruff, strict
 mypy, all tests under coverage and the 90% floor. The code-hardening commit
-`b545882` passed GitHub Actions run [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615), including every gate. After that run, the workflow was updated to current SHA-pinned Node 24 actions and a fixed Ubuntu 24.04 runner; CI for that final workflow update is pending. No live GitHub provider request or production write was made.
+`b545882` passed GitHub Actions run [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615), including every gate. The workflow was then refreshed to current SHA-pinned Node 24 actions and a fixed Ubuntu 24.04 runner. Follow-up commit `994e7ac` passed all gates in run [43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897). No live GitHub provider request or production write was made.
 
 ## 7. Remaining implementation plan
 

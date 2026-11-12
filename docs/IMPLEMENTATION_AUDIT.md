@@ -193,6 +193,7 @@ deadline comparison that mixed injected time with wall-clock time. Ruff and stri
 pass locally; 245 tests pass at 90% total coverage. CI now enforces formatting, lint, source
 typing, full tests and the coverage floor. Code commit `b545882` passed run
 [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615).
-A workflow-only refresh to current action pins and Ubuntu 24.04 is awaiting its CI run.
+Workflow-only refresh commit `994e7ac` also passed CI run
+[43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897).
 No live GitHub API call or production write was performed. See `docs/QUALITY_PLAN.md`
 for exact commands and acceptance status.

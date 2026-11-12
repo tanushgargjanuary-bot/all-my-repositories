@@ -5,7 +5,9 @@
 **Current branch:** `arena/c23bfe06-all-my-repositories` (active; branched from `5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4`)
 **CI:** Code hardening commit `b545882` passed all gates in run
 [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615).
-A subsequent workflow-only update to current action pins and Ubuntu 24.04 awaits CI.
+The workflow-only refresh to current action pins and Ubuntu 24.04 passed in follow-up
+commit `994e7ac`, CI run
+[43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897).
 
 This is the concise operational handoff. Product scope and phase acceptance remain in
 [`NEXT_AGENT_PLAN.md`](NEXT_AGENT_PLAN.md); current measured quality work is in
