@@ -1,5 +1,48 @@
 # Changelog
 
+## 2026-11-11 — Quality hardening and enforced verification
+
+- Added regression and adversarial coverage for execution authorization, approval replay,
+  injected-clock deadlines, reconciliation, cross-store consistency, workflow scope and
+  expiry, provider contracts, GitHub transport errors and repository inspection bounds.
+- Fixed an execution deadline path that compared injected time with wall-clock time.
+- Reached 245 passing tests and 90% total measured coverage; Ruff and strict source mypy
+  pass locally.
+- Added CI checks for formatting, lint, strict typing, the full suite and the 90%
+  coverage floor.
+- Added a current agent-readiness handoff and corrected the project status. Remote CI for
+  these changes and live provider behavior remain unverified.
+
+## 2026-11-11 — Bounded immutable-revision source inspection
+
+- Added `odp inspect-github OWNER/REPO`: pins the default branch to one commit SHA, reads a
+  bounded tree and selected manifests, and persists an idempotent per-revision snapshot.
+- Added `--packet` to emit an evidence-linked JSON context packet with per-file hashes,
+  declared test commands, dependency manifests and CI workflow paths.
+- Added `GitHubReadOnlyClient.default_branch_revision()` with SHA validation.
+- Inspection facts now include `content_incomplete`, distinguishing policy exclusions
+  (symlinks, submodules) from selected files that could not be read.
+- Declared test commands are extracted statically from CI steps, Makefile targets and
+  `package.json` scripts. Nothing is executed.
+- Fixed `_test_commands` missing YAML `run:` steps.
+- 16 new tests; 153 total passing.
+
+## 2026-11-11 — Scan history, completeness and export CLI
+
+- `discover-github --workflow-db` records persistent scan runs: status, pages actually
+  fetched, discovered count, warnings and timestamps.
+- Added `scans-list` and `scan-status`. Freshness is reported against the previous complete
+  scan as `current`, `stale`, `no-baseline` or `running`.
+- Added `repos-export` for JSON and RFC 4180-quoted CSV, to a file or stdout.
+- Added `--include-stale` to `repos-list`; stale observations are hidden by default.
+- Added exit codes 4 (record not found) and 5 (access denied).
+- Failed scans are finalised as `partial`; a crashed scan is never left `running`.
+- Rename reconciliation runs only between complete scans and never infers deletion.
+- Credential scope in scan history is derived and non-secret; token values are never stored.
+- Fixed `latest_scan` crossing the store boundary by reading registry tables.
+- Fixed scan `pages` recording the configured ceiling instead of pages fetched.
+- 16 new tests; 137 total passing.
+
 ## 2026-11-11 — Agent continuity operations
 
 - Added an operating protocol for source-of-truth precedence, session startup and closure, evidence levels, failure investigations, decisions, recovery and stop conditions.

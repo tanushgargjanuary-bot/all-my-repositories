@@ -1,0 +1,74 @@
+# Agent Readiness and Current Handoff
+
+**Status:** Local foundations and quality gates are implemented; the central hub is not a complete or production-ready control plane.
+**Last verified locally:** 2026-11-11
+**Current branch:** `arena/c23bfe06-all-my-repositories` (active; branched from `5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4`)
+**Remote CI for the current uncommitted work:** Not verified.
+
+This is the concise operational handoff. Product scope and phase acceptance remain in
+[`NEXT_AGENT_PLAN.md`](NEXT_AGENT_PLAN.md); current measured quality work is in
+[`QUALITY_PLAN.md`](QUALITY_PLAN.md); full security boundaries remain in
+[`SECURITY.md`](SECURITY.md), [`THREAT_MODEL.md`](THREAT_MODEL.md), and `AGENTS.md`.
+
+## Product outcome
+
+The repository is intended to let its owner control an authorised portfolio of
+repositories from this hub: discover resources, preserve verified project context,
+grant narrowly scoped agent access, define tasks and mediate approved work. Target
+repositories and provider state remain authoritative. The hub must never invent
+permissions, expose provider credentials to agents, execute discovered code, infer
+deletions from partial scans or claim that a mocked integration was live-verified.
+
+## Implemented and locally verified
+
+- Read-only GitHub and local filesystem discovery; provider-neutral contracts and a
+  durable registry.
+- Persistent scan history, completeness/freshness reporting, export and bounded,
+  immutable-revision repository inspection with secret-pattern redaction.
+- Local project intelligence, scoped grants, task/proposal workflows, controlled
+  execution primitives, operations/backup/restore and operator reconciliation.
+- Regression tests for execution authorization and failure/reconciliation states,
+  cross-store invariants, scan inputs, provider contracts, inspection limits and
+  adversarial security claims.
+- Quality gates configured locally and in CI: Ruff, strict mypy on `src/odp_core`,
+  full unittest discovery under coverage, and a 90% coverage floor.
+
+Measured in this workspace on 2026-11-11: Ruff passed; mypy reported no issues in 20
+source files; 245 tests passed; coverage reported 90%. The new CI workflow has not yet
+run for these uncommitted changes. No live GitHub API scan or production write was
+performed.
+
+## Known limitations and stop conditions
+
+- The repo is still a local foundation, not an end-to-end hosted control plane.
+- A separate runtime GitHub credential is required; an Arena/GitHub connector does
+  not automatically provide credentials to this application.
+- No production write adapter, hard sandbox, production identity provider, hosted API,
+  dashboard, scheduler or worker is delivered.
+- SQLite is single-host; adapter cancellation and execution limits are cooperative.
+- Do not add autonomous merge, deploy, delete, permission-change or secret-change
+  workflows. Do not bypass owner approval, authorization, revision checks or recovery.
+- Reconcile uncertain provider outcomes before retrying. Partial inventory is not
+  evidence of deletion.
+
+## Recommended next steps
+
+1. Review the current diff, run the documented CI commands and verify the workflow on
+   the exact commit once the quality-hardening changes are committed to the active
+   branch. Record the actual SHA and CI result; do not infer a pass.
+2. Continue [`NEXT_AGENT_PLAN.md`](NEXT_AGENT_PLAN.md) in order: owner-authorized
+   read-only inventory and safe partial-scan retention; complete portfolio operations;
+   evidence-backed repository intelligence/context; then narrowly scoped single-repo
+   agent workflows.
+3. Before any provider write work, close the identity, credential protection,
+   isolation, independent verification and recovery gaps in the security/threat model.
+4. Update this handoff, project status, work log and changelog when implementation
+   facts change. Keep planned, implemented, tested, CI-verified and live-verified
+   states distinct.
+
+## First action for the next agent
+
+Inspect `git status`, the active branch and exact diff; check that the quality workflow
+contains only the intended gates; then run the commands in `QUALITY_PLAN.md`. If any
+result differs from the measured baseline above, investigate it before extending
+product scope.

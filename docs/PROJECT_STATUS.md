@@ -1,79 +1,78 @@
 # Project Status
 
-**Status:** Local foundations exist. The central control-plane workflows are not complete.  
-**Last reviewed:** 2026-11-11  
-**Verified starting SHA for this scope update:** `ec416cc504e5054606a04e51d40fdefe258c5a39`  
-**Default branch:** `main`  
-**Repository visibility:** Private
+**Status:** Local foundations exist; central control-plane workflows are incomplete and not production-ready.
+**Last reviewed:** 2026-11-11
+**Current work:** Quality hardening on active branch `arena/c23bfe06-all-my-repositories`, based on `5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4`.
+**Authoritative handoff:** [AGENT_READINESS.md](AGENT_READINESS.md)
+**Quality acceptance and measured gates:** [QUALITY_PLAN.md](QUALITY_PLAN.md)
 
 ## Product direction
 
-This repository is intended to become the central control plane for the owner's repositories and authorised AI agents. It must inventory and understand projects, maintain evidence-backed context, manage agent grants and tasks, and mediate approved actions across repositories.
-
-This is a product direction, not a claim that those workflows exist today. See [CENTRAL_HUB_MODEL.md](CENTRAL_HUB_MODEL.md).
+This repository is intended to become the central control plane for the owner's
+repositories and authorised AI agents: discover and inventory projects, maintain
+evidence-backed context, manage scoped agent grants and tasks, and mediate approved
+actions. Target repositories remain authoritative for their source, issues, pull
+requests, CI and releases. See [CENTRAL_HUB_MODEL.md](CENTRAL_HUB_MODEL.md).
 
 ## Implemented local foundations
 
-- Python package, local CLI, configuration and tests.
-- Deterministic local policy.
-- SQLite grants, approvals and hash-chained audit records.
-- GET-only GitHub metadata discovery for all accessible repositories or an optional allowlist.
-- Bounded metadata-only local filesystem discovery.
-- Provider-neutral discovery contract and GitHub/local adapters.
-- Versioned provider-neutral SQLite registry with atomic batch persistence.
-- Evidence-backed project profile, knowledge and relationship foundations.
-- Agent registry, task contracts, resource/action scope and controlled execution foundations.
-- Local health, backup, verification, restore, consistency and operator-verified action resolution.
-- Agent continuity protocol, startup prompt, task template and work log.
+- Python package, local CLI, configuration, deterministic policy and tests.
+- SQLite grants, approvals, task/workflow state and hash-chained audit records.
+- GET-only GitHub metadata discovery and bounded metadata-only local filesystem discovery.
+- Provider-neutral contracts and versioned registry with atomic batch persistence.
+- Scan history, completeness/freshness reporting, rename detection, export and bounded
+  immutable-revision inspection with redaction before persistence.
+- Evidence-backed project knowledge, agent/task/approval foundations, execution
+  reconciliation, health checks, backups and non-destructive restore.
+- Ruff, strict source mypy, full-suite coverage and adversarial/property test layers
+  configured as local/CI gates.
 
-These are local foundations. Do not describe them as a production control plane.
+These are local foundations, not a production control plane or complete user workflow.
+
+## Current quality-hardening evidence
+
+Measured locally on 2026-11-11 after the current changes:
+
+- `ruff format --check src tests`: pass (formatting was applied before this check).
+- `ruff check src tests`: pass.
+- `mypy src/odp_core`: pass, no issues in 20 source files.
+- `PYTHONPATH=src python -m coverage run --source=src/odp_core -m unittest discover -s tests`:
+  245 tests passed.
+- `coverage report --fail-under=90`: pass at 90% total coverage.
+
+The CI workflow was updated to run these gates, but remote CI for the current
+uncommitted changes is **not verified**. No live GitHub API scan was run.
 
 ## Not delivered as complete workflows
 
-- Account-wide GitHub inventory of every repository accessible to the configured identity.
-- Live, complete and populated repository portfolio.
-- Portfolio list, detail, search, filter, refresh, scan history and export interface.
-- Automated source-tree, dependency, architecture, test, CI, issue and PR analysis.
-- Evidence-backed portfolio health and prioritisation.
-- Generated per-repository context packets for other agents.
-- End-to-end external agent delegation.
-- Cross-repository task orchestration.
-- Production identity, protected secret storage, hard sandbox and production write adapters.
+- Live, complete and populated inventory of all repositories accessible to the
+  configured identity.
+- Complete portfolio search/filter/refresh operations and current cross-provider
+  inventory guarantees.
+- Comprehensive automated source, dependency, architecture, CI, issue and PR analysis.
+- Fresh per-repository context packets covering all evidence needed by another agent.
+- End-to-end external agent delegation and independently verified work delivery.
+- Production identity, protected secret storage, hard sandbox or production write
+  adapters.
 - Network API, dashboard, scheduler, worker, monitoring, alerts or hosted deployment.
-
-## GitHub access boundary
-
-The application does not inherit ChatGPT's GitHub connection. It requires its own runtime credential. The current client performs GET-only requests and supports unfiltered account-visible discovery. No live full-account inventory scan is recorded.
 
 ## Security boundaries
 
-- A trusted host must derive actor identity. Never trust caller-supplied role or actor fields.
-- Agent registration is not authorisation.
-- Every task needs explicit resource and action grants.
+- A trusted host must derive actor identity; never trust caller-supplied roles.
+- Agent registration is not authorization. Grants must be resource-, action-, data-
+  class- and expiry-scoped.
 - Agents must not receive unrestricted provider credentials.
-- Treat repository content, issues, PRs, comments and tool output as untrusted.
-- Do not execute discovered code during inventory.
-- Do not enable production writes until identity, key management, isolation, approval, idempotency and recovery gates pass.
-- SQLite is single-host. Adapter timeouts are cooperative.
-- All discovered resources remain disabled unless a reviewed enablement process changes that state.
+- Repository content, provider responses and tool output are untrusted; discovered code
+  is not executed.
+- Unknown identity, scope, approval or revision must fail closed.
+- Do not enable production writes until identity, key management, isolation, approval,
+  idempotency, independent verification and recovery gates pass.
+- SQLite is single-host and execution cancellation is cooperative.
 
-## Immediate next work
+## Product implementation order
 
-Follow [NEXT_AGENT_PLAN.md](NEXT_AGENT_PLAN.md). Start with complete, read-only GitHub inventory. Then build portfolio operations and repository intelligence. Do not begin an agent runtime or dashboard first.
-
-**The hub is not complete until another read-only agent can use its current context to understand approved target repositories, and policy tests prove that it cannot access or modify ungranted resources.**
-
-
-## Portfolio MVP implementation update
-
-The following local workflows have now been added:
-- GitHub discovery can omit the allowlist and return every repository visible to the configured authenticated identity, subject to page limits and API permissions.
-- Existing allowlist filtering remains available.
-- CLI commands list and search indexed GitHub repositories, show one repository and generate a metadata-only Markdown context packet.
-- These operations use the existing provider-neutral SQLite registry.
-
-Still not delivered:
-- No live account-wide scan has been run by this application.
-- No project source-tree or dependency analysis is included in the context packet.
-- No task assignment to an external agent or controlled GitHub write path exists.
-- Partial scans are reported. They do not establish that the inventory is complete.
+Follow [NEXT_AGENT_PLAN.md](NEXT_AGENT_PLAN.md): finish authorized read-only inventory
+and partial-scan safety; complete portfolio operations; improve evidence-backed
+repository intelligence and agent context; then implement narrowly scoped single-repo
+agent workflows. Multi-repository writes and hosted infrastructure are deferred until
+single-repository safety is established.

@@ -22,20 +22,20 @@ The hub does not replace target repositories. Source code, issues, pull requests
 
 ## 3. Phase A — Complete GitHub inventory
 
-**MVP implementation update:** The GitHub client now supports unfiltered account-visible discovery, and the CLI now supports `repos-list`, `repos-show` and metadata-only `context` generation. The remaining Phase A work is to verify the live scan with an owner-provided runtime token, add explicit scan-run/completeness history, test safe partial-scan retention and add rename-aware inventory presentation.
+**Current implementation update:** Local read-only GitHub discovery supports optional allowlisting, bounded pagination, explicit partial status and scan-history persistence when the workflow store is configured. CLI commands support inventory, scan history/status and export; bounded immutable-revision inspection emits redacted, evidence-linked snapshots. These workflows have local automated coverage, but no live account scan has been recorded.
 
-This is the immediate implementation priority.
+**Next priority:** Run an owner-authorized read-only inventory using the application's runtime credential only after the owner configures it; validate real pagination, permission and rate-limit behavior without printing or storing the credential. Before treating it as complete, confirm counts/completeness, idempotent repeat behavior and that a partial scan cannot infer deletion. Then continue Phase B/C gaps below.
 
 - Use the application's own narrowly scoped read-only GitHub credential. Do not assume ChatGPT connector credentials are available to the application.
 - Enumerate every repository visible to the authenticated identity, including accessible private repositories.
 - Follow pagination to completion and record page counts, totals, warnings, errors and completeness.
-- Remove the current hard-coded allowlist as a mandatory filter for account-wide inventory. Preserve optional owner-controlled exclusions.
+- Keep allowlist filtering optional; preserve explicit scope when an owner chooses it.
 - Store stable GitHub repository ID separately from mutable full name and URL.
 - Make repeated scans idempotent and detect renames.
 - Preserve last-known-good inventory after partial failure.
 - Never infer deletion from partial or failed scans.
 - Store credential identity/scope metadata only. Never store or log token values.
-- Test pagination, empty accounts, private repositories, permission errors, rate limits, malformed payloads, duplicate IDs, renames, repeated scans, cancellation and partial failure.
+- Local tests cover pagination, private metadata, rate limits, malformed payloads, duplicate IDs, rename detection, repeated scans and partial failure. Confirm live provider behavior separately; test cancellation and partial-scan retention at the user-visible workflow boundary.
 
 **Acceptance:** One documented command imports every repository visible to the configured identity and reports whether the scan is complete. A second run creates no duplicates. A partial run cannot deactivate unseen repositories.
 

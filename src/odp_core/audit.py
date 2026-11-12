@@ -1,7 +1,10 @@
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Protocol
-from .models import PolicyDecision
+
+from .errors import PolicyDenied
+from .models import ActionRequest, PolicyDecision
+from .policy import PolicyEngine
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,33 +32,44 @@ class InMemoryAuditSink:
         self.events.append(event)
 
 
-def record_decision(sink: AuditSink, actor_id: str, task_id: str,
-                    resource_id: str, action: str, decision: PolicyDecision) -> None:
-    sink.write(AuditEvent(
-        actor_id=actor_id,
-        task_id=task_id,
-        resource_id=resource_id,
-        action=action,
-        allowed=decision.allowed,
-        reason_code=decision.reason_code,
-        occurred_at=datetime.now(timezone.utc),
-    ))
+def record_decision(
+    sink: AuditSink,
+    actor_id: str,
+    task_id: str,
+    resource_id: str,
+    action: str,
+    decision: PolicyDecision,
+) -> None:
+    sink.write(
+        AuditEvent(
+            actor_id=actor_id,
+            task_id=task_id,
+            resource_id=resource_id,
+            action=action,
+            allowed=decision.allowed,
+            reason_code=decision.reason_code,
+            occurred_at=datetime.now(UTC),
+        )
+    )
 
 
 class Authorizer:
     """Policy gate that records both approvals and denials before returning."""
 
-    def __init__(self, policy_engine, audit_sink: AuditSink) -> None:
+    def __init__(self, policy_engine: PolicyEngine, audit_sink: AuditSink) -> None:
         self._policy_engine = policy_engine
         self._audit_sink = audit_sink
 
-    def authorize(self, request, now=None) -> PolicyDecision:
+    def authorize(self, request: ActionRequest, now: datetime | None = None) -> PolicyDecision:
         decision = self._policy_engine.evaluate(request, now)
         record_decision(
-            self._audit_sink, request.actor.actor_id, request.task_id,
-            request.resource.resource_id, request.action.value, decision
+            self._audit_sink,
+            request.actor.actor_id,
+            request.task_id,
+            request.resource.resource_id,
+            request.action.value,
+            decision,
         )
         if not decision.allowed:
-            from .errors import PolicyDenied
             raise PolicyDenied(f"{decision.reason_code}: {decision.message}")
         return decision

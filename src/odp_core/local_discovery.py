@@ -1,4 +1,5 @@
 """Bounded, read-only local filesystem discovery."""
+
 from __future__ import annotations
 
 import os
@@ -30,9 +31,9 @@ class LocalDiscoveryResult:
 class LocalFilesystemDiscovery:
     """Scan one explicitly supplied directory without following symlinks."""
 
-    def __init__(self, root: str | Path, *, max_depth: int = 8,
-                 max_entries: int = 10_000):
-        if not isinstance(root, (str, Path)) or not str(root).strip():
+    def __init__(self, root: str | Path, *, max_depth: int = 8, max_entries: int = 10_000):
+        raw_root: object = root
+        if not isinstance(raw_root, (str, Path)) or not str(raw_root).strip():
             raise LocalDiscoveryError("an explicit non-empty scan root is required")
         if not 1 <= max_depth <= 64:
             raise LocalDiscoveryError("max_depth must be between 1 and 64")
@@ -87,8 +88,10 @@ class LocalFilesystemDiscovery:
                             partial = True
                             warnings.append("entry limit reached; scan is incomplete")
                             return LocalDiscoveryResult(
-                                str(self.root), tuple(entries), partial,
-                                tuple(dict.fromkeys(warnings))
+                                str(self.root),
+                                tuple(entries),
+                                partial,
+                                tuple(dict.fromkeys(warnings)),
                             )
 
                         relative = Path(child.path).relative_to(self.root).as_posix()

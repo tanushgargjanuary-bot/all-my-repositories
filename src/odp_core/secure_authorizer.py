@@ -1,7 +1,8 @@
 """Durable authorisation boundary for actions that require human approval."""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from .errors import PolicyDenied
@@ -15,11 +16,19 @@ class SecureAuthorizer:
         self.store = store
         self.trusted_approver_keys = dict(trusted_approver_keys)
 
-    def authorize(self, *, authenticated_actor_id: str, task_id: str,
-                  resource_id: str, action: str, payload: Any, cost_units: int,
-                  approval: dict[str, str] | None = None,
-                  now: datetime | None = None) -> str:
-        current = now or datetime.now(timezone.utc)
+    def authorize(
+        self,
+        *,
+        authenticated_actor_id: str,
+        task_id: str,
+        resource_id: str,
+        action: str,
+        payload: Any,
+        cost_units: int,
+        approval: dict[str, str] | None = None,
+        now: datetime | None = None,
+    ) -> str:
+        current = now or datetime.now(UTC)
         digest = ""
         classification = "unknown"
         try:
@@ -39,7 +48,9 @@ class SecureAuthorizer:
             if not resource["active"]:
                 raise PolicyDenied("resource_inactive")
             classification = resource["classification"]
-            if classification == "restricted" or classification not in grant.get("allowed_data_classes", []):
+            if classification == "restricted" or classification not in grant.get(
+                "allowed_data_classes", []
+            ):
                 raise PolicyDenied("data_class_not_allowed")
             if action not in grant.get("actions", []):
                 raise PolicyDenied("action_not_allowed")
@@ -47,33 +58,56 @@ class SecureAuthorizer:
                 raise PolicyDenied("invalid_cost")
             if cost_units < 0 or cost_units > int(grant.get("max_cost_units", 0)):
                 raise PolicyDenied("cost_limit_exceeded")
-            digest = request_digest(task_id=task_id, actor_id=authenticated_actor_id,
-                                    resource_id=resource_id, action=action,
-                                    payload=payload, cost_units=cost_units)
+            digest = request_digest(
+                task_id=task_id,
+                actor_id=authenticated_actor_id,
+                resource_id=resource_id,
+                action=action,
+                payload=payload,
+                cost_units=cost_units,
+            )
             if action not in set(grant.get("automatic_actions", [])):
                 if not approval:
                     raise PolicyDenied("approval_required")
                 ok = self.store.consume_approval(
                     approval_id=approval.get("approval_id", ""),
                     approver_id=approval.get("approver_id", ""),
-                    task_id=task_id, actor_id=authenticated_actor_id,
-                    resource_id=resource_id, action=action, digest=digest,
+                    task_id=task_id,
+                    actor_id=authenticated_actor_id,
+                    resource_id=resource_id,
+                    action=action,
+                    digest=digest,
                     signature=approval.get("signature", ""),
-                    trusted_keys=self.trusted_approver_keys, now=current)
+                    trusted_keys=self.trusted_approver_keys,
+                    now=current,
+                )
                 if not ok:
                     raise PolicyDenied("approval_invalid_expired_mismatched_or_replayed")
-            self.store.append_audit({
-                "actor_id": authenticated_actor_id, "task_id": task_id,
-                "resource_id": resource_id, "action": action, "digest": digest,
-                "data_class": classification, "decision": "allow",
-                "occurred_at": current.isoformat()
-            })
-            return digest
+            self.store.append_audit(
+                {
+                    "actor_id": authenticated_actor_id,
+                    "task_id": task_id,
+                    "resource_id": resource_id,
+                    "action": action,
+                    "digest": digest,
+                    "data_class": classification,
+                    "decision": "allow",
+                    "occurred_at": current.isoformat(),
+                }
+            )
         except PolicyDenied as exc:
-            self.store.append_audit({
-                "actor_id": authenticated_actor_id or "unknown", "task_id": task_id or "unknown",
-                "resource_id": resource_id or "unknown", "action": action or "unknown",
-                "digest": digest, "data_class": classification, "decision": "deny",
-                "reason": str(exc), "occurred_at": current.isoformat()
-            })
+            self.store.append_audit(
+                {
+                    "actor_id": authenticated_actor_id or "unknown",
+                    "task_id": task_id or "unknown",
+                    "resource_id": resource_id or "unknown",
+                    "action": action or "unknown",
+                    "digest": digest,
+                    "data_class": classification,
+                    "decision": "deny",
+                    "reason": str(exc),
+                    "occurred_at": current.isoformat(),
+                }
+            )
             raise
+        return digest

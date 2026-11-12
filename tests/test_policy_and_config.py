@@ -1,32 +1,38 @@
 import unittest
-from datetime import datetime, timedelta, timezone
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
+from odp_core.audit import Authorizer, InMemoryAuditSink
 from odp_core.config import Settings
 from odp_core.errors import ConfigurationError, PolicyDenied
 from odp_core.models import Action, ActionRequest, Actor, Approval, DataClass, Resource, TaskGrant
 from odp_core.policy import PolicyEngine
-from odp_core.audit import Authorizer, InMemoryAuditSink
 
-NOW = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)
 
 
 def setup_engine(actions=None, classes=None):
     grant = TaskGrant(
-        task_id="task-1", actor_id="agent-1",
+        task_id="task-1",
+        actor_id="agent-1",
         resource_ids=frozenset({"repo-1"}),
         actions=frozenset(actions or {Action.READ_METADATA, Action.CREATE_BRANCH, Action.MERGE}),
         allowed_data_classes=frozenset(classes or {DataClass.PUBLIC, DataClass.INTERNAL}),
-        expires_at=NOW + timedelta(minutes=10), max_cost_units=100,
+        expires_at=NOW + timedelta(minutes=10),
+        max_cost_units=100,
     )
     return PolicyEngine({"task-1": grant}, frozenset({"owner-1"}))
 
 
 def request(action=Action.READ_METADATA, approval=None, digest="", cost=0):
     return ActionRequest(
-        task_id="task-1", actor=Actor("agent-1", "agent"),
+        task_id="task-1",
+        actor=Actor("agent-1", "agent"),
         resource=Resource("repo-1", "github", DataClass.PUBLIC),
-        action=action, request_digest=digest, cost_units=cost, approval=approval,
+        action=action,
+        request_digest=digest,
+        cost_units=cost,
+        approval=approval,
     )
 
 
@@ -42,8 +48,12 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(setup_engine().evaluate(r, NOW).reason_code, "resource_not_allowed")
 
     def test_unlisted_action_denied(self):
-        self.assertEqual(setup_engine(actions={Action.READ_METADATA}).evaluate(
-            request(Action.DELETE_RESOURCE), NOW).reason_code, "action_not_allowed")
+        self.assertEqual(
+            setup_engine(actions={Action.READ_METADATA})
+            .evaluate(request(Action.DELETE_RESOURCE), NOW)
+            .reason_code,
+            "action_not_allowed",
+        )
 
     def test_expired_grant_denied(self):
         engine = setup_engine()
@@ -69,28 +79,53 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(d.reason_code, "approval_required")
 
     def test_exact_approval_allows_once(self):
-        approval = Approval("approval-1", "owner-1", "task-1", "agent-1", "repo-1",
-                            Action.MERGE, "sha256:exact-diff", NOW + timedelta(minutes=2))
+        approval = Approval(
+            "approval-1",
+            "owner-1",
+            "task-1",
+            "agent-1",
+            "repo-1",
+            Action.MERGE,
+            "sha256:exact-diff",
+            NOW + timedelta(minutes=2),
+        )
         engine = setup_engine()
         r = request(Action.MERGE, approval, "sha256:exact-diff")
         self.assertTrue(engine.evaluate(r, NOW).allowed)
         self.assertEqual(engine.evaluate(r, NOW).reason_code, "approval_replayed")
 
     def test_wrong_digest_denied(self):
-        approval = Approval("approval-2", "owner-1", "task-1", "agent-1", "repo-1",
-                            Action.MERGE, "sha256:approved-diff", NOW + timedelta(minutes=2))
+        approval = Approval(
+            "approval-2",
+            "owner-1",
+            "task-1",
+            "agent-1",
+            "repo-1",
+            Action.MERGE,
+            "sha256:approved-diff",
+            NOW + timedelta(minutes=2),
+        )
         d = setup_engine().evaluate(request(Action.MERGE, approval, "sha256:changed-diff"), NOW)
         self.assertEqual(d.reason_code, "approval_mismatch")
 
     def test_untrusted_approver_denied(self):
-        approval = Approval("approval-3", "agent-1", "task-1", "agent-1", "repo-1",
-                            Action.MERGE, "sha256:x", NOW + timedelta(minutes=2))
+        approval = Approval(
+            "approval-3",
+            "agent-1",
+            "task-1",
+            "agent-1",
+            "repo-1",
+            Action.MERGE,
+            "sha256:x",
+            NOW + timedelta(minutes=2),
+        )
         d = setup_engine().evaluate(request(Action.MERGE, approval, "sha256:x"), NOW)
         self.assertEqual(d.reason_code, "approver_untrusted")
 
     def test_expired_approval_denied(self):
-        approval = Approval("approval-4", "owner-1", "task-1", "agent-1", "repo-1",
-                            Action.MERGE, "sha256:x", NOW)
+        approval = Approval(
+            "approval-4", "owner-1", "task-1", "agent-1", "repo-1", Action.MERGE, "sha256:x", NOW
+        )
         d = setup_engine().evaluate(request(Action.MERGE, approval, "sha256:x"), NOW)
         self.assertEqual(d.reason_code, "approval_expired")
 
@@ -99,12 +134,12 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(d.reason_code, "invalid_clock")
 
     def test_cost_limit_enforced(self):
-        self.assertEqual(setup_engine().evaluate(request(cost=101), NOW).reason_code,
-                         "cost_limit_exceeded")
+        self.assertEqual(
+            setup_engine().evaluate(request(cost=101), NOW).reason_code, "cost_limit_exceeded"
+        )
 
     def test_negative_cost_denied(self):
-        self.assertEqual(setup_engine().evaluate(request(cost=-1), NOW).reason_code,
-                         "invalid_cost")
+        self.assertEqual(setup_engine().evaluate(request(cost=-1), NOW).reason_code, "invalid_cost")
 
     def test_authorizer_audits_denial(self):
         sink = InMemoryAuditSink()

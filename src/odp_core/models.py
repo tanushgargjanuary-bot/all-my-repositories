@@ -1,11 +1,10 @@
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import StrEnum
-from typing import FrozenSet
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class Action(StrEnum):
@@ -49,9 +48,9 @@ class Resource:
 class TaskGrant:
     task_id: str
     actor_id: str
-    resource_ids: FrozenSet[str]
-    actions: FrozenSet[Action]
-    allowed_data_classes: FrozenSet[DataClass]
+    resource_ids: frozenset[str]
+    actions: frozenset[Action]
+    allowed_data_classes: frozenset[DataClass]
     expires_at: datetime
     max_cost_units: int = 100
 

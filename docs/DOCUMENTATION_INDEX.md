@@ -17,6 +17,8 @@ Use this page to find the correct source of project context. The source code and
 | [Product specification](PRODUCT_SPEC.md) | Product outcomes and acceptance criteria. |
 | [Implementation audit](IMPLEMENTATION_AUDIT.md) | What actually exists. |
 | [Project status](PROJECT_STATUS.md) | Current delivery state. |
+| [Agent readiness](AGENT_READINESS.md) | Current measured handoff, limitations and next safe actions. |
+| [Quality plan](QUALITY_PLAN.md) | Quality acceptance criteria, gates, evidence and remaining plan. |
 | [Next agent plan](NEXT_AGENT_PLAN.md) | Ordered engineering work. |
 
 ## Product and architecture

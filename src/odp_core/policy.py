@@ -1,19 +1,25 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from .models import Action, ActionRequest, Approval, DataClass, PolicyDecision, TaskGrant
 
-AUTOMATIC_ACTIONS = frozenset({
-    Action.READ_METADATA,
-    Action.READ_SOURCE,
-    Action.LOCAL_ANALYSIS,
-    Action.CREATE_DRAFT,
-})
+AUTOMATIC_ACTIONS = frozenset(
+    {
+        Action.READ_METADATA,
+        Action.READ_SOURCE,
+        Action.LOCAL_ANALYSIS,
+        Action.CREATE_DRAFT,
+    }
+)
 
 
 class PolicyEngine:
     """Deterministic authorisation. No LLM or caller boolean can grant access."""
 
-    def __init__(self, grants: dict[str, TaskGrant] | None = None,
-                 trusted_approvers: frozenset[str] = frozenset()):
+    def __init__(
+        self,
+        grants: dict[str, TaskGrant] | None = None,
+        trusted_approvers: frozenset[str] = frozenset(),
+    ):
         self._grants = dict(grants or {})
         self._trusted_approvers = trusted_approvers
         self._consumed_approvals: set[str] = set()
@@ -23,7 +29,7 @@ class PolicyEngine:
         return PolicyDecision(False, code, message, approval_required=approval_required)
 
     def evaluate(self, request: ActionRequest, now: datetime | None = None) -> PolicyDecision:
-        current = now or datetime.now(timezone.utc)
+        current = now or datetime.now(UTC)
         if current.tzinfo is None:
             return self._deny("invalid_clock", "Evaluation time must include a timezone.")
         actor = request.actor
@@ -35,7 +41,9 @@ class PolicyEngine:
         if not resource.active:
             return self._deny("resource_inactive", "Resource is inactive.")
         if resource.classification == DataClass.RESTRICTED:
-            return self._deny("restricted_data", "Restricted data is blocked from ordinary task access.")
+            return self._deny(
+                "restricted_data", "Restricted data is blocked from ordinary task access."
+            )
 
         grant = self._grants.get(request.task_id)
         if grant is None:
@@ -49,8 +57,10 @@ class PolicyEngine:
         if request.action not in grant.actions:
             return self._deny("action_not_allowed", "Action is outside the task allowlist.")
         if resource.classification not in grant.allowed_data_classes:
-            return self._deny("data_class_not_allowed", "Task is not allowed to process this data class.")
-        if not isinstance(request.cost_units, int) or request.cost_units < 0:
+            return self._deny(
+                "data_class_not_allowed", "Task is not allowed to process this data class."
+            )
+        if isinstance(request.cost_units, bool) or request.cost_units < 0:
             return self._deny("invalid_cost", "Cost units must be a non-negative integer.")
         if request.cost_units > grant.max_cost_units:
             return self._deny("cost_limit_exceeded", "Task cost limit exceeded.")
@@ -62,13 +72,17 @@ class PolicyEngine:
     def _check_approval(self, request: ActionRequest, current: datetime) -> PolicyDecision:
         approval: Approval | None = request.approval
         if approval is None:
-            return self._deny("approval_required", "This action requires exact human approval.", True)
+            return self._deny(
+                "approval_required", "This action requires exact human approval.", True
+            )
         if approval.approver_id not in self._trusted_approvers:
             return self._deny("approver_untrusted", "Approver is not trusted.", True)
         if approval.consumed or approval.approval_id in self._consumed_approvals:
             return self._deny("approval_replayed", "Approval has already been consumed.", True)
         if approval.expires_at.tzinfo is None or current >= approval.expires_at:
-            return self._deny("approval_expired", "Approval is expired or has an invalid expiry.", True)
+            return self._deny(
+                "approval_expired", "Approval is expired or has an invalid expiry.", True
+            )
         if (
             approval.task_id != request.task_id
             or approval.actor_id != request.actor.actor_id
@@ -77,7 +91,9 @@ class PolicyEngine:
             or not approval.request_digest
             or approval.request_digest != request.request_digest
         ):
-            return self._deny("approval_mismatch", "Approval does not match this exact request.", True)
+            return self._deny(
+                "approval_mismatch", "Approval does not match this exact request.", True
+            )
         self._consumed_approvals.add(approval.approval_id)
         return PolicyDecision(True, "approved", "Exact human approval accepted.")
 
@@ -85,5 +101,6 @@ class PolicyEngine:
         decision = self.evaluate(request, now)
         if not decision.allowed:
             from .errors import PolicyDenied
+
             raise PolicyDenied(f"{decision.reason_code}: {decision.message}")
         return decision
