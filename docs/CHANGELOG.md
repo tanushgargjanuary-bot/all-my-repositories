@@ -13,8 +13,9 @@
 - Local verification: 286 tests pass, coverage is 90.27%, Ruff/format/mypy/dependencies
   pass. Live check against this private repository was unverified because the configured
   GitHub integration cannot read branch-protection settings; it performed no writes.
-- The prior pushed commit's CI failed at the coverage threshold. This local change clears
-  the 90% gate and needs a fresh remote run after it is committed and pushed.
+- The prior pushed commit failed its remote coverage threshold. This commit clears the
+  gate locally and passed GitHub Actions run
+  [43444753173](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43444753173).
 
 ## 2026-11-11 — Usable portfolio intelligence workflow
 

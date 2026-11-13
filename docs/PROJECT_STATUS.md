@@ -48,13 +48,13 @@ Ubuntu 24.04 runner. Follow-up commit `994e7ac` passed run
 [43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897).
 Monotonic-deadline commit `97b5bd7` passed run
 [43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328).
-The last pushed tip `a67fbe1` failed its GitHub coverage-floor step; formatting, lint,
-type-checking and test execution passed. This branch adds regression coverage and the
-read-only branch-protection preflight; local verification is green, and its commit will
-receive a fresh Actions run. The live inventory returned 26 repositories; all 26 packets
-were generated, with one explicitly incomplete under the content budget. A live protection
-check reported the default branch as unprotected but could not read settings with the
-current credential, so its result was `unverified` and it did not authorize any write.
+The pushed preflight commit `20704e6` passed all local checks and GitHub Actions run
+[43444753173](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43444753173),
+including the 90% coverage gate. The live inventory returned 26 repositories; all 26
+packets were generated, with one explicitly incomplete under the content budget. A live
+protection check reported the default branch API flag as unprotected but could not read
+settings with the current credential, so its result was `unverified` and it did not
+authorize any write.
 
 ## Not delivered as complete workflows
 

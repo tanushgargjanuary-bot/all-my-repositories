@@ -48,8 +48,9 @@ CI-verified on commit `97b5bd7` (run
 Live read-only GitHub CLI scans completed: 26 repositories, one page, zero warnings; a
 repeat confirmed stable inventory. Bounded source inspection generated packets for all 26;
 one packet is explicitly incomplete because of read limits. The inventory, snapshots and
-packets are in ignored `data/` files. The prior pushed tip failed only its remote coverage
-threshold; current local tests and quality checks pass, and the latest change needs fresh CI.
+packets are in ignored `data/` files. The pushed branch-protection preflight commit
+`20704e6` passed GitHub Actions run
+[43444753173](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43444753173).
 A live branch-protection check was unverified because this credential cannot read settings.
 No production write was performed.
 

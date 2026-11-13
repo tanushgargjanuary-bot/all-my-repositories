@@ -117,15 +117,15 @@ The CI workflow installs the pinned development tools and runs formatting, Ruff,
 mypy, all tests under coverage and the 90% floor. The code-hardening commit
 `b545882` passed GitHub Actions run [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615), including every gate. The workflow was then refreshed to current SHA-pinned Node 24 actions and a fixed Ubuntu 24.04 runner. Follow-up commit `994e7ac` passed all gates in run [43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897). Monotonic-deadline follow-up commit `97b5bd7` passed CI run
 [43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328).
-Owner-bound revocation, first-run workflow, portfolio inspection and GitHub connection
-status changes have local verification. The latest pushed tip `a67fbe1` failed only its
-remote coverage-floor step; this branch now passes locally with 286 unittest cases and
-90.27% total coverage, and will receive a new CI run after commit/push. A live branch
-protection preflight confirmed the default branch API flag is false but could not read
-protection settings with the current credential; it returned `unverified` and enabled no
-writes. Live inventory scans returned 26 repositories with no warnings. All 26 source
-packets were generated; one was explicitly incomplete under the content budget. No
-production write was made.
+Owner-bound revocation, first-run workflow, portfolio inspection, GitHub connection
+status and branch-protection preflight are locally verified. The pushed commit `20704e6`
+passed GitHub Actions run [43444753173](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43444753173),
+including formatting, lint, strict typing, tests and the coverage floor. The local suite
+passes 286 unittest cases at 90.27% total coverage. A live branch-protection preflight
+reported the default branch API flag as false but could not read settings with the current
+credential, so returned `unverified` and enabled no writes. Live inventory scans returned
+26 repositories with no warnings. All 26 source packets were generated; one was explicitly
+incomplete under the content budget. No production write was made.
 
 ## 7. Remaining implementation plan
 
