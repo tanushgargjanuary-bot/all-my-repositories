@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-11-11 — Read-only branch-protection preflight
+
+- Added `odp check-branch-protection --repo OWNER/REPOSITORY`, which reads the default
+  branch, classic protection settings and applicable ruleset metadata. It reports `ready`,
+  `blocked` or `unverified`; requires an approving review, required checks, admin
+  enforcement, and disabled force-push/deletion for a ready result.
+- Ruleset-only settings are not mistaken for a pass. Permission failures are explicit.
+  The command is GET-only and never authorizes, pushes, opens a PR, merges or deploys.
+- Added failure-path tests for absent protection, incomplete/malformed rules, ruleset-only
+  protection, denied permissions and bounded HTTP response handling.
+- Local verification: 286 tests pass, coverage is 90.27%, Ruff/format/mypy/dependencies
+  pass. Live check against this private repository was unverified because the configured
+  GitHub integration cannot read branch-protection settings; it performed no writes.
+- The prior pushed commit's CI failed at the coverage threshold. This local change clears
+  the 90% gate and needs a fresh remote run after it is committed and pushed.
+
 ## 2026-11-11 — Usable portfolio intelligence workflow
 
 - GitHub discovery now uses an existing `gh auth login` when `ODP_GITHUB_TOKEN` is unset,

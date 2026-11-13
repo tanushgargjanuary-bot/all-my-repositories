@@ -27,8 +27,8 @@ deletions from partial scans or claim that a mocked integration was live-verifie
 
 ## Implemented and locally verified
 
-- GitHub connection status plus read-only GitHub/local filesystem discovery;
-  provider-neutral contracts and a durable registry.
+- GitHub connection status, read-only default-branch protection preflight and
+  GitHub/local filesystem discovery; provider-neutral contracts and a durable registry.
 - Persistent scan history, completeness/freshness reporting, portfolio summary/export and
   bounded, immutable-revision inspection with secret-pattern redaction and JSON context
   packets.
@@ -41,13 +41,17 @@ deletions from partial scans or claim that a mocked integration was live-verifie
   full unittest discovery under coverage, and a 90% coverage floor.
 
 Measured locally on 2026-11-11: Ruff passed; mypy reported no issues in 20 source files;
-270 tests passed at 90% coverage. The monotonic deadline fix is CI-verified on commit
-`97b5bd7` (run [43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328)).
+286 tests passed at 90.27% coverage. The latest branch adds a fail-closed, read-only
+branch-protection preflight; it does not enable writes. The monotonic deadline fix is
+CI-verified on commit `97b5bd7` (run
+[43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328)).
 Live read-only GitHub CLI scans completed: 26 repositories, one page, zero warnings; a
 repeat confirmed stable inventory. Bounded source inspection generated packets for all 26;
 one packet is explicitly incomplete because of read limits. The inventory, snapshots and
-packets are in ignored `data/` files. The latest changes remain uncommitted and have no CI
-result. No production write was performed.
+packets are in ignored `data/` files. The prior pushed tip failed only its remote coverage
+threshold; current local tests and quality checks pass, and the latest change needs fresh CI.
+A live branch-protection check was unverified because this credential cannot read settings.
+No production write was performed.
 
 ## Known limitations and stop conditions
 

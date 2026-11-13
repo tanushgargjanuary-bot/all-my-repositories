@@ -126,6 +126,27 @@ credential source label, and any scopes GitHub included in response headers. Emp
 scope metadata is reported as such; it is not proof that the credential cannot access a
 repository. `discover-github` is the check for repositories actually visible to the account.
 
+## check-branch-protection
+
+Read the default branch's protection before a future change pipeline is considered. This
+command is GET-only and cannot enable or perform writes:
+
+```bash
+odp check-branch-protection --repo OWNER/REPOSITORY
+```
+
+A `ready` result means the classic branch-protection API confirmed at least one approving
+review, at least one required status check, administrator enforcement, disabled force-pushes
+and disabled branch deletion. The command also reports ruleset visibility. Ruleset-only
+protection is not treated as a pass because this first version does not verify its bypass
+actors. If GitHub denies access to settings, the result is `unverified` and the command exits
+5; use a credential with repository `Administration: read` permission or verify settings
+manually. Missing protection or incomplete requirements exit 2.
+
+A passing result is only a safety diagnostic. It does not grant authorization, create a
+branch, push a commit, open a pull request, merge, or deploy. A future write workflow must
+still use policy, exact-action approval, least-privilege credentials and independent checks.
+
 ## discover-github
 
 Read metadata for every repository visible to the credential, or for an optional allowlist.

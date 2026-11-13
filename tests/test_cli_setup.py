@@ -97,6 +97,81 @@ class GitHubLoginTests(unittest.TestCase):
         self.assertEqual(report["reported_scopes"], ["read:org"])
         self.assertNotIn(secret, out.getvalue())
 
+    def test_branch_protection_command_reports_preflight_without_enabling_writes(self):
+        secret = "ghp_branch-protection-token"
+        report = {
+            "repository": "owner/repo",
+            "default_branch": "main",
+            "branch_api_protected": True,
+            "classic_protection_access": "available",
+            "ruleset_visibility": "available",
+            "ruleset_rule_types": [],
+            "requirements": {"review_required": True, "status_checks_required": True},
+            "preflight": "ready",
+            "blocking_reasons": [],
+            "write_operations_enabled": False,
+            "scope_note": "read-only",
+        }
+
+        class FakeProtectionClient:
+            def __init__(self, token, allowlist, *, credential_source):
+                self.token = token
+                self.allowlist = allowlist
+                self.credential_source = credential_source
+
+            def check_default_branch_protection(self, repository):
+                self.repository = repository
+                return report
+
+            def credential_identity(self):
+                return "pat|allowlist:owner/repo"
+
+        out = io.StringIO()
+        with (
+            patch.dict(os.environ, {"ODP_GITHUB_TOKEN": secret}, clear=True),
+            patch("odp_core.cli.GitHubReadOnlyClient", FakeProtectionClient),
+            redirect_stdout(out),
+        ):
+            code = main(["check-branch-protection", "--repo", "owner/repo"])
+        self.assertEqual(code, 0)
+        rendered = json.loads(out.getvalue())
+        self.assertEqual(rendered["preflight"], "ready")
+        self.assertFalse(rendered["write_operations_enabled"])
+        self.assertNotIn(secret, out.getvalue())
+
+    def test_branch_protection_command_returns_denied_status_when_unverified(self):
+        report = {
+            "repository": "owner/repo",
+            "default_branch": "main",
+            "branch_api_protected": True,
+            "classic_protection_access": "denied",
+            "ruleset_visibility": "denied",
+            "ruleset_rule_types": [],
+            "requirements": {},
+            "preflight": "unverified",
+            "blocking_reasons": ["permission required"],
+            "write_operations_enabled": False,
+            "scope_note": "read-only",
+        }
+
+        class FakeProtectionClient:
+            def __init__(self, token, allowlist, *, credential_source):
+                pass
+
+            def check_default_branch_protection(self, repository):
+                return report
+
+            def credential_identity(self):
+                return "github-cli|allowlist:owner/repo"
+
+        with (
+            patch.dict(os.environ, {"ODP_GITHUB_TOKEN": "token"}, clear=True),
+            patch("odp_core.cli.GitHubReadOnlyClient", FakeProtectionClient),
+            redirect_stdout(io.StringIO()),
+        ):
+            code = main(["check-branch-protection", "--repo", "owner/repo"])
+        self.assertEqual(code, 5)
+
 
 class DefaultDataPathTests(unittest.TestCase):
     def test_cli_restores_the_callers_umask_after_an_error(self):

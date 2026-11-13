@@ -1,8 +1,11 @@
+import io
 import json
 import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError, URLError
 
 from odp_core.github_discovery import (
     MAX_RESPONSE_BYTES,
@@ -83,10 +86,342 @@ class DiscoveryTests(unittest.TestCase):
             with self.subTest(payload=payload), self.assertRaises(DiscoveryError):
                 GitHubReadOnlyClient("secret", transport=fake).connection_status()
 
-    def test_response_body_size_is_bounded_before_json_parsing(self):
+    @staticmethod
+    def protection_payload(*, approvals=2, checks=("CI",), admins=True, force=False, delete=False):
+        return {
+            "required_status_checks": {"contexts": list(checks), "checks": []},
+            "required_pull_request_reviews": {
+                "required_approving_review_count": approvals,
+            },
+            "enforce_admins": {"enabled": admins},
+            "allow_force_pushes": {"enabled": force},
+            "allow_deletions": {"enabled": delete},
+        }
+
+    def test_default_branch_protection_passes_only_with_all_safety_rules(self):
+        fake = FakeTransport(
+            [
+                (200, {}, json.dumps({"default_branch": "main"}).encode()),
+                (200, {}, json.dumps({"name": "main", "protected": True}).encode()),
+                (200, {}, json.dumps(self.protection_payload()).encode()),
+                (200, {}, b"[]"),
+            ]
+        )
+        report = GitHubReadOnlyClient("secret", transport=fake).check_default_branch_protection(
+            "owner/repo"
+        )
+        self.assertEqual(report["preflight"], "ready")
+        self.assertEqual(report["requirements"]["required_approval_count"], 2)
+        self.assertEqual(report["requirements"]["required_status_check_count"], 1)
+        self.assertFalse(report["write_operations_enabled"])
+        self.assertNotIn("secret", json.dumps(report))
+        self.assertEqual(
+            [call[0] for call in fake.calls],
+            [
+                "https://api.github.com/repos/owner/repo",
+                "https://api.github.com/repos/owner/repo/branches/main",
+                "https://api.github.com/repos/owner/repo/branches/main/protection",
+                "https://api.github.com/repos/owner/repo/rules/branches/main",
+            ],
+        )
+        self.assertTrue(all(call[1]["Authorization"] == "Bearer secret" for call in fake.calls))
+
+    def test_absent_or_malformed_protection_fields_do_not_pass(self):
+        protection = {
+            "required_status_checks": None,
+            "required_pull_request_reviews": None,
+            "enforce_admins": None,
+            "allow_force_pushes": {"enabled": "false"},
+            "allow_deletions": {},
+        }
+        fake = FakeTransport(
+            [
+                (200, {}, json.dumps({"default_branch": "main"}).encode()),
+                (200, {}, json.dumps({"name": "main", "protected": True}).encode()),
+                (200, {}, json.dumps(protection).encode()),
+                (200, {}, b"[]"),
+            ]
+        )
+        report = GitHubReadOnlyClient("secret", transport=fake).check_default_branch_protection(
+            "owner/repo"
+        )
+        self.assertEqual(report["preflight"], "blocked")
+        self.assertEqual(report["requirements"]["required_approval_count"], 0)
+        self.assertEqual(report["requirements"]["required_status_check_count"], 0)
+        self.assertFalse(report["requirements"]["administrators_enforced"])
+        self.assertFalse(report["requirements"]["force_pushes_blocked"])
+        self.assertFalse(report["requirements"]["deletions_blocked"])
+
+    def test_default_branch_protection_fails_closed_for_missing_rules(self):
+        for payload, reason in (
+            (self.protection_payload(approvals=0), "review"),
+            (self.protection_payload(checks=()), "status check"),
+            (self.protection_payload(admins=False), "administrators"),
+            (self.protection_payload(force=True), "force pushes"),
+            (self.protection_payload(delete=True), "deletion"),
+        ):
+            fake = FakeTransport(
+                [
+                    (200, {}, json.dumps({"default_branch": "main"}).encode()),
+                    (200, {}, json.dumps({"name": "main", "protected": True}).encode()),
+                    (200, {}, json.dumps(payload).encode()),
+                    (200, {}, b"[]"),
+                ]
+            )
+            report = GitHubReadOnlyClient("secret", transport=fake).check_default_branch_protection(
+                "owner/repo"
+            )
+            with self.subTest(reason=reason):
+                self.assertEqual(report["preflight"], "blocked")
+                self.assertTrue(any(reason in item for item in report["blocking_reasons"]))
+                self.assertFalse(report["write_operations_enabled"])
+
+    def test_default_branch_with_no_protection_is_blocked(self):
+        fake = FakeTransport(
+            [
+                (200, {}, json.dumps({"default_branch": "main"}).encode()),
+                (200, {}, json.dumps({"name": "main", "protected": False}).encode()),
+                (404, {}, b"{}"),
+                (200, {}, b"[]"),
+            ]
+        )
+        report = GitHubReadOnlyClient("secret", transport=fake).check_default_branch_protection(
+            "owner/repo"
+        )
+        self.assertEqual(report["preflight"], "blocked")
+        self.assertIn("no visible classic protection", report["blocking_reasons"][0])
+
+    def test_default_branch_protection_is_unverified_when_permissions_are_missing(self):
+        fake = FakeTransport(
+            [
+                (200, {}, json.dumps({"default_branch": "main"}).encode()),
+                (200, {}, json.dumps({"name": "main", "protected": True}).encode()),
+                (403, {}, b"{}"),
+                (403, {}, b"{}"),
+            ]
+        )
+        report = GitHubReadOnlyClient("secret", transport=fake).check_default_branch_protection(
+            "owner/repo"
+        )
+        self.assertEqual(report["preflight"], "unverified")
+        self.assertEqual(report["classic_protection_access"], "denied")
+        self.assertFalse(report["write_operations_enabled"])
+
+    def test_ruleset_only_protection_is_reported_but_not_claimed_as_verified(self):
+        rules = [{"type": "pull_request"}, {"type": "required_status_checks"}]
+        fake = FakeTransport(
+            [
+                (200, {}, json.dumps({"default_branch": "main"}).encode()),
+                (200, {}, json.dumps({"name": "main", "protected": True}).encode()),
+                (404, {}, b"{}"),
+                (200, {}, json.dumps(rules).encode()),
+            ]
+        )
+        report = GitHubReadOnlyClient("secret", transport=fake).check_default_branch_protection(
+            "owner/repo"
+        )
+        self.assertEqual(report["preflight"], "unverified")
+        self.assertEqual(report["ruleset_rule_types"], ["pull_request", "required_status_checks"])
+        self.assertFalse(report["write_operations_enabled"])
+
+    def test_branch_protection_rejects_invalid_repository_before_network_access(self):
+        fake = FakeTransport([])
+        client = GitHubReadOnlyClient("secret", transport=fake)
+        with self.assertRaises(ValueError):
+            client.check_default_branch_protection("owner/repo/extra")
+        self.assertEqual(fake.calls, [])
+
+    def test_branch_protection_rejects_malformed_repository_and_branch_responses(self):
+        cases = (
+            ([[]], "invalid repository response"),
+            ([{"default_branch": ""}], "invalid default branch name"),
+            ([{"default_branch": "x" * 256}], "invalid default branch name"),
+            ([{"default_branch": "bad\nbranch"}], "invalid default branch name"),
+            ([{"default_branch": "main"}, []], "invalid default-branch protection metadata"),
+            (
+                [{"default_branch": "main"}, {"name": "main", "protected": "yes"}],
+                "invalid default-branch protection metadata",
+            ),
+        )
+        for payloads, message in cases:
+            responses = [(200, {}, json.dumps(payload).encode()) for payload in payloads]
+            fake = FakeTransport(responses)
+            with self.subTest(message=message), self.assertRaisesRegex(DiscoveryError, message):
+                GitHubReadOnlyClient("secret", transport=fake).check_default_branch_protection(
+                    "owner/repo"
+                )
+
+    def test_ruleset_and_classic_response_shapes_fail_closed(self):
+        prefix = [
+            (200, {}, json.dumps({"default_branch": "main"}).encode()),
+            (200, {}, json.dumps({"name": "main", "protected": True}).encode()),
+        ]
+        for classic, rules, message in (
+            (self.protection_payload(), [{"missing_type": "x"}], "invalid branch-ruleset data"),
+            (self.protection_payload(), {}, "invalid branch-ruleset data"),
+            ([], [], "invalid classic branch-protection data"),
+            (
+                self.protection_payload() | {"required_status_checks": "required"},
+                [],
+                "malformed required-status-check settings",
+            ),
+            (
+                self.protection_payload() | {"required_status_checks": {"contexts": "CI"}},
+                [],
+                "malformed required-status-check settings",
+            ),
+            (
+                self.protection_payload() | {"required_status_checks": {"contexts": ""}},
+                [],
+                "malformed required-status-check settings",
+            ),
+            (
+                self.protection_payload()
+                | {"required_status_checks": {"checks": ["not-a-check-object"]}},
+                [],
+                "malformed required-status-check settings",
+            ),
+            (
+                self.protection_payload() | {"required_pull_request_reviews": "required"},
+                [],
+                "malformed required-review settings",
+            ),
+            (
+                self.protection_payload()
+                | {"required_pull_request_reviews": {"required_approving_review_count": True}},
+                [],
+                "malformed required-review settings",
+            ),
+        ):
+            fake = FakeTransport(
+                [
+                    *prefix,
+                    (200, {}, json.dumps(classic).encode()),
+                    (200, {}, json.dumps(rules).encode()),
+                ]
+            )
+            with self.subTest(message=message), self.assertRaisesRegex(DiscoveryError, message):
+                GitHubReadOnlyClient("secret", transport=fake).check_default_branch_protection(
+                    "owner/repo"
+                )
+
+    def test_unavailable_protection_and_ruleset_details_remain_unverified(self):
+        cases = (
+            ((404, {}, b"{}"), (404, {}, b"{}"), False, "blocked"),
+            ((404, {}, b"{}"), (403, {}, b"{}"), False, "unverified"),
+            ((403, {}, b"{}"), (200, {}, b"[]"), True, "unverified"),
+        )
+        for classic_response, rules_response, protected, expected in cases:
+            fake = FakeTransport(
+                [
+                    (200, {}, json.dumps({"default_branch": "main"}).encode()),
+                    (200, {}, json.dumps({"name": "main", "protected": protected}).encode()),
+                    classic_response,
+                    rules_response,
+                ]
+            )
+            report = GitHubReadOnlyClient("secret", transport=fake).check_default_branch_protection(
+                "owner/repo"
+            )
+            with self.subTest(classic=classic_response[0], rules=rules_response[0]):
+                self.assertEqual(report["preflight"], expected)
+                self.assertFalse(report["write_operations_enabled"])
+
+    def test_classic_protection_can_pass_when_ruleset_listing_is_denied(self):
+        fake = FakeTransport(
+            [
+                (200, {}, json.dumps({"default_branch": "main"}).encode()),
+                (200, {}, json.dumps({"name": "main", "protected": True}).encode()),
+                (200, {}, json.dumps(self.protection_payload()).encode()),
+                (403, {}, b"{}"),
+            ]
+        )
+        report = GitHubReadOnlyClient("secret", transport=fake).check_default_branch_protection(
+            "owner/repo"
+        )
+        self.assertEqual(report["preflight"], "ready")
+        self.assertEqual(report["ruleset_visibility"], "denied")
+        self.assertIn("rulesets could not be inspected", report["ruleset_note"])
+
+    def test_ruleset_only_preflight_does_not_claim_write_readiness(self):
+        fake = FakeTransport(
+            [
+                (200, {}, json.dumps({"default_branch": "main"}).encode()),
+                (200, {}, json.dumps({"name": "main", "protected": True}).encode()),
+                (404, {}, b"{}"),
+                (200, {}, json.dumps([{"type": "pull_request"}]).encode()),
+            ]
+        )
+        report = GitHubReadOnlyClient("secret", transport=fake).check_default_branch_protection(
+            "owner/repo"
+        )
+        self.assertEqual(report["preflight"], "unverified")
+        self.assertIn("verify ruleset bypass actors", report["blocking_reasons"][0])
+
+    def test_classic_protection_metadata_must_agree_with_branch_metadata(self):
+        fake = FakeTransport(
+            [
+                (200, {}, json.dumps({"default_branch": "main"}).encode()),
+                (200, {}, json.dumps({"name": "main", "protected": False}).encode()),
+                (200, {}, json.dumps(self.protection_payload()).encode()),
+                (200, {}, b"[]"),
+            ]
+        )
+        report = GitHubReadOnlyClient("secret", transport=fake).check_default_branch_protection(
+            "owner/repo"
+        )
+        self.assertEqual(report["preflight"], "unverified")
+        self.assertIn("refusing to infer a safe state", report["blocking_reasons"][0])
+
+    def test_response_body_is_bounded_before_json_parsing(self):
         fake = FakeTransport([(200, {}, b"x" * (MAX_RESPONSE_BYTES + 1))])
         with self.assertRaisesRegex(DiscoveryError, "5 MB safety limit"):
             GitHubReadOnlyClient("secret", transport=fake)._get_json("https://api.github.com/user")
+
+    def test_http_get_bounds_responses_and_normalizes_network_errors(self):
+        client = GitHubReadOnlyClient("secret")
+        url = "https://api.github.com/user"
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.headers = {"X-Test": "ok"}
+        response.read.return_value = b"{}"
+        with patch("odp_core.github_discovery.urlopen", return_value=response) as open_url:
+            status, headers, body = client._http_get(url, {}, 5)
+        self.assertEqual((status, headers, body), (200, {"X-Test": "ok"}, b"{}"))
+        self.assertEqual(open_url.call_args.args[0].get_method(), "GET")
+        self.assertEqual(open_url.call_args.kwargs["timeout"], 5)
+
+        response.read.return_value = b"x" * (MAX_RESPONSE_BYTES + 1)
+        with (
+            patch("odp_core.github_discovery.urlopen", return_value=response),
+            self.assertRaisesRegex(DiscoveryError, "5 MB safety limit"),
+        ):
+            client._http_get(url, {}, 5)
+
+        http_error = HTTPError(url, 403, "forbidden", {"X-Test": "no"}, io.BytesIO(b"{}"))
+        with patch("odp_core.github_discovery.urlopen", side_effect=http_error):
+            status, headers, body = client._http_get(url, {}, 5)
+        self.assertEqual((status, headers, body), (403, {"X-Test": "no"}, b"{}"))
+
+        large_error = HTTPError(
+            url,
+            500,
+            "large",
+            {},
+            io.BytesIO(b"x" * (MAX_RESPONSE_BYTES + 1)),
+        )
+        with (
+            patch("odp_core.github_discovery.urlopen", side_effect=large_error),
+            self.assertRaisesRegex(DiscoveryError, "5 MB safety limit"),
+        ):
+            client._http_get(url, {}, 5)
+
+        with (
+            patch("odp_core.github_discovery.urlopen", side_effect=URLError("offline")),
+            self.assertRaisesRegex(DiscoveryError, "network request failed"),
+        ):
+            client._http_get(url, {}, 5)
 
     def test_unfiltered_discovery_returns_all_visible_repositories(self):
         fake = FakeTransport(

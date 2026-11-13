@@ -288,3 +288,21 @@ Inspect current discovery and registry code, then implement complete read-only a
   cover rate-limit batch stopping, incomplete packet truthfulness, GitHub response-size
   caps and rejection of symlinked default data paths. Changes remain uncommitted; remote CI
   and a separate independent code review are not available in this session.
+
+## 2026-11-11 — Branch-protection preflight for future cross-repository work
+
+- Added the read-only `odp check-branch-protection --repo OWNER/REPOSITORY` command. It
+  resolves the default branch, reads classic protections and ruleset visibility, and only
+  reports `ready` when review, status-check, admin-enforcement, no-force-push and
+  no-deletion requirements are demonstrated. Ruleset-only protections remain unverified.
+- The report explicitly says writes are disabled. It neither authorizes an action nor
+  changes GitHub. Permission failures are fail-closed, with a distinct access-denied exit.
+- Added tests for ready/blocked/unverified states, malformed provider data, ruleset-only
+  responses, authorization denial and bounded HTTP response handling.
+- Local result: 286 tests pass; total coverage 90.27%; Ruff, formatting, strict mypy,
+  dependency and diff checks pass.
+- Live read-only probe of this private repository returned `branch_api_protected: false`
+  but denied access to protection details. The command reported `unverified` (exit 5),
+  correctly did not infer safety, and made no write.
+- The previous pushed tip failed the remote coverage floor. This branch now clears it
+  locally; a fresh Actions run is needed after commit/push.

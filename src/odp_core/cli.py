@@ -14,7 +14,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .discovery_adapters import GitHubDiscoveryAdapter, LocalFilesystemDiscoveryAdapter
-from .github_discovery import DiscoveryError, GitHubReadOnlyClient, RateLimitError
+from .github_discovery import (
+    DiscoveryError,
+    GitHubPermissionError,
+    GitHubReadOnlyClient,
+    RateLimitError,
+)
 from .operations import (
     OperationsError,
     consistency_check,
@@ -148,6 +153,13 @@ def build_parser() -> argparse.ArgumentParser:
         "github-status", help="verify GitHub CLI or token access without exposing the credential"
     )
     connection.add_argument("--token-env", default="ODP_GITHUB_TOKEN")
+
+    protection = commands.add_parser(
+        "check-branch-protection",
+        help="read-only safety preflight for a repository's default branch",
+    )
+    protection.add_argument("--repo", required=True, metavar="OWNER/REPOSITORY")
+    protection.add_argument("--token-env", default="ODP_GITHUB_TOKEN")
 
     github = commands.add_parser(
         "discover-github",
@@ -310,6 +322,20 @@ def _github_status(args: argparse.Namespace) -> int:
     report["checked_at"] = datetime.now(UTC).isoformat()
     print(json.dumps(report, indent=2))
     return 0
+
+
+def _check_branch_protection(args: argparse.Namespace) -> int:
+    token, credential_source = _github_credential(args.token_env)
+    client = GitHubReadOnlyClient(token, {args.repo}, credential_source=credential_source)
+    report = client.check_default_branch_protection(args.repo)
+    report["provider"] = "github"
+    report["credential_identity"] = client.credential_identity()
+    print(json.dumps(report, indent=2))
+    if report["preflight"] == "ready":
+        return 0
+    if report["classic_protection_access"] == "denied" or report["ruleset_visibility"] == "denied":
+        return 5
+    return 2
 
 
 def _discover_github(args: argparse.Namespace) -> int:
@@ -869,6 +895,8 @@ def _run_cli(argv: list[str] | None = None) -> int:
             return _discover_local(args)
         if args.command == "github-status":
             return _github_status(args)
+        if args.command == "check-branch-protection":
+            return _check_branch_protection(args)
         if args.command == "discover-github":
             return _discover_github(args)
         if args.command == "inspect-github":
@@ -889,7 +917,7 @@ def _run_cli(argv: list[str] | None = None) -> int:
             return _scan_status(args)
         if args.command == "context":
             return _context(args)
-    except ScopeDenied as exc:
+    except (ScopeDenied, GitHubPermissionError) as exc:
         print(f"odp: access denied: {exc}", file=sys.stderr)
         return 5
     except (

@@ -7,7 +7,8 @@ This guide covers the current local Python application. It does not describe a h
 - Python 3.11 or newer.
 - Git, if cloning the repository.
 - A local directory for SQLite databases and backups.
-- For GitHub discovery only: either GitHub CLI (`gh`) authenticated with `gh auth login`, or a GitHub token in `ODP_GITHUB_TOKEN`. Discovery uses read-only API requests; the credential must be able to read repository metadata.
+- For GitHub discovery: either GitHub CLI (`gh`) authenticated with `gh auth login`, or a token in `ODP_GITHUB_TOKEN`; it must read repository metadata.
+- For branch-protection inspection: the GitHub credential also needs repository `Administration: read` access. If GitHub denies it, the preflight reports `unverified` and blocks readiness rather than assuming protection.
 
 The package has no runtime Python dependencies declared in `pyproject.toml`.
 

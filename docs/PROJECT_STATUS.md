@@ -20,9 +20,9 @@ requests, CI and releases. See [CENTRAL_HUB_MODEL.md](CENTRAL_HUB_MODEL.md).
 - SQLite grants, approvals, task/workflow state and hash-chained audit records.
 - GET-only GitHub metadata discovery and bounded metadata-only local filesystem discovery.
 - Provider-neutral contracts and versioned registry with atomic batch persistence.
-- GitHub credential status, scan history/completeness, inventory summary, rename detection,
-  export, bounded portfolio-wide immutable-revision inspection, secret-pattern redaction
-  and source-linked context-packet generation.
+- GitHub credential status and read-only default-branch protection preflight; scan
+  history/completeness, inventory summary, rename detection, export, bounded portfolio-wide
+  immutable-revision inspection, secret-pattern redaction and source-linked context packets.
 - Evidence-backed project knowledge, agent/task/approval foundations, execution
   reconciliation, health checks, backups and non-destructive restore.
 - Ruff, strict source mypy, full-suite coverage and adversarial/property test layers
@@ -38,8 +38,8 @@ Measured locally on 2026-11-11 after the current changes:
 - `ruff check src tests`: pass.
 - `mypy src/odp_core`: pass, no issues in 20 source files.
 - `PYTHONPATH=src coverage run --source=src/odp_core -m unittest discover -s tests`:
-  270 tests passed.
-- `coverage report --fail-under=90`: pass at 90% total coverage.
+  286 tests passed.
+- `coverage report --fail-under=90`: pass at 90.27% total coverage.
 
 The code-hardening commit `b545882` passed all CI gates in run
 [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615).
@@ -48,12 +48,13 @@ Ubuntu 24.04 runner. Follow-up commit `994e7ac` passed run
 [43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897).
 Monotonic-deadline commit `97b5bd7` passed run
 [43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328).
-The owner-bound grant-revocation fix and first-run portfolio workflow changes are locally
-verified but remain uncommitted and have no remote CI result. The latest live read-only
-GitHub scan returned 26 repositories on one page with zero warnings. A bounded inspection
-created packets for all 26; one packet is marked incomplete because the safety budget
-prevented reading every selected file. The local inventory and packets are ignored under
-`data/`; rerun discovery and inspection to refresh them.
+The last pushed tip `a67fbe1` failed its GitHub coverage-floor step; formatting, lint,
+type-checking and test execution passed. This branch adds regression coverage and the
+read-only branch-protection preflight; local verification is green, and its commit will
+receive a fresh Actions run. The live inventory returned 26 repositories; all 26 packets
+were generated, with one explicitly incomplete under the content budget. A live protection
+check reported the default branch as unprotected but could not read settings with the
+current credential, so its result was `unverified` and it did not authorize any write.
 
 ## Not delivered as complete workflows
 

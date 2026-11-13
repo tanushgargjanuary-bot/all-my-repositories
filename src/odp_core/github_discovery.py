@@ -29,6 +29,10 @@ class RateLimitError(DiscoveryError):
     pass
 
 
+class GitHubPermissionError(DiscoveryError):
+    """GitHub authenticated the request but denied access to a protected resource."""
+
+
 @dataclass(frozen=True, slots=True)
 class DiscoveryResult:
     repositories: tuple[dict[str, Any], ...]
@@ -114,6 +118,204 @@ class GitHubReadOnlyClient:
             "credential_identity": self.credential_identity(),
         }
 
+    def check_default_branch_protection(self, full_name: str) -> dict[str, Any]:
+        """Read protection settings; never enables or performs a write operation.
+
+        A branch is considered ready for a future draft-PR pipeline only when classic
+        protection demonstrably requires a review and status checks, enforces rules for
+        administrators, and blocks force-pushes and deletion. Ruleset visibility is
+        reported separately; ruleset-only protection is not treated as a verified pass.
+        """
+        if not self._valid_full_name(full_name):
+            raise ValueError("repository must be OWNER/REPOSITORY")
+        owner, name = full_name.split("/", 1)
+        repo_url = f"{API_ROOT}/repos/{quote(owner, safe='')}/{quote(name, safe='')}"
+        repository, _ = self._get_json(repo_url)
+        if not isinstance(repository, dict):
+            raise DiscoveryError("GitHub returned an invalid repository response")
+        branch = repository.get("default_branch")
+        if (
+            not isinstance(branch, str)
+            or not branch
+            or len(branch) > 255
+            or any(ord(char) < 32 or ord(char) == 127 for char in branch)
+        ):
+            raise DiscoveryError("GitHub returned an invalid default branch name")
+        branch_path = quote(branch, safe="")
+        branch_url = f"{repo_url}/branches/{branch_path}"
+        branch_data, _ = self._get_json(branch_url)
+        if not isinstance(branch_data, dict) or not isinstance(branch_data.get("protected"), bool):
+            raise DiscoveryError("GitHub returned invalid default-branch protection metadata")
+        branch_protected = branch_data["protected"]
+
+        classic_url = branch_url + "/protection"
+        classic = None
+        classic_access = "available"
+        try:
+            classic, _ = self._get_json(classic_url, allow_not_found=True)
+        except GitHubPermissionError:
+            classic_access = "denied"
+
+        rules_url = f"{repo_url}/rules/branches/{branch_path}"
+        rules: list[dict[str, Any]] | None = None
+        ruleset_access = "available"
+        try:
+            rules_payload, _ = self._get_json(rules_url, allow_not_found=True)
+        except GitHubPermissionError:
+            rules_payload = None
+            ruleset_access = "denied"
+        if ruleset_access == "available":
+            if rules_payload is None:
+                rules = []
+            elif isinstance(rules_payload, list) and all(
+                isinstance(item, dict) and isinstance(item.get("type"), str)
+                for item in rules_payload
+            ):
+                rules = rules_payload
+            else:
+                raise DiscoveryError("GitHub returned invalid branch-ruleset data")
+
+        result: dict[str, Any] = {
+            "repository": full_name,
+            "default_branch": branch,
+            "branch_api_protected": branch_protected,
+            "classic_protection_access": classic_access,
+            "ruleset_visibility": ruleset_access,
+            "ruleset_rule_types": sorted({item["type"] for item in rules or []}),
+            "requirements": {},
+            "preflight": "unverified",
+            "blocking_reasons": [],
+            "write_operations_enabled": False,
+            "scope_note": (
+                "Read-only diagnostic only. A passing preflight is not authorization to write, "
+                "push, open a pull request, merge, or deploy."
+            ),
+        }
+
+        if classic_access == "denied":
+            result["blocking_reasons"] = [
+                (
+                    "Classic branch-protection details were denied; request repository "
+                    "Administration: read permission or verify settings manually."
+                )
+            ]
+            return result
+        if classic is None:
+            if not branch_protected and rules == []:
+                result["preflight"] = "blocked"
+                result["blocking_reasons"] = [
+                    (
+                        f"Default branch {branch!r} has no visible classic protection "
+                        "or applicable rulesets."
+                    )
+                ]
+            elif rules is None:
+                result["blocking_reasons"] = [
+                    (
+                        "Classic protection is absent and ruleset visibility is unavailable; "
+                        "protection cannot be verified."
+                    )
+                ]
+            else:
+                result["blocking_reasons"] = [
+                    (
+                        "Protection may be supplied by a ruleset, but this preflight does not "
+                        "verify ruleset bypass actors or treat ruleset-only settings as a pass."
+                    )
+                ]
+            return result
+        if not isinstance(classic, dict):
+            raise DiscoveryError("GitHub returned invalid classic branch-protection data")
+        if not branch_protected:
+            result["blocking_reasons"] = [
+                (
+                    "Branch metadata says the default branch is not protected, but the protection "
+                    "endpoint returned settings; refusing to infer a safe state."
+                )
+            ]
+            return result
+
+        checks = classic.get("required_status_checks")
+        if checks is None:
+            check_count = 0
+        elif isinstance(checks, dict):
+            contexts = checks.get("contexts", [])
+            named_checks = checks.get("checks", [])
+            if contexts is None:
+                contexts = []
+            if named_checks is None:
+                named_checks = []
+            if (
+                not isinstance(contexts, list)
+                or not all(isinstance(context, str) and context for context in contexts)
+                or not isinstance(named_checks, list)
+                or not all(
+                    isinstance(check, dict)
+                    and isinstance(check.get("context"), str)
+                    and check["context"]
+                    for check in named_checks
+                )
+            ):
+                raise DiscoveryError("GitHub returned malformed required-status-check settings")
+            check_count = len(contexts) + len(named_checks)
+        else:
+            raise DiscoveryError("GitHub returned malformed required-status-check settings")
+
+        reviews = classic.get("required_pull_request_reviews")
+        if reviews is None:
+            approval_count = 0
+        elif isinstance(reviews, dict):
+            approval_count = reviews.get("required_approving_review_count", 0)
+            if (
+                isinstance(approval_count, bool)
+                or not isinstance(approval_count, int)
+                or approval_count < 0
+            ):
+                raise DiscoveryError("GitHub returned malformed required-review settings")
+        else:
+            raise DiscoveryError("GitHub returned malformed required-review settings")
+
+        def enabled(name: str) -> bool | None:
+            setting = classic.get(name)
+            if not isinstance(setting, dict) or not isinstance(setting.get("enabled"), bool):
+                return None
+            return cast(bool, setting["enabled"])
+
+        admins_enforced = enabled("enforce_admins")
+        force_pushes_allowed = enabled("allow_force_pushes")
+        deletions_allowed = enabled("allow_deletions")
+        requirements = {
+            "required_approval_count": approval_count,
+            "review_required": approval_count >= 1,
+            "required_status_check_count": check_count,
+            "status_checks_required": check_count > 0,
+            "administrators_enforced": admins_enforced is True,
+            "force_pushes_blocked": force_pushes_allowed is False,
+            "deletions_blocked": deletions_allowed is False,
+        }
+        result["requirements"] = requirements
+        failures = [
+            name
+            for name, passed in (
+                ("at least one approving review is required", requirements["review_required"]),
+                (
+                    "at least one required status check is configured",
+                    requirements["status_checks_required"],
+                ),
+                ("rules are enforced for administrators", requirements["administrators_enforced"]),
+                ("force pushes are disabled", requirements["force_pushes_blocked"]),
+                ("branch deletion is disabled", requirements["deletions_blocked"]),
+            )
+            if not passed
+        ]
+        result["preflight"] = "ready" if not failures else "blocked"
+        result["blocking_reasons"] = failures
+        if rules is None:
+            result["ruleset_note"] = (
+                "Applicable rulesets could not be inspected with this credential."
+            )
+        return result
+
     COMMIT_SHA_LENGTH = 40
     _HEX_DIGITS = frozenset("0123456789abcdef")
 
@@ -156,7 +358,7 @@ class GitHubReadOnlyClient:
         except URLError as exc:
             raise DiscoveryError("GitHub network request failed") from exc
 
-    def _get_json(self, url: str) -> tuple[Any, dict[str, str]]:
+    def _get_json(self, url: str, *, allow_not_found: bool = False) -> tuple[Any, dict[str, str]]:
         parsed = urlparse(url)
         if parsed.scheme != "https" or parsed.hostname != "api.github.com":
             raise DiscoveryError("refused non-GitHub API URL")
@@ -188,9 +390,16 @@ class GitHubReadOnlyClient:
                         delay = 1
                     time.sleep(delay)
                     continue
-            if status in (401,):
+            if status == 401:
                 raise DiscoveryError("GitHub authentication failed; check token validity")
+            if status == 403:
+                raise GitHubPermissionError(
+                    "GitHub denied access to this resource; repository administration read "
+                    "permission may be required"
+                )
             if status == 404:
+                if allow_not_found:
+                    return None, response_headers
                 raise DiscoveryError("GitHub resource was not found or is not accessible")
             raise DiscoveryError(f"GitHub API returned HTTP {status}")
         raise RateLimitError("GitHub rate limit reached")

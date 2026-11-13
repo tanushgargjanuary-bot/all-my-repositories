@@ -99,8 +99,8 @@ Local commands and observed results:
 | Formatting | `ruff format --check src tests` | Pass |
 | Lint | `ruff check src tests` | Pass |
 | Strict typing | `mypy src/odp_core` | Pass; no issues in 20 source files |
-| Full tests and coverage collection | `PYTHONPATH=src .venv/bin/coverage run --source=src/odp_core -m unittest discover -s tests` | 270 tests passed |
-| Coverage threshold | `coverage report --fail-under=90` | Pass; 90% total |
+| Full tests and coverage collection | `PYTHONPATH=src .venv/bin/coverage run --source=src/odp_core -m unittest discover -s tests` | 286 tests passed |
+| Coverage threshold | `coverage report --fail-under=90` | Pass; 90.27% total |
 
 The execution-service suite tests approval binding/replay, identity and resource scope,
 expiry, idempotency, cost budgets, resource locks, adapter failures, failed verification,
@@ -117,12 +117,15 @@ The CI workflow installs the pinned development tools and runs formatting, Ruff,
 mypy, all tests under coverage and the 90% floor. The code-hardening commit
 `b545882` passed GitHub Actions run [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615), including every gate. The workflow was then refreshed to current SHA-pinned Node 24 actions and a fixed Ubuntu 24.04 runner. Follow-up commit `994e7ac` passed all gates in run [43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897). Monotonic-deadline follow-up commit `97b5bd7` passed CI run
 [43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328).
-Owner-bound revocation, first-run workflow, portfolio-inspection and GitHub connection
-status changes have local verification but are uncommitted and have no remote CI result.
-Live read-only inventory scans returned 26 repositories on one page with no warnings.
-Source packets were generated for all 26; one was explicitly marked incomplete by the
-content budget. No production write was made. The latest complete local run passes 270
-unittest/pytest cases with 87 subtests and reports 90% total coverage.
+Owner-bound revocation, first-run workflow, portfolio inspection and GitHub connection
+status changes have local verification. The latest pushed tip `a67fbe1` failed only its
+remote coverage-floor step; this branch now passes locally with 286 unittest cases and
+90.27% total coverage, and will receive a new CI run after commit/push. A live branch
+protection preflight confirmed the default branch API flag is false but could not read
+protection settings with the current credential; it returned `unverified` and enabled no
+writes. Live inventory scans returned 26 repositories with no warnings. All 26 source
+packets were generated; one was explicitly incomplete under the content budget. No
+production write was made.
 
 ## 7. Remaining implementation plan
 

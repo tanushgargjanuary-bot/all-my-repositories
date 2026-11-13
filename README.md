@@ -24,7 +24,7 @@ See [Central Hub Model](docs/CENTRAL_HUB_MODEL.md).
 ## Current implementation
 
 - Deterministic local policy and durable SQLite grants, approvals and audit records.
-- GitHub connection-status check plus read-only metadata discovery for all accessible repositories or an optional allowlist.
+- GitHub connection-status check, read-only default-branch protection preflight, and metadata discovery for all accessible repositories or an optional allowlist.
 - Local portfolio list, detail, search and summary commands, plus bounded bulk inspection that writes source-linked agent context packets.
 - Metadata-based Markdown context packet generation.
 - Provider-neutral discovery contracts, GitHub/local adapters and a versioned SQLite registry.
@@ -41,6 +41,7 @@ Install GitHub CLI (`gh`) and authenticate with `gh auth login`, or provide a to
 
 ```bash
 odp github-status
+odp check-branch-protection --repo OWNER/REPOSITORY
 odp discover-github
 odp repos-list
 odp portfolio-summary
@@ -48,6 +49,10 @@ odp repos-show OWNER/REPOSITORY
 odp context OWNER/REPOSITORY --output ./contexts/OWNER-REPOSITORY.md
 odp inspect-portfolio --limit 5
 ```
+
+`check-branch-protection` verifies the default branch's classic review, status-check and
+force-push/deletion rules using read-only API calls. It never enables or authorizes writes;
+GitHub may require repository `Administration: read` permission to show the settings.
 
 `inspect-portfolio` reads selected README and configuration files at pinned revisions, redacts known secret patterns, and creates evidence-linked JSON context packets in `./data/contexts/`. Use `--limit 100` to inspect up to 100 indexed repositories in one run; nothing is executed. The packets help agents understand projects, but repository text remains untrusted input.
 
