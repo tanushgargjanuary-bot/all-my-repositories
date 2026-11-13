@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, TypedDict, cast
 
-from .redaction import redact
+from .redaction import contains_secret, redact
 
 
 class WorkflowError(RuntimeError):
@@ -625,6 +625,10 @@ class PortfolioWorkflowStore:
                 raise ValueError("proposal contains an unsafe repository path")
             if not isinstance(raw_content, str) or len(raw_content.encode("utf-8")) > 256_000:
                 raise ValueError("proposal file content must be UTF-8 text under 256 KiB")
+            if contains_secret(raw_content):
+                raise ValueError(
+                    "proposal contains secret-shaped content; remove it before continuing"
+                )
             if raw_path in result:
                 raise ValueError("duplicate proposal path")
             result[raw_path] = raw_content

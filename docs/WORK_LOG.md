@@ -307,3 +307,15 @@ Inspect current discovery and registry code, then implement complete read-only a
 - The previous pushed tip failed the remote coverage floor. Commit `20704e6` clears it;
   GitHub Actions run [43444753173](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43444753173)
   passed every configured gate.
+
+## 2026-11-11 — Reject secret-shaped proposal content
+
+- The next cross-repository workflow slice rejects proposed patch contents that match
+  the repository's existing secret-shaped-content patterns before database persistence
+  or local workspace materialisation. Error text does not include the matching value.
+- Added regression coverage for both entry points and documented the limits: pattern
+  checks are a guardrail, not a comprehensive secret scanner; no provider writes were
+  added or enabled.
+- Verification is pending GitHub Actions for the pushed commit. Per owner preference,
+  quality tests are not being run in a terminal; use the repository Actions GUI to inspect
+  automated checks.

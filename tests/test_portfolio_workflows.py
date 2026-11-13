@@ -557,6 +557,29 @@ class PortfolioWorkflowTests(unittest.TestCase):
                 now=NOW,
             )
 
+    def test_secret_shaped_patch_is_rejected_before_persistence_or_materialisation(self):
+        task_id = self.task()
+        secret_value = "do-not-store-this-value"
+        with self.assertRaisesRegex(ValueError, "secret-shaped") as raised:
+            self.store.submit_proposal(
+                task_id=task_id,
+                agent_id="agent-1",
+                resource_id="repo-1",
+                base_revision="base-sha-1",
+                patch={"config.py": f'API_TOKEN = "{secret_value}"\\n'},
+                now=NOW,
+            )
+        self.assertNotIn(secret_value, str(raised.exception))
+        with self.store._connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM proposals").fetchone()[0], 0)
+
+        manager = WorkspaceManager(Path(self.tmp.name) / "secret-workspaces")
+        with self.assertRaisesRegex(ValueError, "secret-shaped"):
+            manager.materialise(
+                "task-1", "proposal-1", {"config.py": f'API_TOKEN = "{secret_value}"'}
+            )
+        self.assertFalse((Path(self.tmp.name) / "secret-workspaces" / "task-1").exists())
+
     def test_workspace_bounds_and_symlink_traversal_are_rejected(self):
         with self.assertRaises(ValueError):
             WorkspaceManager(self.tmp.name, max_files=0)
