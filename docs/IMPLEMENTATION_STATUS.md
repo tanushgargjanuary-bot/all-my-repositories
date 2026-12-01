@@ -13,11 +13,15 @@
 
 ## Phase 2 — Read-only resource discovery
 - GET-only GitHub repository metadata client.
-- Explicit repository allowlist required before persistence.
+- Optional `--allow` allowlist; without it the scan is bounded by what the credential can
+  already see. Partial results are labelled partial and never treated as an inventory.
 - Pagination host validation, bounded page count and rate-limit partial-result reporting.
 - CLI refresh workflow using a separate provider-neutral registry.
 - Legacy GitHub-specific SQLite resource registry retained for compatibility.
-- Private resources classified as confidential. All resources remain disabled.
+- Private resources classified as confidential.
+- Resources enter the security store only through `odp sync-security`, which registers
+  them *inactive*; activation is an explicit operator decision and registration is not
+  authorisation.
 - No source code import, mirroring or external write operation.
 
 ## Phase 8 — Provider integrations (initial)

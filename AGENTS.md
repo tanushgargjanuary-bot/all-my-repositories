@@ -69,6 +69,9 @@ Target repositories remain authoritative for their own source code and provider 
 - If a change cannot be made safely on `main`, stop and explain the blocker.
 - Re-fetch immediately before commit and use expected-SHA protection. If it fails, stop and inspect the new head.
 - Historical branches are not sources of truth. Inspect unique changes before cleanup.
+- Agent sessions may be asked to work on a designated branch instead (for example
+  `arena/<id>-all-my-repositories`). In that case work on that branch only, do not touch
+  `main`, and let the owner merge; the rules above about history rewriting still apply.
 
 ## Mandatory safety rules
 

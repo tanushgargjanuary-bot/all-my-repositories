@@ -37,21 +37,35 @@ Activate the virtual environment:
 source .venv/bin/activate
 ```
 
-Install the package:
+Install the package with its dev tools (the test suite needs `hypothesis`, and `make
+check` needs `ruff`, `mypy` and `coverage`, all of which live in the `dev` extra):
 ```bash
 python -m pip install --upgrade pip
-python -m pip install -e .
+python -m pip install -e ".[dev]"
 ```
 
-Check the CLI:
+Check the CLI and create the local stores:
 ```bash
 odp --help
+odp config      # effective environment, limits and database paths
+odp init        # creates every store the documented workflows expect
 ```
+
+`odp config` prints where each database will live; `odp init` creates those files with
+owner-only permissions. Both are safe to re-run.
 
 ## 2. Run tests
 
 ```bash
+make check      # formatting, lint, strict typing, coverage floors
+```
+
+or the individual steps:
+
+```bash
 PYTHONPATH=src python -m unittest discover -s tests -v
+PYTHONPATH=src python -m coverage run --source=src/odp_core -m unittest discover -s tests
+python -m coverage report --fail-under=90
 ```
 
 PowerShell:
@@ -62,10 +76,15 @@ python -m unittest discover -s tests -v
 
 ## 3. Create a safe local workspace
 
-Keep databases and backups outside source-control paths where practical. The example below uses `var/` and `backups/`. Check the repository's ignore rules before creating real data.
+`odp init` does this for you: it creates the data directory (mode `0700`) and every
+store inside it (mode `0600`) using the paths from `odp config`. Set `ODP_DATA_DIR` or
+pass `--data-dir` to choose a different location. Backups should live outside
+source-control paths.
 
 ```bash
-mkdir -p var backups
+odp init                    # ./data by default
+odp init --data-dir ./var   # or an explicit directory
+mkdir -p backups
 ```
 
 Do not commit SQLite databases, tokens, local project paths or backup snapshots.
@@ -111,7 +130,18 @@ By default, discovery requests all repositories visible to that credential and s
 
 ## 6. Inspect local database health and backups
 
-Read [CLI_REFERENCE.md](CLI_REFERENCE.md) for exact arguments. The health and backup commands require each database to be named explicitly. Restore writes to a new directory and does not overwrite live files.
+Read [CLI_REFERENCE.md](CLI_REFERENCE.md) for exact arguments. `odp health`,
+`odp consistency` and `odp backup` default to the stores under `ODP_DATA_DIR`; name a
+database explicitly only when you are inspecting a different installation. Restore
+writes to a new directory and does not overwrite live files.
+
+```bash
+odp health
+odp consistency          # cross-store drift; exits 2 when the installation disagrees
+odp backup --output backups/snapshot-001
+odp verify-backup backups/snapshot-001
+odp restore backups/snapshot-001 --output recovery/snapshot-001
+```
 
 ## 7. Understand what you have
 

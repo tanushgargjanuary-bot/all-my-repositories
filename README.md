@@ -11,7 +11,13 @@ The goal is to make this repository the central place to:
 - delegate, inspect, approve and verify work across repositories;
 - audit every controlled action.
 
-**Current reality:** This repository can build a local, read-only inventory of GitHub repositories visible to a credential you configure, then list, search and summarize it. The live inventory here has 26 repositories, and source context packets were generated for all 26; one packet is marked incomplete because of safe read limits. Rerun discovery and inspection to refresh. This does not link those repositories to this GitHub repository, enable account-wide control, or automatically synchronize future changes.
+**Current reality:** This repository can build a local, read-only inventory of GitHub
+repositories visible to a credential you configure, then list, search, summarise and
+inspect it, and it can record scoped agent grants, approvals and an audit trail. The
+state of the last live scan is recorded in [Project Status](docs/PROJECT_STATUS.md)
+rather than here, because it changes independently of the code. Discovery does not link
+those repositories to this GitHub repository, enable account-wide control, or
+automatically synchronize future changes.
 
 ## Architecture rule
 
@@ -24,6 +30,10 @@ See [Central Hub Model](docs/CENTRAL_HUB_MODEL.md).
 ## Current implementation
 
 - Deterministic local policy and durable SQLite grants, approvals and audit records.
+- Code-defined approval exemptions: a grant can opt in to a safe read, never exempt a
+  high-risk action from approval (see [ADR 0007](docs/decisions/0007-code-defined-approval-exemptions.md)).
+- `odp init` / `odp config` / `odp sync-security` for a first-run that works, and
+  `odp consistency` for cross-store drift detection.
 - GitHub connection-status check, read-only default-branch protection preflight, and metadata discovery for all accessible repositories or an optional allowlist.
 - Local portfolio list, detail, search and summary commands, plus bounded bulk inspection that writes source-linked agent context packets.
 - Metadata-based Markdown context packet generation.
@@ -40,6 +50,8 @@ See [Central Hub Model](docs/CENTRAL_HUB_MODEL.md).
 Install GitHub CLI (`gh`) and authenticate with `gh auth login`, or provide a token via `ODP_GITHUB_TOKEN`. Then, from this repository:
 
 ```bash
+odp config          # show the effective environment, limits and database paths
+odp init            # create every local store the commands below expect
 odp github-status
 odp check-branch-protection --repo OWNER/REPOSITORY
 odp discover-github
@@ -66,15 +78,26 @@ odp repos-export --format csv --output ./exports/inventory.csv
 
 A partial scan reports warnings and must not be treated as a complete inventory. Only a complete scan reconciles renames; partial scans never infer deletion. Use `odp --help` for command options and [CLI Reference](docs/CLI_REFERENCE.md) for details.
 
+Once the inventory exists, register its resources in the security store so that grants
+can reference them. Registration is not authorisation: resources are registered
+**inactive**, and an inactive resource denies every task until an owner activates it.
+
+```bash
+odp sync-security               # register inventory resources (inactive)
+odp sync-security --activate    # explicit operator decision to allow grants to match
+odp consistency                 # verify the stores agree; exits non-zero on drift
+```
+
 ## Install and test
 
 ```bash
-python -m pip install -e .
+python -m pip install -e ".[dev]"    # dev extra: ruff, mypy, coverage, hypothesis
 odp --help
-PYTHONPATH=src python -m unittest discover -s tests -v
+make check                           # formatting, lint, strict typing, coverage floors
 ```
 
-See [Getting Started](docs/GETTING_STARTED.md).
+`make check` runs the same gates as CI. See [Getting Started](docs/GETTING_STARTED.md)
+and [Contributing](CONTRIBUTING.md).
 
 ## New-agent handoff
 
@@ -91,12 +114,17 @@ Use [Session State Template](docs/SESSION_STATE_TEMPLATE.md) for substantial wor
 
 ## Operations quick start
 
+Paths below come from `ODP_DATA_DIR` (default `./data`) and are created by `odp init`.
+Every operational command defaults to those paths, so the flags are only needed when
+pointing at a different store.
+
 ```bash
-odp health --db security=var/security.sqlite3 --db resources=var/resources.sqlite3
-odp backup --db security=var/security.sqlite3 --db resources=var/resources.sqlite3 --output backups/snapshot-001
+odp health --db security=data/security.sqlite3 --db registry=data/portfolio.sqlite3
+odp backup --db security=data/security.sqlite3 --db registry=data/portfolio.sqlite3 --output backups/snapshot-001
 odp verify-backup backups/snapshot-001
 odp restore backups/snapshot-001 --output recovery/snapshot-001
-odp consistency --security-db var/security.sqlite3 --registry-db var/registry.sqlite3 --orchestration-db var/orchestration.sqlite3 --intelligence-db var/intelligence.sqlite3
+odp consistency
+odp resolve-action --action-id ACTION --outcome succeeded --observed-revision SHA --evidence "provider record" --operator-id local-admin
 ```
 
 Protect operational databases and backups with OS permissions and encrypted storage.

@@ -29,12 +29,16 @@ This document describes current technical boundaries. It is not a statement that
 - Provider APIs may not expose all settings or historical data.
 - A modular monolith still needs strict boundaries and tests.
 
-## Current implementation limits at 2026-11-11 audit
+## Current implementation limits at 2026-12-01 audit
 
 - Local Python application code and SQLite stores exist. This is not a blank repository.
 - Deterministic policy, durable security/approval foundations, discovery adapters, project intelligence foundations, agent/task orchestration foundations and local operations code exist.
-- GitHub discovery is read-only and currently filters repositories through an explicit allowlist. It is not yet a usable full-account inventory workflow.
-- No live complete GitHub inventory scan is recorded.
+- GitHub discovery is read-only. It scans every repository visible to the configured
+  credential, or an explicit `--allow` subset when one is supplied. Completeness is
+  recorded per scan; a partial scan is labelled partial and never treated as a full
+  inventory.
+- The last live scan is recorded in `PROJECT_STATUS.md`. An inventory is a point-in-time
+  observation and is never refreshed automatically.
 - The provider-neutral registry stores observations; it does not discover resources by itself.
 - Project profiles do not automatically inspect source trees, dependencies, tests, CI or security posture.
 - No production identity provider or session management exists.
@@ -45,8 +49,20 @@ This document describes current technical boundaries. It is not a statement that
 - No production sandbox, production provider write adapter, secret manager or production deployment exists.
 - No external AI agent runtime is established as a complete delegated workflow.
 - No network API, dashboard, scheduler, background worker, remote backup or alert delivery exists.
-- All discovered resources remain disabled.
-- The provider-neutral registry remains separate from the legacy GitHub registry. No destructive migration has occurred.
+- Discovered resources are registered *inactive* in the security store by
+  `odp sync-security`; an inactive resource denies every task until an owner activates it
+  (`--activate`). This is a deliberate default, not a missing feature.
+- Approval exemptions are code-defined. A grant can opt in to a safe read action, but
+  never to `merge`, `deploy_production`, `delete_resource`, `change_permissions` or
+  `change_security_settings` (`docs/decisions/0007-*`).
+- Adapter retries are bounded (three attempts, 1s/2s/4s) and refuse redirects, so a
+  provider-side redirect cannot carry the token to another host.
+- The provider-neutral registry remains separate from the legacy
+  `resource_registry.py`, which is retained for its tests only. No destructive migration
+  has occurred; new work uses `ProviderRegistry`.
+- The in-memory `PolicyEngine` is the reference implementation of the rules, not a
+  runtime path: the durable `SecureAuthorizer` is what the execution service calls. Both
+  now read the same `models.AUTOMATIC_ACTIONS` constant.
 
 ## Evidence rule
 

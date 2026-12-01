@@ -26,10 +26,10 @@ The audited tree contains these implementation modules under `src/odp_core/`:
 | `cli.py` | Local command-line entry points | Implemented local CLI. Not a GUI or hosted service. |
 | `config.py` | Configuration handling | Foundation; inspect exact settings before extending. |
 | `models.py` | Shared data models | Implemented model layer. |
-| `policy.py` | Deterministic policy checks | Local policy foundation. Not a complete deployed identity/security service. |
-| `secure_authorizer.py` | Durable authorisation and approval checks | Local authorisation component. Depends on trusted caller identity and external key handling. |
+| `policy.py` | Deterministic policy checks | **Reference implementation**, not the runtime path. The executable definition of the rules: approval requirements, data-class ceilings, cost budgets, single-use approvals. `SecureAuthorizer` is what `ExecutionService` calls. Both read `models.AUTOMATIC_ACTIONS`, and `tests/test_durable_security.py::test_both_engines_agree_on_every_action` fails if they diverge. |
+| `secure_authorizer.py` | Durable authorisation and approval checks | **Runtime path.** Reads grants, resources and signed approvals from `SecurityStore`. A grant may opt in to a safe automatic action but can never exempt a high-risk one (ADR 0007). Depends on trusted caller identity and external key handling. |
 | `security_store.py` | SQLite grants, approvals and audit records | Local persistence. Does not provide host authentication or protected key lifecycle. |
-| `audit.py` | Audit-related functionality | Local audit support; hash chaining is not immutable against privileged database access. |
+| `audit.py` | Audit adapter for the in-memory policy engine | **Development/test counterpart** of `SecurityStore.append_audit`: sinks are pluggable and the write happens before the decision is returned, so no authoriser can return silently. Production writes go to the hash-chained audit log in the security store; that chain is not immutable against privileged database access. |
 | `resource_registry.py` | Legacy GitHub-oriented resource registry | Exists. Kept separate from provider-neutral registry. |
 | `github_discovery.py` | GET-only GitHub metadata and bounded source-inspection client | Supports optional allowlisting, account-visible paginated discovery and immutable-SHA-bounded file inspection. Live provider behavior has not been verified. |
 | `local_discovery.py` | Local filesystem metadata scanner | Implemented bounded metadata scan. Not a hardened sandbox. |

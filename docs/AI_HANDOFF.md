@@ -152,9 +152,10 @@ Historical implementation commits and investigations are recorded in `docs/WORK_
 
 From the repository root:
 ```bash
-python -m pip install -e .
-PYTHONPATH=src python -m unittest discover -s tests -v
+python -m pip install -e ".[dev]"   # the dev extra carries hypothesis, ruff, mypy, coverage
+make check                          # the same gates as CI
 odp --help
+odp init                            # creates every store the documented commands expect
 ```
 
 Use temporary directories and disposable databases for operational command tests. Do not point restore or destructive experiments at live data.

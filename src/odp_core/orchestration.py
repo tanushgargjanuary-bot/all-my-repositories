@@ -180,6 +180,14 @@ class OrchestrationStore:
               resource_id TEXT PRIMARY KEY, action_id TEXT NOT NULL UNIQUE,
               acquired_at TEXT NOT NULL
             );
+            -- An action abandoned mid-flight leaves provider state unknown. Only an
+            -- operator who has independently checked the provider may close it, and only
+            -- once: the primary key makes a second resolution impossible.
+            CREATE TABLE IF NOT EXISTS operator_resolutions (
+              action_id TEXT PRIMARY KEY, outcome TEXT NOT NULL,
+              observed_revision TEXT NOT NULL, evidence TEXT NOT NULL,
+              operator_id TEXT NOT NULL, resolved_at TEXT NOT NULL
+            );
             """)
 
     def _connect(self) -> sqlite3.Connection:
@@ -191,6 +199,12 @@ class OrchestrationStore:
         return db
 
     def register_agent(self, spec: AgentRegistration, now: datetime | None = None) -> None:
+        """Insert or update an agent registration.
+
+        Registration deliberately does **not** touch ``status``. Re-registering an agent
+        with an updated capability or limit set must not resurrect an agent that an owner
+        disabled; only :meth:`set_agent_status` may change lifecycle state.
+        """
         _bounded_strings(spec.capabilities, "capabilities")
         _bounded_strings(spec.actions, "actions")
         _bounded_strings(spec.resource_ids, "resource_ids")
@@ -215,7 +229,7 @@ class OrchestrationStore:
               capabilities=excluded.capabilities,actions=excluded.actions,
               resource_ids=excluded.resource_ids,max_cost_units=excluded.max_cost_units,
               max_runtime_seconds=excluded.max_runtime_seconds,
-              max_concurrency=excluded.max_concurrency,status=excluded.status,
+              max_concurrency=excluded.max_concurrency,
               updated_at=excluded.updated_at""",
                 (
                     spec.agent_id,
@@ -326,7 +340,10 @@ class OrchestrationStore:
             )
             db.commit()
         updated = self.get_task(task_id)
-        assert updated is not None
+        if updated is None:
+            # Unreachable while the row is inside the same transaction, but an assert here
+            # would silently disappear under `python -O` and return None to a typed caller.
+            raise TaskConflict("task vanished after transition")
         return updated
 
     def reserve_action(
@@ -384,6 +401,85 @@ class OrchestrationStore:
                 "INSERT INTO resource_locks VALUES(?,?,?)", (resource_id, action_id, _time(now))
             )
             db.commit()
+
+    def recoverable_action(self, action_id: str) -> dict[str, Any] | None:
+        """Read-only view of an action awaiting operator reconciliation.
+
+        Returns ``None`` when the action does not exist, is not in
+        ``reconciliation_required``, or no longer holds the matching resource lock.
+        """
+        with closing(self._connect()) as db:
+            row = db.execute(
+                "SELECT action_id,task_id,resource_id,status FROM action_runs WHERE action_id=?",
+                (action_id,),
+            ).fetchone()
+            if row is None or row["status"] != "reconciliation_required":
+                return None
+            lock = db.execute(
+                "SELECT resource_id FROM resource_locks WHERE action_id=?", (action_id,)
+            ).fetchone()
+        if lock is None or lock["resource_id"] != row["resource_id"]:
+            return None
+        return {
+            "action_id": row["action_id"],
+            "task_id": row["task_id"],
+            "resource_id": row["resource_id"],
+            "status": row["status"],
+        }
+
+    def resolve_action(
+        self,
+        *,
+        action_id: str,
+        outcome: str,
+        observed_revision: str,
+        evidence: str,
+        operator_id: str,
+        now: datetime,
+    ) -> dict[str, Any]:
+        """Record an operator-verified outcome for an abandoned action, in one transaction.
+
+        Validation, the resolution record, the terminal status and the lock release are
+        atomic, so two operators cannot both close the same action and a resolution can
+        never leave the lock behind.
+        """
+        if outcome not in {"succeeded", "failed"}:
+            raise ValueError("outcome must be succeeded or failed")
+        stamp = _time(now)
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row = db.execute(
+                    "SELECT task_id,resource_id,status FROM action_runs WHERE action_id=?",
+                    (action_id,),
+                ).fetchone()
+                if row is None or row["status"] != "reconciliation_required":
+                    raise TaskConflict("action is not awaiting reconciliation")
+                lock = db.execute(
+                    "SELECT resource_id FROM resource_locks WHERE action_id=?", (action_id,)
+                ).fetchone()
+                if lock is None or lock["resource_id"] != row["resource_id"]:
+                    raise TaskConflict("expected resource lock is missing or inconsistent")
+                db.execute(
+                    "INSERT INTO operator_resolutions VALUES(?,?,?,?,?,?)",
+                    (action_id, outcome, observed_revision, evidence, operator_id, stamp),
+                )
+                db.execute(
+                    "UPDATE action_runs SET status=?,updated_at=? WHERE action_id=?",
+                    (outcome, stamp, action_id),
+                )
+                db.execute("DELETE FROM resource_locks WHERE action_id=?", (action_id,))
+                db.commit()
+            except BaseException:
+                db.rollback()
+                raise
+        return {
+            "action_id": action_id,
+            "task_id": row["task_id"],
+            "resource_id": row["resource_id"],
+            "outcome": outcome,
+            "resolved_at": stamp,
+        }
 
     def finish_action(
         self,
@@ -447,6 +543,21 @@ class TaskManager:
         if "owner" not in principal.roles:
             raise AuthenticationError("owner role required")
         self.store.register_agent(spec, now)
+
+    def set_agent_status(
+        self,
+        credential: str,
+        agent_id: str,
+        status: AgentStatus,
+        now: datetime | None = None,
+    ) -> None:
+        """Owner-only kill switch. Disabling an agent stops all further execution."""
+        principal = self._principal(credential)
+        if "owner" not in principal.roles:
+            raise AuthenticationError("owner role required")
+        if not isinstance(status, AgentStatus):
+            raise TypeError("status must be an AgentStatus")
+        self.store.set_agent_status(agent_id, status, now)
 
     def create_task(
         self,
@@ -675,11 +786,15 @@ class ExecutionService:
             deadline,
             threading.Event(),
         )
+        dispatched = False
         try:
             # Every deadline decision uses the caller-supplied clock so a single
             # execution never mixes injected and wall-clock time.
             if time.monotonic() >= monotonic_deadline:
                 raise TimeoutError("task deadline reached")
+            # From here on the provider may have observed a request. Only failures past
+            # this line leave external state unknown; anything earlier is a clean failure.
+            dispatched = True
             result = adapter.execute(context, payload)
             if context.cancellation.is_set() or time.monotonic() >= monotonic_deadline:
                 raise TimeoutError("adapter exceeded task deadline or was cancelled")
@@ -690,9 +805,7 @@ class ExecutionService:
             if not adapter.verify(context, result):
                 raise PolicyDenied("independent_result_verification_failed")
             evidence_hash = "sha256:" + hashlib.sha256(canonical_json(result)).hexdigest()
-            self.store.finish_action(
-                action_id, "succeeded", result, evidence_hash, datetime.now(UTC)
-            )
+            self.store.finish_action(action_id, "succeeded", result, evidence_hash, current)
             self.security.append_audit(
                 {
                     "actor_id": principal.subject,
@@ -702,21 +815,26 @@ class ExecutionService:
                     "action_id": action_id,
                     "decision": "executed",
                     "outcome": "succeeded",
+                    "dispatched": True,
                     "evidence_hash": evidence_hash,
-                    "occurred_at": _time(datetime.now(UTC)),
+                    "occurred_at": _time(current),
                 }
             )
             return ActionResult(action_id, "succeeded", result, True, evidence_hash)
         except Exception as exc:
             digest = "sha256:" + hashlib.sha256(str(exc).encode()).hexdigest()
+            # A failure before dispatch changed nothing externally: release the lock and
+            # record a plain failure. A failure after dispatch leaves provider state
+            # unknown, so the lock is retained and an operator must reconcile it.
+            status = "reconciliation_required" if dispatched else "failed"
             try:
                 self.store.finish_action(
                     action_id,
-                    "reconciliation_required",
-                    {"error_type": type(exc).__name__},
+                    status,
+                    {"error_type": type(exc).__name__, "dispatched": dispatched},
                     digest,
-                    datetime.now(UTC),
-                    release_lock=False,
+                    current,
+                    release_lock=not dispatched,
                 )
             finally:
                 self.security.append_audit(
@@ -727,9 +845,10 @@ class ExecutionService:
                         "action": action,
                         "action_id": action_id,
                         "decision": "executed",
-                        "outcome": "failed",
+                        "outcome": status,
+                        "dispatched": dispatched,
                         "error_type": type(exc).__name__,
-                        "occurred_at": _time(datetime.now(UTC)),
+                        "occurred_at": _time(current),
                     }
                 )
             raise

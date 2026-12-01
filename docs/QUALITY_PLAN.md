@@ -99,8 +99,10 @@ Local commands and observed results:
 | Formatting | `ruff format --check src tests` | Pass |
 | Lint | `ruff check src tests` | Pass |
 | Strict typing | `mypy src/odp_core` | Pass; no issues in 20 source files |
-| Full tests and coverage collection | `PYTHONPATH=src .venv/bin/coverage run --source=src/odp_core -m unittest discover -s tests` | 286 tests passed |
-| Coverage threshold | `coverage report --fail-under=90` | Pass; 90.27% total |
+| Full tests and coverage collection | `PYTHONPATH=src .venv/bin/coverage run --source=src/odp_core -m unittest discover -s tests` | 324 tests passed across 19 modules |
+| Coverage threshold | `coverage report --fail-under=90` | Pass; 92% total |
+| Security-module floors | `coverage report --include='*/secure_authorizer.py'` etc. (see `Makefile: gates`) | Pass; `secure_authorizer` 100%, `security_store` 97%, `policy` 92%, `orchestration` 89%, `redaction` 91% |
+| One-command gate | `make check` | Pass; runs the same steps as CI |
 
 The execution-service suite tests approval binding/replay, identity and resource scope,
 expiry, idempotency, cost budgets, resource locks, adapter failures, failed verification,
@@ -114,14 +116,15 @@ contracts, GitHub transport/rate-limit errors, cross-store invariants, workflow 
 expiry, workspace path safety and inspection bounds.
 
 The CI workflow installs the pinned development tools and runs formatting, Ruff, strict
-mypy, all tests under coverage and the 90% floor. The code-hardening commit
+mypy, all tests under coverage, the 90% floor, the per-module security floors and a CLI
+smoke test on Python 3.11 and 3.12. The code-hardening commit
 `b545882` passed GitHub Actions run [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615), including every gate. The workflow was then refreshed to current SHA-pinned Node 24 actions and a fixed Ubuntu 24.04 runner. Follow-up commit `994e7ac` passed all gates in run [43159480897](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159480897). Monotonic-deadline follow-up commit `97b5bd7` passed CI run
 [43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328).
 Owner-bound revocation, first-run workflow, portfolio inspection, GitHub connection
 status and branch-protection preflight are locally verified. The pushed commit `20704e6`
 passed GitHub Actions run [43444753173](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43444753173),
 including formatting, lint, strict typing, tests and the coverage floor. The local suite
-passes 286 unittest cases at 90.27% total coverage. A live branch-protection preflight
+passes 324 unittest cases at 92% total coverage. A live branch-protection preflight
 reported the default branch API flag as false but could not read settings with the current
 credential, so returned `unverified` and enabled no writes. Live inventory scans returned
 26 repositories with no warnings. All 26 source packets were generated; one was explicitly

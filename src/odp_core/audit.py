@@ -1,3 +1,16 @@
+"""Audit adapter for the in-memory policy engine.
+
+This is the development and test counterpart of ``SecurityStore.append_audit``: it shows
+that both allow and deny decisions must be recorded *before* the result is returned, with
+pluggable sinks. The runtime path is the durable one: ``ExecutionService`` writes to the
+hash-chained audit log in the security store. Nothing in production calls this module.
+
+Keeping it alive is deliberate. It is the executable statement of the rule "an
+authorisation engine must not be able to return without writing an audit record", and the
+parity test in ``tests/test_security_claims.py`` uses it to prove the two engines reach
+the same verdict for every action.
+"""
+
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
@@ -39,6 +52,7 @@ def record_decision(
     resource_id: str,
     action: str,
     decision: PolicyDecision,
+    now: datetime | None = None,
 ) -> None:
     sink.write(
         AuditEvent(
@@ -48,7 +62,7 @@ def record_decision(
             action=action,
             allowed=decision.allowed,
             reason_code=decision.reason_code,
-            occurred_at=datetime.now(UTC),
+            occurred_at=now or datetime.now(UTC),
         )
     )
 
@@ -61,6 +75,7 @@ class Authorizer:
         self._audit_sink = audit_sink
 
     def authorize(self, request: ActionRequest, now: datetime | None = None) -> PolicyDecision:
+        """Evaluate, audit, then raise. The audit write happens before any exception."""
         decision = self._policy_engine.evaluate(request, now)
         record_decision(
             self._audit_sink,
@@ -69,6 +84,7 @@ class Authorizer:
             request.resource.resource_id,
             request.action.value,
             decision,
+            now,
         )
         if not decision.allowed:
             raise PolicyDenied(f"{decision.reason_code}: {decision.message}")

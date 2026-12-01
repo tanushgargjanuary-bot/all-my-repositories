@@ -6,6 +6,7 @@ Use this page to find the correct source of project context. The source code and
 
 | Document | Read when |
 |---|---|
+| [Contributing](../CONTRIBUTING.md) | Local gate (`make check`), engineering rules, review and reporting expectations. |
 | [Continuation context](CONTINUATION_CONTEXT.md) | Canonical project state, owner expectations, decisions, limitations and next milestone. |
 | [New agent startup prompt](NEXT_AGENT_PROMPT.md) | Copy-ready instructions for a new AI coding agent. |
 | [Agent operating protocol](AGENT_OPERATING_PROTOCOL.md) | Session lifecycle, evidence labels, failures, decisions and handoff rules. |
@@ -16,6 +17,7 @@ Use this page to find the correct source of project context. The source code and
 | [AI handoff](AI_HANDOFF.md) | Full project handoff. |
 | [Product specification](PRODUCT_SPEC.md) | Product outcomes and acceptance criteria. |
 | [Implementation audit](IMPLEMENTATION_AUDIT.md) | What actually exists. |
+| [Implementation status](IMPLEMENTATION_STATUS.md) | Phase-by-phase record of what exists, in short form. |
 | [Project status](PROJECT_STATUS.md) | Current delivery state. |
 | [Agent readiness](AGENT_READINESS.md) | Current measured handoff, limitations and next safe actions. |
 | [Quality plan](QUALITY_PLAN.md) | Quality acceptance criteria, gates, evidence and remaining plan. |
@@ -64,6 +66,7 @@ Use this page to find the correct source of project context. The source code and
 - [Decision 0004 — Durable local security store](decisions/0004-durable-local-security-store.md)
 - [Decision 0005 — Evidence-backed project intelligence](decisions/0005-evidence-backed-project-intelligence.md)
 - [Decision 0006 — Agent tasks and controlled execution](decisions/0006-agent-task-and-controlled-execution.md)
+- [Decision 0007 — Code-defined approval exemptions](decisions/0007-code-defined-approval-exemptions.md)
 
 ## Registry and external inventory
 

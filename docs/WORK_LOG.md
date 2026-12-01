@@ -2,6 +2,26 @@
 
 This log records durable project milestones and handoff-relevant corrections. It is not a transcript of private chat.
 
+## 2026-12-01 — Security-boundary and operability hardening
+
+- Full repository review produced 15 ranked findings plus smaller defects; all were fixed,
+  tested and documented in the same pass.
+- Closed a real approval bypass: a grant's `automatic_actions` could exempt `merge` and
+  other high-risk actions from human approval. Exemptions are now code-defined and
+  intersected with the grant, and `put_grant` refuses unsafe rows (ADR 0007).
+- Fixed disabled-agent resurrection on re-registration, `Authorization` forwarding on
+  GitHub redirects, the `"\n" in login` control-character check, pre-dispatch failures
+  holding resource locks, missing adapter retries, `consistency_check` querying a
+  non-existent table, and redaction gaps.
+- Made the documented workflow runnable from a clean checkout: `odp init`, `odp config`,
+  `odp sync-security`, defaulted paths for `health`/`backup`/`consistency`, and a
+  production guard for an implicit data directory.
+- Added `Makefile`, pre-commit, editorconfig, CONTRIBUTING, LICENSE, ADR 0007, a Python
+  matrix with pip caching and per-module coverage floors in CI, and corrected the
+  documentation drift (CI timeout, test counts, status pages, index).
+- Local result: 324 tests pass; 92% total coverage; `secure_authorizer` 100%,
+  `security_store` 97%; ruff format/lint and strict mypy clean; `make check` green.
+
 ## 2026-11-11 — Grant-owner authorization review
 
 - Manual security review found `PortfolioWorkflowStore.revoke_access` accepted an

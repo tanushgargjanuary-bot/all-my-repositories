@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import uuid
@@ -46,6 +47,13 @@ def _nonempty_text(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _data_class(value: object) -> str:
+    """Validate a host-supplied classification. Unknown classes fail closed."""
+    if not isinstance(value, str) or value not in PortfolioWorkflowStore.DATA_CLASSES:
+        raise WorkflowError(f"host returned an invalid data classification: {value!r}")
+    return value
+
+
 def _now(value: datetime | None = None) -> str:
     current = value or datetime.now(UTC)
     if current.tzinfo is None or current.utcoffset() is None:
@@ -80,10 +88,27 @@ class PortfolioWorkflowStore:
     # than surfacing a raw "no such table" later.
     _USER_VERSION = SCHEMA_VERSION * 100 + 1
 
-    def __init__(self, path: str | Path):
+    DATA_CLASSES = frozenset({"public", "internal", "confidential", "restricted"})
+
+    def __init__(
+        self,
+        path: str | Path,
+        *,
+        data_class_of: Callable[[str], str] | None = None,
+    ):
+        """Open the store.
+
+        ``data_class_of`` is the trusted host's classification lookup for a resource ID.
+        Grants are scoped by data class, so the class must come from the host and never
+        from the caller's request. When no resolver is supplied every resource is treated
+        as ``internal``, which is the narrowest class ordinary tasks may use; a host that
+        models confidential resources must supply the resolver or those grants can never
+        match.
+        """
         self.path = str(path)
         if self.path == ":memory:":
             raise ValueError("workflow store requires a file-backed SQLite database")
+        self._data_class_of = data_class_of or (lambda _resource_id: "internal")
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -508,6 +533,9 @@ class PortfolioWorkflowStore:
             )
             db.commit()
 
+    def _class_of(self, resource_id: str) -> str:
+        return _data_class(self._data_class_of(resource_id))
+
     def check_access(
         self,
         *,
@@ -566,7 +594,7 @@ class PortfolioWorkflowStore:
                         agent_id=agent_id,
                         resource_id=resource_id,
                         action="local_analysis",
-                        data_class="internal",
+                        data_class=self._class_of(resource_id),
                         now=now,
                     ):
                         raise ScopeDenied(
@@ -658,7 +686,7 @@ class PortfolioWorkflowStore:
             agent_id=agent_id,
             resource_id=resource_id,
             action="create_draft",
-            data_class="internal",
+            data_class=self._class_of(resource_id),
             now=now,
         ):
             raise ScopeDenied("agent lacks create_draft grant for this resource")
@@ -722,7 +750,7 @@ class PortfolioWorkflowStore:
         if not owner_id or not 1 <= ttl_seconds <= 3600:
             raise ValueError("owner identity or approval lifetime is invalid")
         stamp = now or datetime.now(UTC)
-        expiry = stamp.replace(microsecond=stamp.microsecond) + timedelta(seconds=ttl_seconds)
+        expiry = stamp + timedelta(seconds=ttl_seconds)
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
@@ -785,7 +813,7 @@ class PortfolioWorkflowStore:
                 agent_id=row["agent_id"],
                 resource_id=row["resource_id"],
                 action="modify_external",
-                data_class="internal",
+                data_class=self._class_of(row["resource_id"]),
                 now=stamp,
             ):
                 db.rollback()
@@ -832,11 +860,20 @@ class PortfolioWorkflowStore:
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                db.execute(
+                changed = db.execute(
                     "UPDATE proposals SET status='applied',applied_at=?,result_json=?"
                     " WHERE proposal_id=? AND status='applying'",
                     (_now(stamp), _json(result), proposal_id),
-                )
+                ).rowcount
+                if changed != 1:
+                    # Another actor moved the proposal out of 'applying' while the provider
+                    # call was in flight. Never write an "applied" audit event that the
+                    # status column contradicts.
+                    db.rollback()
+                    raise WorkflowError(
+                        "proposal left the applying state during the provider call; "
+                        "reconcile provider state before retrying"
+                    )
                 self._audit(
                     db,
                     {
@@ -982,9 +1019,32 @@ class WorkspaceManager:
             temporary = target.with_name(target.name + ".odp-tmp")
             if temporary.exists() or temporary.is_symlink():
                 raise WorkflowError("workspace temporary path already exists")
-            temporary.write_text(content, encoding="utf-8", newline="")
+            # Force the bytes to disk before the rename. A rename is atomic, but without
+            # the fsync a crash can leave the packet name pointing at a zero-length file,
+            # and the packet index would then reference evidence that does not exist.
+            with temporary.open("w", encoding="utf-8", newline="") as handle:
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
             temporary.replace(target)
+            _sync_directory(parent)
         return workspace
+
+
+def _sync_directory(directory: Path) -> None:
+    """Persist a rename on POSIX; a no-op where directories cannot be fsynced."""
+    if os.name != "posix":
+        return
+    try:
+        descriptor = os.open(directory, os.O_RDONLY)
+    except OSError:  # pragma: no cover - platform without directory handles
+        return
+    try:
+        os.fsync(descriptor)
+    except OSError:  # pragma: no cover - filesystems that refuse directory fsync
+        pass
+    finally:
+        os.close(descriptor)
 
 
 # Bounded, static repository intelligence. The caller supplies a tree and a read-only
@@ -1197,7 +1257,15 @@ def inspect_repository_tree(
             skipped.append("content budget exceeded: " + item["path"])
             incomplete = True
             continue
-        content_value: object = read_file(item["path"])
+        try:
+            content_value: object = read_file(item["path"])
+        except (OSError, ValueError, UnicodeError) as exc:
+            # One unreadable file (binary content, a provider that refuses large blobs, a
+            # decode error) must not discard the whole repository's inspection. Record it
+            # and mark the packet incomplete, exactly like a skipped oversize file.
+            skipped.append(f"unreadable file ({type(exc).__name__}): " + item["path"])
+            incomplete = True
+            continue
         if not isinstance(content_value, str):
             skipped.append("non-text file: " + item["path"])
             incomplete = True

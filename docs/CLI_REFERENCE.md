@@ -23,14 +23,71 @@ The CLI emits JSON for operational results. Errors are written to stderr with th
 
 A successful exit code does not prove a live provider inventory is complete unless the command's output and provider evidence confirm it.
 
+### Environment
+
+| Variable | Effect |
+|---|---|
+| `ODP_ENV` | `development` (default), `test` or `production`. In `production` the CLI refuses to run without an explicit `ODP_DATA_DIR`. |
+| `ODP_LOG_LEVEL` | `DEBUG`, `INFO` (default), `WARNING`, `ERROR`, `CRITICAL`. Invalid values are a configuration error (exit 2). |
+| `ODP_DATA_DIR` | Directory holding every store. Default `./data`. |
+| `ODP_MAX_TASK_SECONDS` | Per-task timeout applied by the orchestration API. |
+| `ODP_MAX_TASK_COST_UNITS` | Per-task cost budget applied by the orchestration API. |
+| `ODP_GITHUB_TOKEN` | Read-only GitHub credential; falls back to `gh auth token` and `GITHUB_TOKEN`. |
+
+`odp config` prints the effective values and the resolved database paths.
+
+## config
+
+Print the effective environment, limits and database paths.
+
+```bash
+odp config
+```
+
+Reads the same `Settings` object the rest of the CLI builds from, so it is the fastest way
+to confirm why a command is looking at an unexpected database.
+
+## init
+
+Create the data directory and every store the documented workflows expect.
+
+```bash
+odp init
+odp init --data-dir ./var
+```
+
+- Creates `security`, `registry`, `workflow`, `orchestration` and `intelligence` stores.
+- Directory mode `0700`, file mode `0600` on POSIX.
+- Idempotent: existing stores are reported as `(present)` and left untouched.
+- Prints the next commands to run.
+
+## sync-security
+
+Register the resources in a discovery inventory in the security store, so that grants can
+reference them.
+
+```bash
+odp sync-security
+odp sync-security --db var/portfolio.sqlite3 --security-db var/security.sqlite3
+odp sync-security --activate
+```
+
+- Reads the inventory from the `registry` store and writes to the `security` store.
+- Resources are registered **inactive** by default. An inactive resource denies every
+  task; `--activate` is the explicit operator decision to allow grants to match it.
+- Registration is not authorisation: no grant is created and no approval is implied.
+- Fails with exit 2 and a hint to run `discover-github` when the inventory is missing.
+
 ## health
 
 Check named SQLite databases.
 
 ```bash
-odp health --db security=var/security.sqlite3 --db resources=var/resources.sqlite3
+odp health
+odp health --db security=var/security.sqlite3 --db registry=var/portfolio.sqlite3
 ```
 
+- With no `--db`, checks the `security` and `registry` stores under `ODP_DATA_DIR`.
 - Repeat `--db` for each database.
 - Each value must use `NAME=PATH`.
 - Database names must be unique and non-empty.
@@ -74,7 +131,8 @@ odp restore backups/snapshot-001 --output recovery/snapshot-001
 Inspect cross-store consistency.
 
 ```bash
-odp consistency --security-db var/security.sqlite3 --registry-db var/registry.sqlite3 --orchestration-db var/orchestration.sqlite3 --intelligence-db var/intelligence.sqlite3
+odp consistency
+odp consistency --security-db var/security.sqlite3 --registry-db var/portfolio.sqlite3 --orchestration-db var/orchestration.sqlite3 --intelligence-db var/intelligence.sqlite3
 ```
 
 This is a read-only inspection. It does not repair records or choose which store is authoritative when records disagree.
@@ -84,7 +142,7 @@ This is a read-only inspection. It does not repair records or choose which store
 Record an operator-verified outcome for an interrupted action.
 
 ```bash
-odp resolve-action --security-db var/security.sqlite3 --orchestration-db var/orchestration.sqlite3 --action-id action_ID --outcome succeeded --observed-revision provider-revision --evidence "provider audit event reference" --operator-id local-admin
+odp resolve-action --action-id action_ID --outcome succeeded --observed-revision provider-revision --evidence "provider audit event reference" --operator-id local-admin
 ```
 
 Required fields:

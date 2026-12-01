@@ -26,6 +26,7 @@ from odp_core.portfolio_workflows import (
     PortfolioWorkflowStore,
     ScopeDenied,
     WorkflowError,
+    WorkspaceManager,
     build_context_packet,
     inspect_repository_tree,
 )
@@ -166,6 +167,17 @@ class SecretRedactionClaimTests(unittest.TestCase):
         "url-creds": "postgres://user:p4ssw0rd@db.internal:5432/app",
         "assignment": 'password = "hunter2hunter2"',
         "yaml-assignment": "  DATABASE_PASSWORD: s3cr3t-value-here",
+        "quoted-with-spaces": 'client_secret = "two words here"',
+        "single-quoted": "api_key: 'more than one word'",
+        "gitlab": "glpat-" + "A1b2C3d4e5" * 3,
+        "azure-storage": "AccountKey=" + "A1b2C3d4e5" * 6 + "==",
+        "npm": "npm_" + "A1b2C3d4e5" * 4,
+        "huggingface": "hf_" + "A1b2C3d4e5" * 4,
+        "sendgrid": "SG." + "A1b2C3d4e5" * 2 + "." + "A1b2C3d4e5" * 4,
+        "twilio": "SK" + "ab12cd34" * 4,
+        "private-key-unterminated": (
+            "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n(truncated before END)"
+        ),
     }
 
     def test_every_secret_shape_is_redacted(self):
@@ -241,6 +253,65 @@ class SecretRedactionClaimTests(unittest.TestCase):
         self.assertEqual(redacted, bare)
         # But the same value assigned to a key IS caught, which is the realistic case.
         self.assertTrue(contains_secret("AWS_SECRET_ACCESS_KEY=" + bare))
+
+    def test_unterminated_private_key_is_redacted_to_the_end_of_the_document(self):
+        """A truncated key file must not leak because the END marker was cut off."""
+        text = "notes\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEA\n"
+        redacted, labels = redact(text)
+        self.assertIn("private-key-unterminated", labels)
+        self.assertNotIn("b3BlbnNzaC1rZXktdjEA", redacted)
+        self.assertIn("notes", redacted, "content before the header stays readable")
+
+    def test_quoted_assignment_keeps_its_quoting_style(self):
+        redacted, labels = redact('password = "two words"')
+        self.assertEqual(labels, ("generic-assignment",))
+        self.assertEqual(redacted, 'password = "[REDACTED]"')
+        redacted, labels = redact("api_key: 'two words'")
+        self.assertEqual(redacted, "api_key: '[REDACTED]'")
+
+    def test_workspace_writes_are_durable_before_the_rename(self):
+        """The packet index must never reference evidence that a crash left empty."""
+        writes = []
+        real_fsync = os.fsync
+
+        def tracking_fsync(descriptor):
+            writes.append(descriptor)
+            return real_fsync(descriptor)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("odp_core.portfolio_workflows.os.fsync", tracking_fsync):
+                workspace = WorkspaceManager(Path(tmp) / "ws").materialise(
+                    "task-1", "proposal-1", {"packets/a.json": '{"ok": true}'}
+                )
+            self.assertTrue(writes, "workspace writes must fsync before the rename")
+            self.assertEqual((workspace / "packets" / "a.json").read_text(), '{"ok": true}')
+            self.assertEqual(sorted(p.name for p in workspace.iterdir()), ["packets"])
+            self.assertEqual(sorted(p.name for p in (workspace / "packets").iterdir()), ["a.json"])
+
+    def test_undecodable_selected_file_is_skipped_without_losing_the_repository(self):
+        """One binary file in a tree must not discard the whole inspection."""
+        readme = "env:\n  TOKEN: placeholder-value\n"
+
+        def read_file(path):
+            if path == "values.yaml":
+                raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+            return readme
+
+        snapshot = inspect_repository_tree(
+            [
+                blob("README.md", size=len(readme)),
+                blob("values.yaml", size=10),
+            ],
+            read_file,
+            revision=SHA,
+        )
+        self.assertIn("README.md", snapshot["files"])
+        self.assertNotIn("values.yaml", snapshot["files"])
+        self.assertTrue(snapshot["content_incomplete"])
+        self.assertTrue(
+            any("unreadable file" in reason for reason in snapshot["skipped_reasons"]),
+            snapshot["skipped_reasons"],
+        )
 
     def test_contains_secret_helper(self):
         self.assertTrue(contains_secret("AKIAIOSFODNN7EXAMPLE"))

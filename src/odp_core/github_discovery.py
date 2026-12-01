@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 API_ROOT = "https://api.github.com"
 MAX_RESPONSE_BYTES = 5_000_000
@@ -31,6 +31,10 @@ class RateLimitError(DiscoveryError):
 
 class GitHubPermissionError(DiscoveryError):
     """GitHub authenticated the request but denied access to a protected resource."""
+
+
+class TransientDiscoveryError(DiscoveryError):
+    """A retryable transport failure: timeout, DNS, connection reset or 5xx response."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +59,7 @@ class GitHubReadOnlyClient:
         max_pages: int = 10,
         timeout: int = 10,
         credential_source: str | None = None,
+        sleep: Callable[[float], None] | None = None,
     ):
         if credential_source not in {None, "github-cli"}:
             raise ValueError("unsupported credential source")
@@ -72,6 +77,7 @@ class GitHubReadOnlyClient:
         self._max_pages = max_pages
         self._timeout = timeout
         self._credential_source = credential_source
+        self._sleep = sleep or (lambda seconds: time.sleep(seconds))
 
     def credential_identity(self) -> str:
         """Non-secret description of the credential scope, safe for scan history.
@@ -108,7 +114,12 @@ class GitHubReadOnlyClient:
         if not isinstance(payload, dict):
             raise DiscoveryError("GitHub returned an invalid authenticated-user response")
         login = payload.get("login")
-        if not isinstance(login, str) or not login or len(login) > 39 or "\\n" in login:
+        if (
+            not isinstance(login, str)
+            or not login
+            or len(login) > 39
+            or any(ord(character) < 32 or ord(character) == 127 for character in login)
+        ):
             raise DiscoveryError("GitHub returned an invalid authenticated-user identity")
         scope_header = headers.get("X-OAuth-Scopes", "")
         scopes = [scope.strip() for scope in scope_header.split(",") if scope.strip()]
@@ -341,22 +352,46 @@ class GitHubReadOnlyClient:
     def _http_get(
         self, url: str, headers: dict[str, str], timeout: int
     ) -> tuple[int, dict[str, str], bytes]:
-        # The URL scheme and host are validated by _get_json() before this is reached, so
-        # only https://api.github.com can arrive here. urlopen is intentional.
+        # The URL scheme and host are validated by _get_json() before this is reached.
+        # Redirects are refused rather than followed: urllib re-sends every request header
+        # (including Authorization) to the redirect target, which would route the token to
+        # a host this class never validated.
         req = Request(url, headers=headers, method="GET")  # noqa: S310
         try:
-            with urlopen(req, timeout=timeout) as response:  # noqa: S310
+            with self._open(req, timeout) as response:
                 body = response.read(MAX_RESPONSE_BYTES + 1)
                 if len(body) > MAX_RESPONSE_BYTES:
                     raise DiscoveryError("GitHub response exceeded the 5 MB safety limit")
-                return response.status, dict(response.headers), body
+                return int(response.status), dict(response.headers), body
         except HTTPError as exc:
             body = exc.read(MAX_RESPONSE_BYTES + 1)
             if len(body) > MAX_RESPONSE_BYTES:
                 raise DiscoveryError("GitHub response exceeded the 5 MB safety limit") from exc
             return exc.code, dict(exc.headers), body
-        except URLError as exc:
-            raise DiscoveryError("GitHub network request failed") from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            raise TransientDiscoveryError("GitHub network request failed") from exc
+
+    def _open(self, request: Request, timeout: int) -> Any:
+        """Perform one HTTP GET. Separate so tests can substitute a fake response."""
+        return self._opener().open(request, timeout=timeout)
+
+    @staticmethod
+    def _opener() -> Any:
+        """A urllib opener that refuses redirects instead of forwarding the token."""
+
+        class _NoRedirect(HTTPRedirectHandler):
+            def redirect_request(
+                self,
+                req: Request,
+                fp: Any,
+                code: int,
+                msg: str,
+                headers: Any,
+                newurl: str,
+            ) -> None:
+                raise DiscoveryError("refused a redirect from the GitHub API")
+
+        return build_opener(_NoRedirect)
 
     def _get_json(self, url: str, *, allow_not_found: bool = False) -> tuple[Any, dict[str, str]]:
         parsed = urlparse(url)
@@ -367,8 +402,18 @@ class GitHubReadOnlyClient:
             "X-GitHub-Api-Version": "2022-11-28",
             "Authorization": "Bearer " + self._token,
         }
-        for attempt in range(3):
-            status, response_headers, body = self._transport(url, headers, self._timeout)
+        attempts = 3
+        for attempt in range(attempts):
+            last_attempt = attempt == attempts - 1
+            try:
+                status, response_headers, body = self._transport(url, headers, self._timeout)
+            except TransientDiscoveryError:
+                # Timeouts, DNS failures, connection resets and 5xx responses are worth a
+                # bounded retry: one blip must not discard a hundred-repository run.
+                if last_attempt:
+                    raise
+                self._sleep(self._backoff(attempt))
+                continue
             if not isinstance(body, bytes):
                 raise DiscoveryError("GitHub returned a non-byte response body")
             if len(body) > MAX_RESPONSE_BYTES:
@@ -378,17 +423,24 @@ class GitHubReadOnlyClient:
                     return json.loads(body.decode("utf-8")), response_headers
                 except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                     raise DiscoveryError("GitHub returned invalid JSON") from exc
+            if status in (500, 502, 503, 504):
+                if last_attempt:
+                    raise TransientDiscoveryError(
+                        f"GitHub API returned HTTP {status} after {attempts} attempts"
+                    )
+                self._sleep(self._backoff(attempt))
+                continue
             if status in (403, 429):
                 remaining = response_headers.get("X-RateLimit-Remaining")
                 retry_after = response_headers.get("Retry-After")
-                if remaining == "0" or status == 429:
-                    if attempt == 2:
+                # A 403 with Retry-After and quota remaining is GitHub's *secondary* rate
+                # limit. It is retryable, and must not be reported as a permission denial.
+                exhausted = remaining == "0" or status == 429
+                secondary = retry_after is not None and not exhausted
+                if exhausted or secondary:
+                    if last_attempt:
                         raise RateLimitError("GitHub rate limit reached; discovery is incomplete")
-                    try:
-                        delay = min(5, max(0, int(retry_after or "1")))
-                    except ValueError:
-                        delay = 1
-                    time.sleep(delay)
+                    self._sleep(self._retry_delay(retry_after, attempt))
                     continue
             if status == 401:
                 raise DiscoveryError("GitHub authentication failed; check token validity")
@@ -403,6 +455,18 @@ class GitHubReadOnlyClient:
                 raise DiscoveryError("GitHub resource was not found or is not accessible")
             raise DiscoveryError(f"GitHub API returned HTTP {status}")
         raise RateLimitError("GitHub rate limit reached")
+
+    @staticmethod
+    def _backoff(attempt: int) -> float:
+        """Deterministic, bounded exponential backoff: 1s, 2s, 4s."""
+        return float(min(2**attempt, 4))
+
+    @staticmethod
+    def _retry_delay(retry_after: str | None, attempt: int) -> float:
+        try:
+            return float(min(30, max(0, int(retry_after or "1"))))
+        except (TypeError, ValueError):
+            return float(min(2**attempt, 4))
 
     @staticmethod
     def _next_link(link_header: str) -> str | None:

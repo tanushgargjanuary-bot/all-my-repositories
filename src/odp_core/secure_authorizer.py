@@ -1,4 +1,14 @@
-"""Durable authorisation boundary for actions that require human approval."""
+"""Durable authorisation boundary for actions that require human approval.
+
+Two rules keep this boundary honest:
+
+* the *classification* of a resource is read from the security store, never from the
+  caller, so a request cannot downgrade what it is touching;
+* the set of actions that may proceed without approval is defined in code
+  (``models.AUTOMATIC_ACTIONS``). A grant may opt in to a subset of that set, but it can
+  never extend it, because grant rows are data and data must not be able to lift an
+  approval requirement.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +16,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .errors import PolicyDenied
+from .models import AUTOMATIC_ACTIONS
 from .security_store import SecurityStore, request_digest
 
 
@@ -66,7 +77,14 @@ class SecureAuthorizer:
                 payload=payload,
                 cost_units=cost_units,
             )
-            if action not in set(grant.get("automatic_actions", [])):
+            # Intersect the grant's opt-in list with the code-defined safe set. An action
+            # outside that set always needs approval, whatever the grant claims.
+            automatic = {
+                str(candidate)
+                for candidate in grant.get("automatic_actions", [])
+                if str(candidate) in AUTOMATIC_ACTIONS
+            }
+            if action not in automatic:
                 if not approval:
                     raise PolicyDenied("approval_required")
                 ok = self.store.consume_approval(

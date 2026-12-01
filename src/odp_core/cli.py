@@ -6,14 +6,18 @@ import argparse
 import csv
 import io
 import json
+import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from .config import Settings
 from .discovery_adapters import GitHubDiscoveryAdapter, LocalFilesystemDiscoveryAdapter
+from .errors import ConfigurationError, ODPError
 from .github_discovery import (
     DiscoveryError,
     GitHubPermissionError,
@@ -29,23 +33,44 @@ from .operations import (
     restore_backup,
     verify_backup,
 )
+from .orchestration import OrchestrationStore
 from .portfolio_workflows import (
     PortfolioWorkflowStore,
     ScopeDenied,
     WorkflowError,
     build_context_packet,
 )
+from .project_intelligence import ProjectIntelligenceStore
 from .provider_registry import ProviderRegistry, ResourceRow
+from .security_store import SecurityStore
 
 
 class CliUsageError(ValueError):
     """Operator input error. Reported as a usage failure, never as a traceback."""
 
 
-def _data_file(filename: str) -> str:
+LOGGER = logging.getLogger("odp_core.cli")
+
+#: Databases an operator installation is expected to have. ``odp init`` creates them and
+#: every default path below is derived from the same data directory, so the documented
+#: operational workflow (init -> discover -> sync-security -> consistency) runs as written.
+STORE_FILES = {
+    "security": "security.sqlite3",
+    "registry": "portfolio.sqlite3",
+    "workflow": "workflows.sqlite3",
+    "orchestration": "orchestration.sqlite3",
+    "intelligence": "intelligence.sqlite3",
+}
+
+
+def _settings(environ: dict[str, str] | None = None) -> Settings:
+    return Settings.from_env(environ)
+
+
+def _data_file(filename: str, settings: Settings | None = None) -> str:
     """Use one local data directory so ordinary portfolio commands need no path flags."""
-    configured = os.environ.get("ODP_DATA_DIR", "./data").strip() or "./data"
-    return str(Path(configured).expanduser() / filename)
+    configured = settings or _settings()
+    return str(configured.data_dir.expanduser() / filename)
 
 
 def _github_credential(environment_name: str) -> tuple[str, str | None]:
@@ -98,6 +123,14 @@ EXPORT_FIELDS = (
 )
 
 
+def _default_databases(settings: Settings) -> dict[str, Path]:
+    """The stores `odp init` creates and that health/backup default to."""
+    return {
+        "security": Path(_data_file(STORE_FILES["security"], settings)),
+        "registry": Path(_data_file(STORE_FILES["registry"], settings)),
+    }
+
+
 def _databases(values: list[str]) -> dict[str, Path]:
     result = {}
     for value in values:
@@ -110,31 +143,64 @@ def _databases(values: list[str]) -> dict[str, Path]:
     return result
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(settings: Settings | None = None) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="odp", description="Personal Digital Operations Platform")
     commands = parser.add_subparsers(dest="command", required=True)
-    portfolio_db = _data_file("portfolio.sqlite3")
-    workflow_db = _data_file("workflows.sqlite3")
+    resolved = settings or _settings()
+    portfolio_db = _data_file("portfolio.sqlite3", resolved)
+    workflow_db = _data_file("workflows.sqlite3", resolved)
+    security_db = _data_file(STORE_FILES["security"], resolved)
+    orchestration_db = _data_file(STORE_FILES["orchestration"], resolved)
+    intelligence_db = _data_file(STORE_FILES["intelligence"], resolved)
+
+    commands.add_parser("config", help="show the effective configuration and default paths")
+    init = commands.add_parser(
+        "init", help="create the local SQLite stores and print the paths to use"
+    )
+    init.add_argument("--data-dir", help=f"directory to initialise (default: {resolved.data_dir})")
+    sync = commands.add_parser(
+        "sync-security",
+        help="register inventory resources in the security store so grants can reference them",
+    )
+    sync.add_argument("--db", default=portfolio_db, help="provider registry to read")
+    sync.add_argument("--security-db", default=security_db, help="security store to update")
+    sync.add_argument(
+        "--activate",
+        action="store_true",
+        help="mark resources active (default: registered but inactive, which denies all access)",
+    )
     health = commands.add_parser("health", help="check SQLite database integrity")
-    health.add_argument("--db", action="append", required=True, metavar="NAME=PATH")
+    health.add_argument(
+        "--db",
+        action="append",
+        metavar="NAME=PATH",
+        help="defaults to the security and registry stores under ODP_DATA_DIR",
+    )
     backup = commands.add_parser("backup", help="create verified SQLite snapshots")
-    backup.add_argument("--db", action="append", required=True, metavar="NAME=PATH")
+    backup.add_argument(
+        "--db",
+        action="append",
+        metavar="NAME=PATH",
+        help="defaults to the security and registry stores under ODP_DATA_DIR",
+    )
     backup.add_argument("--output", required=True)
     verify = commands.add_parser("verify-backup", help="verify a backup manifest and snapshots")
     verify.add_argument("backup_dir")
     restore = commands.add_parser("restore", help="restore into a new directory")
     restore.add_argument("backup_dir")
     restore.add_argument("--output", required=True)
-    consistency = commands.add_parser("consistency", help="inspect cross-store consistency")
-    consistency.add_argument("--security-db", required=True)
-    consistency.add_argument("--registry-db", required=True)
-    consistency.add_argument("--orchestration-db", required=True)
-    consistency.add_argument("--intelligence-db", required=True)
+    consistency = commands.add_parser(
+        "consistency", help="inspect cross-store consistency (read-only)"
+    )
+    consistency.add_argument("--security-db", default=security_db)
+    consistency.add_argument("--registry-db", default=portfolio_db)
+    consistency.add_argument("--orchestration-db", default=orchestration_db)
+    consistency.add_argument("--intelligence-db", default=intelligence_db)
     resolve = commands.add_parser(
         "resolve-action", help="record an operator-verified action outcome"
     )
-    resolve.add_argument("--security-db", required=True)
-    resolve.add_argument("--orchestration-db", required=True)
+    resolve.add_argument("--security-db", default=security_db)
+    resolve.add_argument("--orchestration-db", default=orchestration_db)
     resolve.add_argument("--action-id", required=True)
     resolve.add_argument("--outcome", choices=("succeeded", "failed"), required=True)
     resolve.add_argument("--observed-revision", required=True)
@@ -274,6 +340,117 @@ def build_parser() -> argparse.ArgumentParser:
     context.add_argument("--db", default=portfolio_db)
     context.add_argument("--output", required=True)
     return parser
+
+
+def _config(args: argparse.Namespace) -> int:
+    """Print the effective settings so every ODP_* variable is observable."""
+    settings = _settings()
+    print(
+        json.dumps(
+            {
+                "environment": settings.environment,
+                "log_level": settings.log_level,
+                "data_dir": str(settings.data_dir),
+                "max_task_seconds": settings.max_task_seconds,
+                "max_task_cost_units": settings.max_task_cost_units,
+                "databases": {
+                    name: str(settings.data_dir.expanduser() / filename)
+                    for name, filename in STORE_FILES.items()
+                },
+                "notes": [
+                    "ODP_ENV=production requires an explicit ODP_DATA_DIR.",
+                    (
+                        "The task limits are the defaults the orchestration API applies; "
+                        "no CLI command executes remote actions."
+                    ),
+                ],
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _init(args: argparse.Namespace) -> int:
+    """Create every local store the documented workflows expect."""
+    settings = _settings()
+    data_dir = Path(args.data_dir).expanduser() if args.data_dir else settings.data_dir.expanduser()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    created: dict[str, str] = {}
+    for name, filename in STORE_FILES.items():
+        path = data_dir / filename
+        existed = path.is_file()
+        if name == "security":
+            SecurityStore(path)
+        elif name == "registry":
+            ProviderRegistry(path)
+        elif name == "workflow":
+            PortfolioWorkflowStore(path)
+        elif name == "orchestration":
+            OrchestrationStore(path)
+        elif name == "intelligence":
+            ProjectIntelligenceStore(path)
+        created[name] = f"{path}{'' if existed else ' (created)'}"
+    print(
+        json.dumps(
+            {
+                "data_dir": str(data_dir),
+                "databases": created,
+                "next": [
+                    "odp discover-github",
+                    "odp sync-security",
+                    "odp consistency",
+                ],
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _sync_security(args: argparse.Namespace) -> int:
+    """Mirror inventory resource identities into the security store.
+
+    ``odp consistency`` reports every registry resource that the security store does not
+    know about, because an unregistered resource cannot be granted. This command closes
+    that gap without ever *authorising* anything: resources are registered inactive unless
+    ``--activate`` is passed, so registration stays distinct from permission.
+    """
+    if not Path(args.db).expanduser().is_file():
+        raise CliUsageError("no portfolio inventory found; run `odp discover-github` first")
+    rows = ProviderRegistry(args.db, create=False).list_resources()
+    if not rows:
+        raise CliUsageError(
+            "the portfolio inventory is empty; run `odp discover-github` (or "
+            "`odp discover-local`) against this registry first"
+        )
+    store = SecurityStore(args.security_db)
+    registered = 0
+    for row in rows:
+        store.put_resource(
+            str(row["resource_id"]),
+            str(row["classification"]),
+            active=bool(args.activate),
+        )
+        registered += 1
+    print(
+        json.dumps(
+            {
+                "registry": str(Path(args.db)),
+                "security_db": str(Path(args.security_db)),
+                "resources_registered": registered,
+                "active": bool(args.activate),
+                "note": (
+                    "Registration is not authorisation. Inactive resources deny all task "
+                    "access until an owner activates them."
+                    if not args.activate
+                    else "Resources were marked active; grants still govern every action."
+                ),
+            },
+            indent=2,
+        )
+    )
+    return 0
 
 
 def _discover_local(args: argparse.Namespace) -> int:
@@ -558,6 +735,18 @@ def _inspect_github(args: argparse.Namespace) -> int:
     return 3 if incomplete else 0
 
 
+def _packet_filename(full_name: str, native_id: str) -> str:
+    """Build a safe packet filename from provider-supplied identity.
+
+    GitHub names cannot contain path separators, but the adapter contract is
+    provider-neutral, so anything outside a conservative character set is replaced rather
+    than written into a path.
+    """
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", full_name).strip("-.")[:120] or "repository"
+    safe_id = re.sub(r"[^A-Za-z0-9._-]+", "-", native_id).strip("-.")[:60] or "unknown"
+    return f"{safe_name}--{safe_id}.json"
+
+
 def _inspect_portfolio(args: argparse.Namespace) -> int:
     """Build bounded, source-linked packets for a selected slice of the portfolio."""
     if not 1 <= args.limit <= 100:
@@ -586,7 +775,7 @@ def _inspect_portfolio(args: argparse.Namespace) -> int:
         attempted += 1
         full_name = str(row["metadata"].get("full_name") or row["display_name"])
         native_id = str(row["provider_resource_id"])
-        packet_name = f"{full_name.replace('/', '--')}--{native_id}.json"
+        packet_name = _packet_filename(full_name, native_id)
         packet_path = output_dir / packet_name
         try:
             result, incomplete = _inspect_repository_row(
@@ -824,10 +1013,10 @@ def _context(args: argparse.Namespace) -> int:
     return 0
 
 
-def _secure_default_data_files() -> None:
+def _secure_default_data_files(settings: Settings) -> None:
     if os.name != "posix" or os.environ.get("ODP_DATA_DIR", "").strip():
         return
-    data_dir = Path("./data")
+    data_dir = settings.data_dir
     if data_dir.is_symlink():
         raise OSError("default data directory is a symlink; set ODP_DATA_DIR explicitly")
     if data_dir.is_dir():
@@ -843,8 +1032,23 @@ def main(argv: list[str] | None = None) -> int:
     """Run the CLI with private-by-default file creation permissions."""
     previous_umask = os.umask(0o077)
     try:
-        _secure_default_data_files()
-        return _run_cli(argv)
+        settings = _settings()
+        logging.basicConfig(
+            level=getattr(logging, settings.log_level),
+            format="odp: %(levelname)s %(message)s",
+            stream=sys.stderr,
+        )
+        if settings.environment == "production" and not os.environ.get("ODP_DATA_DIR", "").strip():
+            raise ConfigurationError(
+                "ODP_ENV=production requires an explicit ODP_DATA_DIR; refusing to "
+                "create production state in an implicit ./data directory"
+            )
+        LOGGER.debug("environment=%s data_dir=%s", settings.environment, settings.data_dir)
+        _secure_default_data_files(settings)
+        return _run_cli(argv, settings)
+    except ODPError as exc:
+        print(f"odp: {exc}", file=sys.stderr)
+        return 2
     except OSError as exc:
         print(f"odp: could not secure local data files: {exc}", file=sys.stderr)
         return 2
@@ -852,15 +1056,25 @@ def main(argv: list[str] | None = None) -> int:
         os.umask(previous_umask)
 
 
-def _run_cli(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+def _run_cli(argv: list[str] | None = None, settings: Settings | None = None) -> int:
+    resolved = settings or _settings()
+    args = build_parser(resolved).parse_args(argv)
+    LOGGER.info("command=%s", args.command)
     try:
+        if args.command == "config":
+            return _config(args)
+        if args.command == "init":
+            return _init(args)
+        if args.command == "sync-security":
+            return _sync_security(args)
         if args.command == "health":
-            result = health_check(_databases(args.db))
+            databases = _databases(args.db) if args.db else _default_databases(resolved)
+            result = health_check(databases)
             print(json.dumps(result, indent=2))
             return 0 if result["healthy"] else 2
         if args.command == "backup":
-            path = create_backup(_databases(args.db), args.output)
+            databases = _databases(args.db) if args.db else _default_databases(resolved)
+            path = create_backup(databases, args.output)
             print(json.dumps({"created": str(path), "verified": verify_backup(path)}, indent=2))
             return 0
         if args.command == "verify-backup":
@@ -930,6 +1144,7 @@ def _run_cli(argv: list[str] | None = None) -> int:
     ) as exc:
         print(f"odp: {exc}", file=sys.stderr)
         return 2
+    print(f"odp: command not implemented: {args.command}", file=sys.stderr)
     return 2
 
 

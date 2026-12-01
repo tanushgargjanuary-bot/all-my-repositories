@@ -1,5 +1,71 @@
 # Changelog
 
+## 2026-12-01 — Security-boundary and operability hardening
+
+A repository-wide review produced 15 ranked findings plus a batch of smaller defects.
+Everything in that list is now fixed, tested and documented.
+
+**Security boundaries**
+- A task grant's `automatic_actions` could exempt *any* action, including `merge` and
+  `change_permissions`, from the human-approval requirement. A hostile grant row lifted
+  the gate completely (demonstrated). Exemptions are now code-defined
+  (`models.AUTOMATIC_ACTIONS`) and intersected with the grant; `put_grant` refuses to
+  store an unsafe exemption. See [ADR 0007](decisions/0007-code-defined-approval-exemptions.md).
+- Re-registering an existing agent overwrote its lifecycle status, silently resurrecting a
+  `DISABLED` agent and its grants. Registration is now an upsert that never changes status.
+- GitHub redirects were followed with the `Authorization` header intact, so a redirect to
+  any host exfiltrated the token. The client now uses a no-redirect opener and fails closed.
+- The login validator tested `"\n" in login`, a four-character substring literal, instead of
+  rejecting control characters. Logins containing NUL/CR/DEL are now rejected.
+- Redaction missed unterminated private-key blocks, quoted values containing spaces, and
+  eight token families (GitLab, Azure storage, npm, Hugging Face, SendGrid, Twilio, …).
+
+**Correctness and failure handling**
+- A failure *before* dispatch was recorded as `reconciliation_required` with the resource
+  lock still held, blocking the resource until a human intervened. It is now `failed`, the
+  lock is released, and no reconciliation is requested.
+- `resolve_interrupted_action` wrote another module's tables directly. It now delegates to
+  `OrchestrationStore`, so the owning module stays authoritative.
+- GitHub discovery had no retry for 5xx or timeouts and misclassified secondary rate
+  limits. It now retries three times with bounded backoff (honouring `Retry-After`, capped
+  at 30s) and separates transient from permanent failures.
+- One undecodable file aborted a whole repository inspection; it is now skipped and
+  reported as an incomplete read.
+- `consistency_check` queried a `resources` table that only the legacy registry had, so every
+  consistency run failed with "could not inspect database". It now reads the real
+  provider registry and reports a failed preflight instead of crashing.
+- `apply_proposal` ignored `rowcount`, so a proposal matching no row reported success.
+
+**Operator workflow (previously impossible from a clean checkout)**
+- Added `odp init` (creates all five stores, `0700`/`0600`, idempotent), `odp config`
+  (effective environment, limits and resolved paths) and `odp sync-security` (registers
+  inventory resources *inactive*; registration is not authorisation).
+- `odp health`, `odp backup`, `odp consistency` and `odp resolve-action` now default to the
+  stores `odp init` created, so the documented commands run without four path flags.
+- `Settings` is now actually used: `ODP_ENV`, `ODP_LOG_LEVEL`, `ODP_DATA_DIR` and the task
+  budgets are honoured, logging is configured, invalid values are clean usage errors, and
+  `ODP_ENV=production` refuses an implicit `./data` directory.
+- Packet filenames derived from provider-supplied repository names are sanitised, so a name
+  like `../../etc/passwd` can no longer choose the output path.
+
+**Tooling and documentation**
+- `Makefile` (`make check` = the CI gate), `.pre-commit-config.yaml`, `.editorconfig`,
+  `CONTRIBUTING.md`, `LICENSE`.
+- CI: Python 3.11 + 3.12 matrix, pip cache, `concurrency` cancellation, `ruff format
+  --check`, strict `mypy`, per-module coverage floors for the security-critical modules,
+  and a CLI smoke test. Job timeout raised from 5 to 10 minutes.
+- `assert` is now lint-forbidden in `src/` (it disappears under `python -O`) and allowed
+  only in tests; `S101` was previously ignored globally.
+- Hypothesis is `derandomize`d so a CI failure reproduces exactly, and the inert
+  `deadline = 2000` that every test overrode is gone.
+- Documentation corrected against the code: CI timeout and test counts, the new commands,
+  `PROJECT_STATUS` measurements, `LIMITATIONS` claims that were no longer true, and the
+  documentation index (ADR 0007 and `CONTRIBUTING.md` were missing).
+
+**Verification:** 324 tests pass across 19 modules; total coverage 92%; per-module floors
+met (`secure_authorizer` 100%, `security_store` 97%). `ruff format --check`, `ruff check` and
+`mypy src/odp_core` are clean.
+
 ## 2026-11-11 — Read-only branch-protection preflight
 
 - Added `odp check-branch-protection --repo OWNER/REPOSITORY`, which reads the default

@@ -1,8 +1,8 @@
 # Agent Readiness and Current Handoff
 
 **Status:** The local read-only portfolio workflow is usable; the broader central hub is not a complete or production-ready control plane.
-**Last verified locally:** 2026-11-11
-**Current branch:** `arena/c23bfe06-all-my-repositories` (active; branched from `5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4`)
+**Last verified locally:** 2026-12-01
+**Current branch:** `arena/1a04ba20-all-my-repositories` (active; branched from `04c07365a9b84adb69500004a932feb687ef2f4b`)
 **CI:** Code hardening commit `b545882` passed all gates in run
 [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615).
 The workflow-only refresh to current action pins and Ubuntu 24.04 passed in follow-up
@@ -40,9 +40,11 @@ deletions from partial scans or claim that a mocked integration was live-verifie
 - Quality gates configured locally and in CI: Ruff, strict mypy on `src/odp_core`,
   full unittest discovery under coverage, and a 90% coverage floor.
 
-Measured locally on 2026-11-11: Ruff passed; mypy reported no issues in 20 source files;
-286 tests passed at 90.27% coverage. The latest branch adds a fail-closed, read-only
-branch-protection preflight; it does not enable writes. The monotonic deadline fix is
+Measured locally on 2026-12-01: Ruff passed; mypy reported no issues in 20 source files;
+324 tests passed at 92% coverage. The current branch is the security-boundary and
+operability hardening pass: code-defined approval exemptions (ADR 0007), no redirect
+credential leak, bounded adapter retries, working `odp init`/`config`/`sync-security`, and
+`make check` parity with CI. Details in [CHANGELOG.md](CHANGELOG.md). The monotonic deadline fix is
 CI-verified on commit `97b5bd7` (run
 [43162140328](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43162140328)).
 Live read-only GitHub CLI scans completed: 26 repositories, one page, zero warnings; a

@@ -8,9 +8,12 @@ adapter was never invoked.
 
 import sqlite3
 import tempfile
+import time
 import unittest
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 from odp_core.errors import PolicyDenied
 from odp_core.orchestration import (
@@ -481,6 +484,43 @@ class ExecutionServiceTests(unittest.TestCase):
         self.assertEqual(row["status"], "reconciliation_required")
         self.assertIn(error_type, row["result_json"])
         self.assertEqual(lock, 1, "a failed action must keep its lock for reconciliation")
+
+    def test_failure_before_dispatch_releases_the_lock_instead_of_requiring_reconcile(self):
+        """A failure that never reached the provider changed nothing externally."""
+
+        class SlowAdapter(Adapter):
+            def execute(self, context, payload):
+                raise AssertionError("execute must not be reached")
+
+        service = ExecutionService(
+            self.store, self.security, self.auth, self.authorizer, lambda rid: "test"
+        )
+        adapter = SlowAdapter()
+        service.register_adapter(adapter)
+        # Execute calls monotonic three times before dispatch (deadline computation, the
+        # post-authorisation check, and the in-try check). Let the first two through and
+        # blow the budget on the third, which is the last gate before the adapter runs.
+        real_monotonic = time.monotonic
+        calls = {"n": 0}
+
+        def fake_monotonic():
+            calls["n"] += 1
+            return real_monotonic() + (10_000 if calls["n"] >= 3 else 0)
+
+        with (
+            patch("odp_core.orchestration.time.monotonic", side_effect=fake_monotonic),
+            self.assertRaises(TimeoutError),
+        ):
+            self.run_execute(approval=self.approval())
+        self.assertEqual(adapter.calls, 0)
+        with closing(self.store._connect()) as db:
+            row = db.execute("SELECT action_id,status,result_json FROM action_runs").fetchone()
+            lock = db.execute("SELECT COUNT(*) FROM resource_locks").fetchone()[0]
+        self.assertEqual(row["status"], "failed")
+        self.assertIn('"dispatched":false', row["result_json"].replace(" ", ""))
+        self.assertEqual(lock, 0, "a clean pre-dispatch failure must release its lock")
+        # It must not need an operator: no reconciliation row is left behind.
+        self.assertIsNone(self.store.recoverable_action(row["action_id"]))
 
     def test_adapter_exception_is_reconciled_and_reraised(self):
         self.adapter.failure = RuntimeError("provider exploded")

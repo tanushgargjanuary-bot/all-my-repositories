@@ -15,6 +15,24 @@ from odp_core.operations import (
 )
 
 
+def _seed_registry(path, resource_ids):
+    """Create a real provider registry and insert resource identities directly.
+
+    The consistency check reads the owning module's schema, so a hand-rolled ``resources``
+    table would test a database shape the application never creates.
+    """
+    from odp_core.provider_registry import ProviderRegistry
+
+    ProviderRegistry(path)
+    with sqlite3.connect(path) as db:
+        db.executemany(
+            "INSERT INTO provider_resources(resource_id,provider,provider_resource_id,"
+            "resource_type,display_name,canonical_uri,classification,enabled) "
+            "VALUES(?,?,?,?,?,?,?,0)",
+            [(rid, "github", rid, "repository", rid, None, "public") for rid in resource_ids],
+        )
+
+
 class OperationsTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -118,11 +136,7 @@ class OperationsTests(unittest.TestCase):
                 "INSERT INTO resources VALUES (?)", [("stale-resource",), ("res-mismatch",)]
             )
             db.execute("INSERT INTO grants VALUES ('task-has-grant')")
-        with sqlite3.connect(registry) as db:
-            db.execute("CREATE TABLE resources(resource_id TEXT)")
-            db.executemany(
-                "INSERT INTO resources VALUES (?)", [("unsecured-resource",), ("res-mismatch",)]
-            )
+        _seed_registry(registry, ["unsecured-resource", "res-mismatch"])
         with sqlite3.connect(orchestration) as db:
             db.executescript("""
                 CREATE TABLE agents(agent_id TEXT);
@@ -225,9 +239,7 @@ class OperationsTests(unittest.TestCase):
             db.executescript(
                 "CREATE TABLE resources(resource_id TEXT PRIMARY KEY); CREATE TABLE grants(task_id TEXT PRIMARY KEY);"
             )
-        with sqlite3.connect(registry) as db:
-            db.execute("CREATE TABLE resources(resource_id TEXT PRIMARY KEY)")
-            db.execute("INSERT INTO resources VALUES ('res-a')")
+        _seed_registry(registry, ["res-a"])
         with sqlite3.connect(orchestration) as db:
             db.executescript("""
                 CREATE TABLE agents(agent_id TEXT PRIMARY KEY);

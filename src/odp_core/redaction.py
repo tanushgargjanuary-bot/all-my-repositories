@@ -20,6 +20,10 @@ from typing import Final
 
 REDACTED: Final = "[REDACTED]"
 
+_PRIVATE_KEY_LABEL: Final = (
+    r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----"
+)
+
 # Ordered so the most specific pattern wins. Each entry is (label, compiled regex).
 # Values are captured so only the secret itself is removed, keeping surrounding
 # context (the key name) visible for evidence purposes.
@@ -27,11 +31,15 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     (
         "private-key-block",
         re.compile(
-            r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----"
-            r".*?-----END (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----",
+            _PRIVATE_KEY_LABEL + r".*?-----END (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?"
+            r"PRIVATE KEY-----",
             re.DOTALL,
         ),
     ),
+    # A truncated key file, or one whose tail falls outside the read budget, has no END
+    # marker. Treat a bare BEGIN header as "everything after this is secret" so a
+    # partial key cannot be stored just because the file was cut short.
+    ("private-key-unterminated", re.compile(_PRIVATE_KEY_LABEL + r".*", re.DOTALL)),
     ("aws-access-key-id", re.compile(r"\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b")),
     (
         "github-token",
@@ -39,15 +47,27 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
             r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,255}\b|\bgithub_pat_[A-Za-z0-9_]{22,255}\b"
         ),
     ),
+    ("gitlab-token", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b")),
     ("slack-token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}\b")),
     ("openai-key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
     ("google-api-key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("stripe-key", re.compile(r"\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")),
+    ("azure-storage-key", re.compile(r"\bAccountKey\s*=\s*[A-Za-z0-9+/=]{40,}")),
+    ("npm-token", re.compile(r"\bnpm_[A-Za-z0-9]{36,}\b")),
+    ("huggingface-token", re.compile(r"\bhf_[A-Za-z0-9]{34,}\b")),
+    ("twilio-key", re.compile(r"\bSK[0-9a-fA-F]{32}\b")),
+    ("sendgrid-key", re.compile(r"\bSG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b")),
+    (
+        "discord-bot-token",
+        re.compile(r"\b[MNO][A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}\b"),
+    ),
     ("url-credentials", re.compile(r"(?P<scheme>\w+://)[^/\s:@]+:[^/\s@]+@")),
     ("bearer-token", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]{16,}=*")),
     # Matches both quoted and bare values. YAML and .env files rarely quote secrets,
-    # so a quoted-only pattern misses the common case.
+    # so a quoted-only pattern misses the common case. A quoted value may contain
+    # spaces (`password: "two words"`), so the quoted branches allow them; the bare
+    # branch keeps the original "no whitespace" rule.
     # No leading \b: it does not fire between "_" and the key name, which would miss
     # DATABASE_PASSWORD and AWS_SECRET_ACCESS_KEY, the most common real cases.
     (
@@ -55,13 +75,25 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
         re.compile(
             r"(?i)(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|"
             r"secret[_-]?key|client[_-]?secret|private[_-]?key|auth[_-]?token)"
-            r"\s*[:=]\s*(?P<quote>['\"]?)(?P<value>[^'\"\s,;]{8,})(?P=quote)"
+            r"\s*[:=]\s*"
+            r"(?:'(?P<sq>[^'\n]{4,})'|\"(?P<dq>[^\"\n]{4,})\"|(?P<bare>[^'\"\s,;]{8,}))"
         ),
     ),
 )
 
-# A URL with embedded credentials keeps its scheme so the evidence stays readable.
-_URL_CREDENTIALS = _PATTERNS[-3][1]
+
+def _keep_scheme(match: re.Match[str]) -> str:
+    return match.group("scheme") + REDACTED + "@"
+
+
+def _keep_key(match: re.Match[str]) -> str:
+    """Replace only the value, preserving the key name and any quotation marks."""
+    for group, closing in (("sq", "'"), ("dq", '"'), ("bare", "")):
+        value = match.group(group)
+        if value is not None:
+            prefix = match.string[match.start() : match.start(group)]
+            return prefix + REDACTED + closing
+    return REDACTED
 
 
 def redact(text: str) -> tuple[str, tuple[str, ...]]:
@@ -76,19 +108,8 @@ def redact(text: str) -> tuple[str, tuple[str, ...]]:
     result = text
     for label, pattern in _PATTERNS:
         if label == "url-credentials":
-
-            def _keep_scheme(match: re.Match[str]) -> str:
-                return match.group("scheme") + REDACTED + "@"
-
             result, hits = pattern.subn(_keep_scheme, result)
         elif label == "generic-assignment":
-
-            def _keep_key(match: re.Match[str], _text: str = "") -> str:
-                quote = match.group("quote")
-                start = match.span("value")[0]
-                prefix = match.string[match.start() : start]
-                return prefix + REDACTED + quote
-
             result, hits = pattern.subn(_keep_key, result)
         else:
             result, hits = pattern.subn(REDACTED, result)

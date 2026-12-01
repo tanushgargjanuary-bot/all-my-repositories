@@ -15,11 +15,26 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .models import AUTOMATIC_ACTIONS
+
 
 def _utc(value: datetime) -> str:
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("timestamps must be timezone-aware")
     return value.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def _parse(value: str) -> datetime:
+    """Parse a stored timestamp and normalise it to UTC.
+
+    Rows are always written through :func:`_utc`, but parsing instead of comparing
+    strings keeps expiry checks correct if a row was written by an older build or an
+    external tool with a different (still valid) ISO-8601 precision.
+    """
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("stored timestamps must be timezone-aware")
+    return parsed.astimezone(UTC)
 
 
 def canonical_json(value: Any) -> bytes:
@@ -86,8 +101,7 @@ class SecurityStore:
         self.path = str(path)
         if self.path == ":memory:":
             raise ValueError("durable security state requires a file-backed SQLite database")
-        if self.path != ":memory:":
-            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
@@ -167,6 +181,18 @@ class SecurityStore:
     ) -> None:
         if not task_id or not actor_id:
             raise ValueError("task_id and actor_id are required")
+        if not isinstance(grant, dict):
+            raise TypeError("grant must be a mapping")
+        declared = grant.get("automatic_actions", [])
+        if not isinstance(declared, list):
+            raise TypeError("grant automatic_actions must be a list")
+        unsafe = sorted({str(item) for item in declared if str(item) not in AUTOMATIC_ACTIONS})
+        if unsafe:
+            # Fail at write time as well as at decision time: a grant that tries to
+            # exempt a high-risk action is a bug or an attack, not a valid grant.
+            raise ValueError(
+                "grant cannot mark these actions as approval-exempt: " + ", ".join(unsafe)
+            )
         expiry = _utc(expires_at)
         created = _utc(now or datetime.now(UTC))
         with closing(self._connect()) as db:
@@ -179,10 +205,10 @@ class SecurityStore:
             )
 
     def get_grant(self, task_id: str, now: datetime | None = None) -> dict[str, Any] | None:
-        current = _utc(now or datetime.now(UTC))
-        with self._connect() as db:
+        current = now or datetime.now(UTC)
+        with closing(self._connect()) as db:
             row = db.execute("SELECT * FROM grants WHERE task_id=?", (task_id,)).fetchone()
-        if row is None or current >= row["expires_at"]:
+        if row is None or current.astimezone(UTC) >= _parse(row["expires_at"]):
             return None
         return {
             "task_id": row["task_id"],
@@ -208,7 +234,7 @@ class SecurityStore:
             (approval_id, approver_id, task_id, actor_id, resource_id, action, digest, signature)
         ):
             raise ValueError("all approval fields are required")
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.execute(
                 """INSERT INTO approvals
               (approval_id,approver_id,task_id,actor_id,resource_id,action,
@@ -242,16 +268,20 @@ class SecurityStore:
         now: datetime | None = None,
     ) -> bool:
         """Verify and consume once in one IMMEDIATE transaction."""
-        current = _utc(now or datetime.now(UTC))
+        current = (now or datetime.now(UTC)).astimezone(UTC)
         key = trusted_keys.get(approver_id)
         if key is None:
             return False
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 "SELECT * FROM approvals WHERE approval_id=?", (approval_id,)
             ).fetchone()
-            if row is None or row["consumed_at"] is not None or current >= row["expires_at"]:
+            if (
+                row is None
+                or row["consumed_at"] is not None
+                or current >= _parse(row["expires_at"])
+            ):
                 db.rollback()
                 return False
             expected = approval_signature(
@@ -263,7 +293,7 @@ class SecurityStore:
                 resource_id=row["resource_id"],
                 action=row["action"],
                 digest=row["request_digest"],
-                expires_at=datetime.fromisoformat(row["expires_at"]),
+                expires_at=_parse(row["expires_at"]),
             )
             exact = (
                 row["approver_id"] == approver_id
@@ -281,7 +311,7 @@ class SecurityStore:
             changed = db.execute(
                 """UPDATE approvals SET consumed_at=?
               WHERE approval_id=? AND consumed_at IS NULL""",
-                (current, approval_id),
+                (_utc(current), approval_id),
             ).rowcount
             if changed != 1:
                 db.rollback()
@@ -291,7 +321,7 @@ class SecurityStore:
 
     def append_audit(self, event: dict[str, Any]) -> str:
         encoded = canonical_json(event).decode("utf-8")
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             previous = db.execute(
                 "SELECT event_hash FROM audit_events ORDER BY sequence DESC LIMIT 1"
@@ -306,7 +336,7 @@ class SecurityStore:
         return digest
 
     def verify_audit_chain(self) -> bool:
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             rows = db.execute(
                 "SELECT event_json,previous_hash,event_hash FROM audit_events ORDER BY sequence"
             ).fetchall()
@@ -321,5 +351,5 @@ class SecurityStore:
         return True
 
     def audit_count(self) -> int:
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             return int(db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0])

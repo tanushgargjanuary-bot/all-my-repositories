@@ -122,6 +122,34 @@ class OrchestrationTests(unittest.TestCase):
                 timeout_seconds=10,
             )
 
+    def test_reregistering_an_agent_does_not_reactivate_it(self):
+        """Registration is not authorisation, and it is not resurrection either."""
+        from odp_core.orchestration import AgentStatus
+
+        self.manager.set_agent_status("owner-token", "agent-1", AgentStatus.DISABLED, now=NOW)
+        self.assertEqual(self.store.get_agent("agent-1")["status"], "disabled")
+        # Re-registering with the same (or new) limits must leave the kill switch alone.
+        self.manager.register_agent(
+            "owner-token",
+            AgentRegistration("agent-1", "local", ("summarise", "extra"), ("write",), ("res-1",)),
+            now=NOW,
+        )
+        self.assertEqual(self.store.get_agent("agent-1")["status"], "disabled")
+        self.assertEqual(self.store.get_agent("agent-1")["capabilities"], ["summarise", "extra"])
+
+    def test_only_an_owner_can_change_agent_lifecycle(self):
+        from odp_core.orchestration import AgentStatus
+
+        with self.assertRaises(AuthenticationError):
+            self.manager.set_agent_status("agent-token", "agent-1", AgentStatus.DISABLED)
+        with self.assertRaises(TypeError):
+            self.manager.set_agent_status("owner-token", "agent-1", "disabled")  # type: ignore[arg-type]
+        with self.assertRaises(KeyError):
+            self.manager.set_agent_status("owner-token", "absent", AgentStatus.DISABLED)
+        self.manager.set_agent_status("owner-token", "agent-1", AgentStatus.DISABLED, now=NOW)
+        self.manager.set_agent_status("owner-token", "agent-1", AgentStatus.ACTIVE, now=NOW)
+        self.assertEqual(self.store.get_agent("agent-1")["status"], "active")
+
     def test_task_scope_cannot_exceed_agent_scope(self):
         with self.assertRaises(PolicyDenied):
             self.manager.create_task(

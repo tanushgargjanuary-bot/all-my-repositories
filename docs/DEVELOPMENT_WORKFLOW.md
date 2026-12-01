@@ -49,9 +49,10 @@ Do not rely on a prior chat summary instead of checking the repository.
 
 ## 4. Test
 
-Run focused tests first, then the full suite:
+Run focused tests first, then the full gate:
 ```bash
-PYTHONPATH=src python -m unittest discover -s tests -v
+PYTHONPATH=src python -m unittest tests.test_your_area -v
+make check      # formatting, lint, strict typing and coverage floors, as in CI
 ```
 
 Test success, failure, edge cases, permissions, partial results, concurrency and recovery as relevant. Use temporary databases and synthetic data.
@@ -67,7 +68,7 @@ Before commit:
 - confirm no unsupported claims;
 - consider migration and rollback impact.
 
-## 6. Commit directly to main
+## 6. Commit (main, or the branch you were assigned)
 
 Create a commit whose parent is the exact latest `main` SHA. Update `main` with an expected-SHA lease. Do not force update. If the lease fails, inspect the new head and rebase the intended change by creating a new forward commit only after review.
 

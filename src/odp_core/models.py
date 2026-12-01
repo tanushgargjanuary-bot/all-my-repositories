@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Final
 
 
 def utc_now() -> datetime:
@@ -27,6 +28,24 @@ class DataClass(StrEnum):
     INTERNAL = "internal"
     CONFIDENTIAL = "confidential"
     RESTRICTED = "restricted"
+
+
+#: Actions that may run on a task grant alone, without a fresh human approval.
+#:
+#: This set is defined in code on purpose. A grant *opts in* to a subset of these
+#: actions; it can never add to them. Anything that can write grant data (an import,
+#: a migration, a future API) must not be able to exempt ``merge``,
+#: ``change_permissions`` or any other high-risk action from approval, so both the
+#: in-memory policy engine and the durable authoriser read this one constant.
+#: See docs/decisions/0007-code-defined-approval-exemptions.md.
+AUTOMATIC_ACTIONS: Final[frozenset[Action]] = frozenset(
+    {
+        Action.READ_METADATA,
+        Action.READ_SOURCE,
+        Action.LOCAL_ANALYSIS,
+        Action.CREATE_DRAFT,
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)

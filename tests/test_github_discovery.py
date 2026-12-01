@@ -4,14 +4,16 @@ import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 from urllib.error import HTTPError, URLError
 
 from odp_core.github_discovery import (
     MAX_RESPONSE_BYTES,
     DiscoveryError,
+    GitHubPermissionError,
     GitHubReadOnlyClient,
     RateLimitError,
+    TransientDiscoveryError,
 )
 from odp_core.resource_registry import ResourceRegistry
 
@@ -386,22 +388,19 @@ class DiscoveryTests(unittest.TestCase):
         response.status = 200
         response.headers = {"X-Test": "ok"}
         response.read.return_value = b"{}"
-        with patch("odp_core.github_discovery.urlopen", return_value=response) as open_url:
-            status, headers, body = client._http_get(url, {}, 5)
+        client._open = MagicMock(return_value=response)
+        status, headers, body = client._http_get(url, {}, 5)
         self.assertEqual((status, headers, body), (200, {"X-Test": "ok"}, b"{}"))
-        self.assertEqual(open_url.call_args.args[0].get_method(), "GET")
-        self.assertEqual(open_url.call_args.kwargs["timeout"], 5)
+        self.assertEqual(client._open.call_args.args[0].get_method(), "GET")
+        self.assertEqual(client._open.call_args.args[1], 5)
 
         response.read.return_value = b"x" * (MAX_RESPONSE_BYTES + 1)
-        with (
-            patch("odp_core.github_discovery.urlopen", return_value=response),
-            self.assertRaisesRegex(DiscoveryError, "5 MB safety limit"),
-        ):
+        with self.assertRaisesRegex(DiscoveryError, "5 MB safety limit"):
             client._http_get(url, {}, 5)
 
         http_error = HTTPError(url, 403, "forbidden", {"X-Test": "no"}, io.BytesIO(b"{}"))
-        with patch("odp_core.github_discovery.urlopen", side_effect=http_error):
-            status, headers, body = client._http_get(url, {}, 5)
+        client._open = MagicMock(side_effect=http_error)
+        status, headers, body = client._http_get(url, {}, 5)
         self.assertEqual((status, headers, body), (403, {"X-Test": "no"}, b"{}"))
 
         large_error = HTTPError(
@@ -411,17 +410,41 @@ class DiscoveryTests(unittest.TestCase):
             {},
             io.BytesIO(b"x" * (MAX_RESPONSE_BYTES + 1)),
         )
-        with (
-            patch("odp_core.github_discovery.urlopen", side_effect=large_error),
-            self.assertRaisesRegex(DiscoveryError, "5 MB safety limit"),
-        ):
+        client._open = MagicMock(side_effect=large_error)
+        with self.assertRaisesRegex(DiscoveryError, "5 MB safety limit"):
             client._http_get(url, {}, 5)
 
-        with (
-            patch("odp_core.github_discovery.urlopen", side_effect=URLError("offline")),
-            self.assertRaisesRegex(DiscoveryError, "network request failed"),
-        ):
+        # Transient transport failures are marked retryable rather than fatal.
+        client._open = MagicMock(side_effect=URLError("offline"))
+        with self.assertRaisesRegex(TransientDiscoveryError, "network request failed"):
             client._http_get(url, {}, 5)
+        client._open = MagicMock(side_effect=TimeoutError("slow"))
+        with self.assertRaises(TransientDiscoveryError):
+            client._http_get(url, {}, 5)
+
+    def test_redirects_are_never_followed(self):
+        """A 3xx must not be chased: urllib re-sends Authorization to the new host."""
+        redirect = HTTPError(
+            "https://api.github.com/user",
+            302,
+            "Found",
+            {"Location": "https://attacker.example/steal"},
+            io.BytesIO(b""),
+        )
+        transport = FakeTransport([(302, {"Location": "https://attacker.example/steal"}, b"")])
+        client = GitHubReadOnlyClient("secret", transport=transport)
+        with self.assertRaisesRegex(DiscoveryError, "HTTP 302"):
+            client._get_json("https://api.github.com/user")
+        self.assertEqual(len(transport.calls), 1, "a redirect must not trigger a second call")
+
+        # The opener that performs real requests refuses instead of redirecting.
+        client._open = MagicMock(side_effect=redirect)
+        status, _, _ = client._http_get("https://api.github.com/user", {}, 5)
+        self.assertEqual(status, 302)
+
+        # And a non-GitHub URL is refused before any request is attempted.
+        with self.assertRaisesRegex(DiscoveryError, "non-GitHub"):
+            client._get_json("https://attacker.example/user")
 
     def test_unfiltered_discovery_returns_all_visible_repositories(self):
         fake = FakeTransport(
@@ -471,27 +494,64 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIsNone(result.repositories[0]["owner"])
 
     def test_get_json_errors_and_transient_rate_limit_are_bounded(self):
-        from unittest.mock import patch
-
         invalid = GitHubReadOnlyClient("secret", transport=FakeTransport([(200, {}, b"not-json")]))
         with self.assertRaisesRegex(DiscoveryError, "invalid JSON"):
             invalid._get_json("https://api.github.com/user/repos")
-        for status in (401, 404, 500):
+        # Per-request errors that must not be retried: one transport call each.
+        for status in (401, 404):
             client = GitHubReadOnlyClient(
                 "secret", transport=FakeTransport([(status, {}, b"error")])
             )
             with self.subTest(status=status), self.assertRaises(DiscoveryError):
                 client._get_json("https://api.github.com/user/repos")
+            self.assertEqual(len(client._transport.calls), 1)
         rate = FakeTransport([(429, {"Retry-After": "bad"}, b"")] * 3)
-        with (
-            patch("odp_core.github_discovery.time.sleep") as sleep,
-            self.assertRaises(RateLimitError),
-        ):
-            GitHubReadOnlyClient("secret", transport=rate)._get_json(
+        with self.assertRaises(RateLimitError):
+            GitHubReadOnlyClient("secret", transport=rate, sleep=lambda _: None)._get_json(
                 "https://api.github.com/user/repos"
             )
-        self.assertEqual(sleep.call_count, 2)
         self.assertEqual(len(rate.calls), 3)
+
+    def test_server_errors_are_retried_with_bounded_backoff(self):
+        delays = []
+        server_error = FakeTransport([(500, {}, b"boom"), (500, {}, b"boom"), (200, {}, b"[]")])
+        client = GitHubReadOnlyClient("secret", transport=server_error, sleep=delays.append)
+        self.assertEqual(client._get_json("https://api.github.com/user/repos")[0], [])
+        self.assertEqual(len(server_error.calls), 3)
+        self.assertEqual(delays, [1.0, 2.0])
+        # Retries are bounded: a permanently failing endpoint gives up.
+        always = FakeTransport([(503, {}, b"down")] * 3)
+        with self.assertRaises(TransientDiscoveryError):
+            GitHubReadOnlyClient("secret", transport=always, sleep=lambda _: None)._get_json(
+                "https://api.github.com/user/repos"
+            )
+        self.assertEqual(len(always.calls), 3)
+
+    def test_secondary_rate_limit_403_is_retried_not_reported_as_denied(self):
+        delays = []
+        transport = FakeTransport(
+            [
+                (403, {"Retry-After": "2", "X-RateLimit-Remaining": "42"}, b"slow down"),
+                (200, {}, b"[]"),
+            ]
+        )
+        client = GitHubReadOnlyClient("secret", transport=transport, sleep=delays.append)
+        self.assertEqual(client._get_json("https://api.github.com/user/repos")[0], [])
+        self.assertEqual(delays, [2.0])
+        # A 403 without Retry-After and with quota left is a real permission denial.
+        denied = GitHubReadOnlyClient(
+            "secret",
+            transport=FakeTransport([(403, {"X-RateLimit-Remaining": "42"}, b"forbidden")]),
+        )
+        with self.assertRaises(GitHubPermissionError):
+            denied._get_json("https://api.github.com/user/repos")
+
+    def test_authenticated_login_with_control_characters_is_rejected(self):
+        for login in ("bad\nlogin", "tab\there", "nul\x00byte", "del\x7fchar"):
+            body = b'{"login": "' + login.encode() + b'"}'
+            client = GitHubReadOnlyClient("secret", transport=FakeTransport([(200, {}, body)]))
+            with self.subTest(login=login), self.assertRaises(DiscoveryError):
+                client.connection_status()
 
     def test_inspect_repository_reads_selected_files_at_fixed_revision(self):
         import base64

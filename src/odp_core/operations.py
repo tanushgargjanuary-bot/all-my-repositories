@@ -212,11 +212,23 @@ def consistency_check(
     orchestration_db: str | Path,
     intelligence_db: str | Path,
 ) -> dict[str, Any]:
-    """Read-only cross-store checks. Reports drift; never repairs or deletes data."""
+    """Read-only cross-store checks. Reports drift; never repairs or deletes data.
+
+    The registry is read through ``ProviderRegistry`` rather than raw SQL: that module owns
+    its schema (``provider_resources``), and querying a guessed table name is how this
+    check silently disagreed with the database the CLI actually creates.
+    """
+    from .provider_registry import ProviderRegistry, RegistryError
+
     for path in (security_db, registry_db, orchestration_db, intelligence_db):
         _integrity(Path(path))
     findings: list[dict[str, Any]] = []
-    resources = {r["resource_id"] for r in _rows(registry_db, "SELECT resource_id FROM resources")}
+    try:
+        registry_rows = ProviderRegistry(registry_db, create=False).list_resources()
+    except RegistryError as exc:
+        # A file that is not a provider registry is a failed preflight, not a crash.
+        raise OperationsError(f"could not inspect database: {Path(registry_db).name}") from exc
+    resources = {str(row["resource_id"]) for row in registry_rows}
     secured = {r["resource_id"] for r in _rows(security_db, "SELECT resource_id FROM resources")}
     for missing in sorted(resources - secured):
         findings.append({"kind": "resource_missing_security_record", "resource_id": missing})
@@ -325,14 +337,29 @@ def resolve_interrupted_action(
     operator_id: str,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Record an operator-verified outcome. This function never contacts a provider."""
+    """Record an operator-verified outcome. This function never contacts a provider.
+
+    The orchestration store owns its own schema, so this function goes through its
+    public API rather than writing ``action_runs``, ``resource_locks`` or
+    ``operator_resolutions`` directly. The audit trail is written around the state
+    change: a request is recorded only once the action is confirmed reconcilable, so a
+    rejected call does not leave a misleading "requested" entry behind.
+    """
+    from .orchestration import OrchestrationStore, TaskConflict
     from .security_store import SecurityStore
 
     if outcome not in {"succeeded", "failed"}:
         raise ValueError("outcome must be succeeded or failed")
     if not all(_nonempty_text(v) for v in (action_id, observed_revision, evidence, operator_id)):
         raise ValueError("action, revision, evidence and operator identity are required")
-    stamp = (now or datetime.now(UTC)).astimezone(UTC).isoformat(timespec="microseconds")
+    current = now or datetime.now(UTC)
+    stamp = current.astimezone(UTC).isoformat(timespec="microseconds")
+    if not Path(orchestration_db).is_file():
+        raise OperationsError("orchestration database is missing")
+
+    store = OrchestrationStore(orchestration_db)
+    if store.recoverable_action(action_id) is None:
+        raise OperationsError("action is not awaiting reconciliation")
     audit = SecurityStore(security_db)
     audit.append_audit(
         {
@@ -345,40 +372,19 @@ def resolve_interrupted_action(
             "occurred_at": stamp,
         }
     )
-    path = Path(orchestration_db)
-    if not path.is_file():
-        raise OperationsError("orchestration database is missing")
     try:
-        with closing(sqlite3.connect(path, timeout=10, isolation_level=None)) as db:
-            db.execute("PRAGMA busy_timeout=10000")
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute(
-                "SELECT task_id,resource_id,status FROM action_runs WHERE action_id=?", (action_id,)
-            ).fetchone()
-            if row is None or row[2] != "reconciliation_required":
-                db.rollback()
-                raise OperationsError("action is not awaiting reconciliation")
-            lock = db.execute(
-                "SELECT resource_id FROM resource_locks WHERE action_id=?", (action_id,)
-            ).fetchone()
-            if lock is None or lock[0] != row[1]:
-                db.rollback()
-                raise OperationsError("expected resource lock is missing or inconsistent")
-            db.execute("""CREATE TABLE IF NOT EXISTS operator_resolutions (
-                action_id TEXT PRIMARY KEY, outcome TEXT NOT NULL, observed_revision TEXT NOT NULL,
-                evidence TEXT NOT NULL, operator_id TEXT NOT NULL, resolved_at TEXT NOT NULL)""")
-            db.execute(
-                "INSERT INTO operator_resolutions VALUES(?,?,?,?,?,?)",
-                (action_id, outcome, observed_revision, evidence, operator_id, stamp),
-            )
-            db.execute(
-                "UPDATE action_runs SET status=?,updated_at=? WHERE action_id=?",
-                (outcome, stamp, action_id),
-            )
-            db.execute("DELETE FROM resource_locks WHERE action_id=?", (action_id,))
-            db.commit()
+        resolved = store.resolve_action(
+            action_id=action_id,
+            outcome=outcome,
+            observed_revision=observed_revision,
+            evidence=evidence,
+            operator_id=operator_id,
+            now=current,
+        )
     except sqlite3.IntegrityError as exc:
         raise OperationsError("action already has an operator resolution") from exc
+    except TaskConflict as exc:
+        raise OperationsError(str(exc)) from exc
     audit.append_audit(
         {
             "event": "action_resolution_recorded",
@@ -395,5 +401,5 @@ def resolve_interrupted_action(
         "outcome": outcome,
         "resource_lock_released": True,
         "operator_id": operator_id,
-        "resolved_at": stamp,
+        "resolved_at": resolved["resolved_at"],
     }

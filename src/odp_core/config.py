@@ -31,7 +31,7 @@ class Settings:
             raise ConfigurationError("ODP_MAX_TASK_SECONDS must be between 1 and 86400")
         if not 1 <= cost <= 1_000_000:
             raise ConfigurationError("ODP_MAX_TASK_COST_UNITS must be between 1 and 1000000")
-        raw_dir = env.get("ODP_DATA_DIR", "./data").strip()
-        if not raw_dir:
-            raise ConfigurationError("ODP_DATA_DIR cannot be empty")
+        # A blank value means "unset" so an empty line in a .env file falls back to the
+        # default directory instead of failing the whole CLI.
+        raw_dir = env.get("ODP_DATA_DIR", "").strip() or "./data"
         return cls(environment, log_level, Path(raw_dir), seconds, cost)

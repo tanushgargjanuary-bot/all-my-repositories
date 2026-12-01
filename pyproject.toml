@@ -51,8 +51,6 @@ select = [
     "PGH",   # pygrep-hooks (blanket type: ignore, noqa)
 ]
 ignore = [
-    # S101: assert is a legitimate test idiom.
-    "S101",
     # TRY003: long exception messages are clearer than indirection here.
     "TRY003",
     # EM101/EM102: exception message string literals are fine in this codebase.
@@ -75,9 +73,10 @@ ignore = [
 "tests/test_github_discovery.py" = ["DTZ001"]
 "tests/test_policy_and_config.py" = ["DTZ001"]
 "tests/test_provider_registry.py" = ["DTZ001"]
-# Tests may assert blind exceptions where the point is "some failure occurred",
-# and may use fixed tokens and credentials as fixtures.
-"tests/*" = ["S105", "S106", "S108", "B017", "E501", "RUF012"]
+# Tests may use assert, assert blind exceptions where the point is "some failure
+# occurred", and use fixed tokens and credentials as fixtures. Assert is denied in
+# src/ on purpose: it disappears under `python -O`.
+"tests/*" = ["S101", "S105", "S106", "S108", "B017", "E501", "RUF012"]
 # The CLI deliberately prints operator-facing errors to stderr.
 "src/odp_core/cli.py" = ["T201"]
 
@@ -129,9 +128,10 @@ exclude_lines = [
 ]
 
 # ---------------------------------------------------------------------------
-# hypothesis: deterministic in CI, so a failure is reproducible from the log.
+# hypothesis: derandomised so a CI failure reproduces exactly from the log. The
+# per-test settings in tests/test_properties.py disable the deadline because SQLite
+# I/O legitimately exceeds it; do not reintroduce one here.
 # ---------------------------------------------------------------------------
 [tool.hypothesis]
 max_examples = 200
-deadline = 2000
 derandomize = true

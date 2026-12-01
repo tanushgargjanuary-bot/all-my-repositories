@@ -1,8 +1,8 @@
 # Project Status
 
 **Status:** The local read-only portfolio workflow is usable; account-wide control and automated synchronization are not implemented.
-**Last reviewed:** 2026-11-11
-**Current work:** Quality hardening on active branch `arena/c23bfe06-all-my-repositories`, based on `5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4`.
+**Last reviewed:** 2026-12-01
+**Current work:** Security and operability hardening on branch `arena/1a04ba20-all-my-repositories`, based on `04c07365a9b84adb69500004a932feb687ef2f4b`.
 **Authoritative handoff:** [AGENT_READINESS.md](AGENT_READINESS.md)
 **Quality acceptance and measured gates:** [QUALITY_PLAN.md](QUALITY_PLAN.md)
 
@@ -25,6 +25,9 @@ requests, CI and releases. See [CENTRAL_HUB_MODEL.md](CENTRAL_HUB_MODEL.md).
   immutable-revision inspection, secret-pattern redaction and source-linked context packets.
 - Evidence-backed project knowledge, agent/task/approval foundations, execution
   reconciliation, health checks, backups and non-destructive restore.
+- One-command first run: `odp init` creates every store, `odp config` prints the
+  effective environment and paths, `odp sync-security` registers inventory resources
+  (inactive) and `odp consistency` fails closed on cross-store drift.
 - Ruff, strict source mypy, full-suite coverage and adversarial/property test layers
   configured as local/CI gates.
 
@@ -32,14 +35,22 @@ These are local foundations, not a production control plane or complete user wor
 
 ## Current quality-hardening evidence
 
-Measured locally on 2026-11-11 after the current changes:
+Measured locally on 2026-12-01 after the current changes:
 
 - `ruff format --check src tests`: pass (formatting was applied before this check).
 - `ruff check src tests`: pass.
 - `mypy src/odp_core`: pass, no issues in 20 source files.
 - `PYTHONPATH=src coverage run --source=src/odp_core -m unittest discover -s tests`:
-  286 tests passed.
-- `coverage report --fail-under=90`: pass at 90.27% total coverage.
+  324 tests passed across 19 test modules.
+- `coverage report --fail-under=90`: pass at 92% total coverage.
+- Per-module floors (CI-enforced): `secure_authorizer.py` 100%, `security_store.py` 97%,
+  `policy.py` 92%, `orchestration.py` 89%, `redaction.py` 91%.
+- `make check` runs all of the above in one command, and CI runs the same steps on
+  Python 3.11 and 3.12.
+
+The security findings fixed in this pass are recorded in
+[IMPLEMENTATION_AUDIT.md](IMPLEMENTATION_AUDIT.md) and the exemption rule in
+[ADR 0007](decisions/0007-code-defined-approval-exemptions.md).
 
 The code-hardening commit `b545882` passed all CI gates in run
 [43159278615](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/43159278615).
