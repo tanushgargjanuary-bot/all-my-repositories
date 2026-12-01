@@ -339,3 +339,32 @@ Inspect current discovery and registry code, then implement complete read-only a
 - Verification is pending GitHub Actions for the pushed commit. Per owner preference,
   quality tests are not being run in a terminal; use the repository Actions GUI to inspect
   automated checks.
+
+## Preserved from the orphaned `main` commit
+
+`origin/main` is a single root commit (`947dd00`, 2026-11-12) with no common ancestor
+with this lineage: it is a snapshot pushed from a working copy that was behind, so its
+files are older (`cli.py` 244 lines vs 1152; 11 test modules vs 19). The two sections
+below are the only text it carried that this branch does not, so they are kept here for
+history. **They are superseded** — several of their "not implemented" statements became
+false when scan history, source inspection and the CLI workflows were wired up, which is
+what this branch's [CHANGELOG](CHANGELOG.md) records.
+
+### Current implementation addendum — 2026-11-11 (superseded)
+
+Latest verified source commit: 5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4.
+
+New module src/odp_core/portfolio_workflows.py provides persistent scan history, stable-ID rename observations, safe partial-scan semantics, source snapshots, scoped agent grants, authenticated owner/agent facade, exact-revision task records, bounded local proposal workspaces, proposal digests, owner approval, expiry, revision checks, uncertain-outcome reconciliation and versioned context packets. GitHubReadOnlyClient.inspect_repository performs bounded static inspection at one immutable revision.
+
+CI run 43077340052 passed for the exact commit. APIs are library interfaces, not CLI/hosted workflows. Scan history is not wired into odp discover-github. No live scan was run. No external agent runtime, hard sandbox or GitHub write adapter exists. The apply callback requires provider-side compare-and-swap. Workflow storage is single-host SQLite and audit is not immutable against privileged access.
+
+Next: integrate scan ledger and source snapshots into CLI; add trusted operator interfaces; unify task state/cost accounting with orchestration.TaskManager; harden workspace isolation; implement GitHub writes only with provider-side concurrency guarantees.
+
+
+### 2026-11-12 — Fresh-agent readiness correction (superseded)
+
+The older sections above contain historical snapshots and some outdated next-priority statements. For current agent handoff, use this precedence: latest source/tests on main, AGENTS.md, docs/AGENT_READINESS.md, docs/AGENT_OPERATING_PROTOCOL.md, then the refreshed docs/NEXT_AGENT_PROMPT.md and docs/NEXT_AGENT_PLAN.md. Historical SHAs in this file are not current-head claims.
+
+Current implementation reality: GitHub metadata discovery and portfolio CLI commands exist. Immutable-revision source inspection and scan/grant/task/proposal workflows exist as library APIs. Scan history is not connected to discover-github. The new workflow APIs are not exposed through CLI or network service. Task state is split across PortfolioWorkflowStore, orchestration.TaskManager and SecurityStore. No live application scan, external agent runtime, hardened sandbox or production GitHub write adapter exists. See docs/AGENT_READINESS.md for the complete boundary.
+
+First engineering priority: connect the scan ledger and immutable source snapshots to a usable, trusted CLI workflow. Preserve partial-scan safety. Then reconcile the task/security stores. Do not add more orchestration layers before these workflows work end-to-end.
