@@ -1,4 +1,3 @@
-import sqlite3
 import tempfile
 import threading
 import unittest
@@ -38,20 +37,6 @@ class DurableSecurityTests(unittest.TestCase):
             task_id="t1", actor_id="agent1", resource_id="repo1", action=action,
             digest=digest, expires_at=expiry, signature=sig)
         return {"approval_id":approval_id, "approver_id":"owner", "signature":sig}
-
-    def test_schema_version_upgrade_and_future_version_rejection(self):
-        with sqlite3.connect(self.db) as db:
-            db.execute("PRAGMA user_version=0")
-        reopened = SecurityStore(self.db)
-        self.assertIsNotNone(reopened.get_resource("repo1"))
-        self.assertIsNotNone(reopened.get_grant("t1", NOW))
-        with sqlite3.connect(self.db) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
-            db.execute("PRAGMA user_version=99")
-        with self.assertRaisesRegex(ValueError, "newer than this application"):
-            SecurityStore(self.db)
-        with sqlite3.connect(self.db) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 99)
 
     def test_memory_database_is_rejected_for_durable_security(self):
         with self.assertRaises(ValueError):

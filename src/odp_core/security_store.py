@@ -57,8 +57,6 @@ def approval_signature(*, key: bytes, approval_id: str, approver_id: str,
 class SecurityStore:
     """SQLite store for grants, signed approvals and hash-chained audit events."""
 
-    SCHEMA_VERSION = 1
-
     def __init__(self, path: str | Path):
         self.path = str(path)
         if self.path == ":memory:":
@@ -79,9 +77,6 @@ class SecurityStore:
 
     def _init_db(self) -> None:
         with closing(self._connect()) as db:
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > self.SCHEMA_VERSION:
-                raise ValueError("security database schema is newer than this application")
             db.executescript("""
             CREATE TABLE IF NOT EXISTS grants (
               task_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL,
@@ -106,7 +101,6 @@ class SecurityStore:
             );
             CREATE INDEX IF NOT EXISTS idx_approvals_task ON approvals(task_id);
             """)
-            db.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
 
     def put_resource(self, resource_id: str, classification: str, active: bool = True) -> None:
         if not resource_id or classification not in {"public", "internal", "confidential", "restricted"}:

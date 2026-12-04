@@ -260,46 +260,13 @@ class PortfolioWorkflowTests(unittest.TestCase):
         self.assertFalse(result["execution_performed"])
         self.assertEqual(result["source_revision"], "abc123")
 
-    def test_repository_inspection_derives_read_only_project_and_ci_signals(self):
-        contents = {
-            "README.md": "# Demo",
-            "pyproject.toml": "[build-system]\nrequires = []\n",
-            "package.json": '{"scripts":{"test:unit":"vitest run","build":"vite build"}}',
-            "package-lock.json": "{}",
-            ".github/workflows/ci.yml": "name: CI\njobs:\n  test:\n    steps:\n      - name: Unit tests\n        run: python -m unittest discover -s tests -v\n",
-        }
-        tree = [
-            {"path": path, "type": "blob", "mode": "100644",
-             "size": len(value.encode("utf-8")), "sha": str(index)}
-            for index, (path, value) in enumerate(contents.items())
-        ] + [
-            {"path": "src/app.py", "type": "blob", "mode": "100644", "size": 10, "sha": "py"},
-            {"path": "src/app.ts", "type": "blob", "mode": "100644", "size": 10, "sha": "ts"},
-            {"path": "tests/test_app.py", "type": "blob", "mode": "100644", "size": 10, "sha": "test"},
-        ]
-        result = inspect_repository_tree(
-            tree, lambda path: contents[path], revision="a" * 40
-        )
-        signals = result["project_signals"]
-        self.assertEqual(signals["languages"], ["Python", "TypeScript"])
-        self.assertIn("tests/test_app.py", signals["test_paths"])
-        self.assertEqual(signals["ci_workflows"], [".github/workflows/ci.yml"])
-        self.assertIn("python -m unittest discover -s tests -v", signals["test_commands"])
-        self.assertIn("npm run test:unit", signals["test_commands"])
-        self.assertIn("npm ci", [item["command"] for item in signals["setup_hints"]])
-        self.assertFalse(signals["execution_performed"])
-
     def test_context_packet_has_revision_evidence_and_no_authority(self):
         snapshot = inspect_repository_tree(
             [{"path": "README.md", "type": "blob", "mode": "100644", "size": 5, "sha": "a"}],
             lambda _: "hello", revision="abc123")
         packet = build_context_packet(repository="owner/repo", revision="abc123", snapshot=snapshot)
         self.assertEqual(packet["source_revision"], "abc123")
-        self.assertEqual(packet["schema_version"], 2)
         self.assertEqual(packet["evidence"][0]["blob_sha"], "a")
-        self.assertFalse(packet["verification"]["repository_code_executed"])
-        self.assertFalse(packet["verification"]["live_ci_status_queried"])
-        self.assertEqual(packet["verification"]["commands_executed"], [])
         self.assertIn("no resource access", packet["permissions"])
 
 

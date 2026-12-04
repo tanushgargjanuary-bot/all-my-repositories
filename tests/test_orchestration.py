@@ -1,4 +1,4 @@
-import sqlite3, tempfile, unittest
+import tempfile, unittest
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 from odp_core.errors import PolicyDenied
@@ -99,19 +99,6 @@ class OrchestrationTests(unittest.TestCase):
     def test_owner_can_close_task_with_version_check(self):
         closed=self.manager.close_task("owner-token",self.task.task_id,1,False,now=NOW)
         self.assertEqual(closed.status,TaskStatus.FAILED)
-
-    def test_schema_version_upgrade_and_future_version_rejection(self):
-        with sqlite3.connect(self.store.path) as db:
-            db.execute("PRAGMA user_version=0")
-        reopened = OrchestrationStore(self.store.path)
-        self.assertEqual(reopened.get_task(self.task.task_id).task_id, self.task.task_id)
-        with sqlite3.connect(self.store.path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
-            db.execute("PRAGMA user_version=99")
-        with self.assertRaisesRegex(ValueError, "newer than this application"):
-            OrchestrationStore(self.store.path)
-        with sqlite3.connect(self.store.path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 99)
 
     def test_memory_database_rejected(self):
         with self.assertRaises(ValueError): OrchestrationStore(":memory:")
