@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
-from typing import FrozenSet
+from typing import Final, FrozenSet
 
 
 def utc_now() -> datetime:
@@ -21,6 +21,16 @@ class Action(StrEnum):
     DELETE_RESOURCE = "delete_resource"
     CHANGE_PERMISSIONS = "change_permissions"
     CHANGE_SECURITY_SETTINGS = "change_security_settings"
+
+
+# Grant data may opt into these low-risk actions only. High-risk actions always
+# require a fresh, exact human approval, even if a persisted grant is malicious.
+AUTOMATIC_ACTIONS: Final[frozenset[Action]] = frozenset({
+    Action.READ_METADATA,
+    Action.READ_SOURCE,
+    Action.LOCAL_ANALYSIS,
+    Action.CREATE_DRAFT,
+})
 
 
 class DataClass(StrEnum):
