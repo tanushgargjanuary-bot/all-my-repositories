@@ -50,6 +50,7 @@ class GitHubReadOnlyClient:
         self._transport = transport or self._http_get
         self._max_pages = max_pages
         self._timeout = timeout
+        self.last_pages = 0
 
     @staticmethod
     def _valid_full_name(value: str) -> bool:
@@ -211,4 +212,5 @@ class GitHubReadOnlyClient:
                 partial = True
                 break
             url = next_url
+        self.last_pages = pages
         return DiscoveryResult(tuple(found[k] for k in sorted(found)), partial, tuple(warnings), pages)
