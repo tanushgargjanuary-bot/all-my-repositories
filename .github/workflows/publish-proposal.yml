@@ -1,0 +1,45 @@
+name: Publish Approved Proposal (Draft PR)
+
+on:
+  workflow_dispatch:
+    inputs:
+      proposal_id:
+        description: "Approved proposal ID to publish"
+        required: true
+        type: string
+      title:
+        description: "Draft PR title"
+        required: true
+        type: string
+      confirm:
+        description: 'Must exactly equal "PUBLISH APPROVED PROPOSAL"'
+        required: true
+        type: string
+
+concurrency:
+  group: publish-proposal-${{ inputs.proposal_id }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify write token is configured
+        if: ${{ secrets.ODP_PORTFOLIO_TOKEN == '' }}
+        run: |
+          echo "ODP_PORTFOLIO_TOKEN secret is not configured" >&2
+          exit 1
+      - name: Publish approved proposal as draft PR
+        env:
+          ODP_GITHUB_WRITE_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+        run: |
+          PYTHONPATH=src python -m odp_core.cli proposal-publish \
+            --registry-db registry/registry.sqlite3 \
+            --workflow-db registry/workflow.sqlite3 \
+            --proposal-id "${{ inputs.proposal_id }}" \
+            --title "${{ inputs.title }}" \
+            --confirm "${{ inputs.confirm }}"

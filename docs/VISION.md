@@ -47,3 +47,24 @@ The platform does not become the source of truth for external resources. It does
 
 ## Initial non-goals
 No microservices, Kubernetes, custom AI model, custom agent framework, graph database, distributed event bus, enterprise workflow engine, multi-user collaboration, autonomous production deployment or automatic merge system. Revisit only when a documented use case and measurable need exist.
+
+## Extended Vision & Ambition
+
+- **See how projects depend on each other:** Know right away if changing one project will affect others, so nothing breaks unexpectedly.
+- **Daily health & priority view:** Get a simple "what needs my attention today" list across all projects instead of checking them one by one.
+- **Keep multiple AI helpers from colliding:** Hand out clear, non-overlapping tasks to different AI chats so two helpers never step on each other's work.
+- **Upgrade all projects in one go:** Apply improvements, safety checks, or templates across every project at once, while still letting you review each change before it goes live.
+- **Connect code with your daily tools:** Link your projects with your tasks, notes, emails, and calendar so your work lives in one place.
+
+## Scope Gate & Design Safeguards
+
+New features are only added if they have **no critical or medium caveats** (and at most rare, minor ones) by following these rules:
+
+- **Zero-Friction Rule:** The hub must save time, never add bureaucracy. Quick fixes never require multi-step ceremony.
+- **Auto-Expiring Locks:** Any agent lock or lease has a short, automatic expiration so a crashed chat can never deadlock your work.
+- **Blast-Radius Isolation:** Read-only by default, scoped tokens, and isolated adapters so one broken integration never stalls the rest.
+- **Canary-First Upgrades:** Fleet-wide changes must be verified on a single canary repository before rolling out to others.
+- **Evidence Over Badges:** Automated checks show what was actually tested and changed, never hiding behind a generic "green" status.
+- **Freshness-Tagged Memory:** Every cached fact or dependency link carries a timestamp and is visibly marked stale when out of date.
+- **Low-Maintenance Core:** Keep the core dependency-free and simple so maintaining the hub never becomes bigger than your actual projects.
+

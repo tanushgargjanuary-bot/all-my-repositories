@@ -175,6 +175,61 @@ def build_parser() -> argparse.ArgumentParser:
     publish.add_argument("--token-env", default="ODP_GITHUB_WRITE_TOKEN")
     publish.add_argument("--confirm", required=True,
                          help='must exactly equal "PUBLISH APPROVED PROPOSAL"')
+    shell = commands.add_parser("shell", aliases=["terminal"], help="start an interactive repository terminal")
+    shell.add_argument("--registry-db", default="registry/registry.sqlite3")
+    shell.add_argument("--workflow-db", default="registry/workflow.sqlite3")
+    shell.add_argument("--owner", default="owner")
+    shell.add_argument("--actor", default="owner")
+    analyze = commands.add_parser("analyze", help="analyze a local repository's structure and dependencies (read-only)")
+    analyze.add_argument("--path", default=".", help="local repository directory to analyze")
+    analyze.add_argument("--max-files", type=int, default=5000)
+    audit_repo = commands.add_parser("audit-repo", help="audit a local repository for CI, tests, AGENTS.md, dependabot, and pre-commit")
+    audit_repo.add_argument("--path", default=".", help="local repository directory to audit")
+    summary = commands.add_parser("portfolio-summary", help="summarize all indexed repositories in the registry")
+    summary.add_argument("--db", required=True, help="path to registry SQLite database")
+    serve = commands.add_parser("serve", help="start a read-only local HTTP API and portfolio dashboard")
+    serve.add_argument("--db", default="registry/registry.sqlite3", help="path to registry SQLite database")
+    serve.add_argument("--host", default="0.0.0.0")
+    serve.add_argument("--port", type=int, default=8080)
+    lease_acq = commands.add_parser("lease-acquire", help="acquire a time-bounded lease on a repository")
+    lease_acq.add_argument("--workflow-db", required=True)
+    lease_acq.add_argument("--resource-id", required=True)
+    lease_acq.add_argument("--holder", required=True)
+    lease_acq.add_argument("--ttl-seconds", type=int, default=300)
+    lease_rel = commands.add_parser("lease-release", help="release an active repository lease")
+    lease_rel.add_argument("--workflow-db", required=True)
+    lease_rel.add_argument("--resource-id", required=True)
+    lease_rel.add_argument("--holder", required=True)
+    lease_lst = commands.add_parser("lease-list", help="list active non-expired repository leases")
+    lease_lst.add_argument("--workflow-db", required=True)
+    canary = commands.add_parser("template-canary", help="preview or apply standard template files to one canary repo")
+    canary.add_argument("--repo", required=True)
+    canary.add_argument("--template", default="templates/repo-template")
+    canary.add_argument("--apply", action="store_true", help="actually write missing files (default is dry-run)")
+    attn = commands.add_parser("attention", help="show daily 'what needs attention' queue")
+    attn.add_argument("--db", default="registry/registry.sqlite3")
+    attn.add_argument("--local-path", action="append", default=[])
+    dep_graph = commands.add_parser("dep-graph", help="build a cross-repository dependency and impact graph")
+    dep_graph.add_argument("--local-path", action="append", required=True)
+    launcher = commands.add_parser("launch-project", help="initialize a new project from the standard template")
+    launcher.add_argument("--dir", required=True)
+    launcher.add_argument("--name", required=True)
+    launcher.add_argument("--template", default="templates/repo-template")
+    digest = commands.add_parser("weekly-digest", help="show weekly 'what did I ship' digest")
+    digest.add_argument("--registry-db", default="registry/registry.sqlite3")
+    digest.add_argument("--workflow-db", default="registry/workflow.sqlite3")
+    digest.add_argument("--days", type=int, default=7)
+    cleanup = commands.add_parser("cleanup-suggest", help="suggest stub, undocumented, or untested repos for cleanup")
+    cleanup.add_argument("--local-path", action="append", required=True)
+    link_ext = commands.add_parser("link-external", help="link a repository to an external tool (Linear, Notion, Gmail, Calendar)")
+    link_ext.add_argument("--workflow-db", default="registry/workflow.sqlite3")
+    link_ext.add_argument("--resource-id", required=True)
+    link_ext.add_argument("--system", required=True)
+    link_ext.add_argument("--external-id", required=True)
+    link_ext.add_argument("--title", required=True)
+    snap = commands.add_parser("export-snapshot", help="export a secret-free JSON portfolio snapshot for AI agents")
+    snap.add_argument("--db", default="registry/registry.sqlite3")
+    snap.add_argument("--out", default="registry/portfolio_snapshot.json")
     return parser
 
 
@@ -606,6 +661,81 @@ def main(argv: list[str] | None = None) -> int:
             return _proposal_approve(args)
         if args.command == "proposal-publish":
             return _proposal_publish(args)
+        if args.command in ("shell", "terminal"):
+            from odp_core.terminal import run_terminal
+            return run_terminal(
+                registry_db=args.registry_db,
+                workflow_db=args.workflow_db,
+                owner=args.owner,
+                actor=args.actor,
+            )
+        if args.command == "analyze":
+            from odp_core.repo_analyzer import analyze_local_repository
+            report = analyze_local_repository(args.path, max_files=args.max_files)
+            print(json.dumps(report.to_dict(), indent=2))
+            return 0
+        if args.command == "audit-repo":
+            from odp_core.repo_analyzer import audit_repository_readiness
+            print(json.dumps(audit_repository_readiness(args.path), indent=2))
+            return 0
+        if args.command == "portfolio-summary":
+            from odp_core.repo_analyzer import portfolio_summary
+            print(json.dumps(portfolio_summary(args.db), indent=2))
+            return 0
+        if args.command == "serve":
+            from odp_core.server import serve_portfolio
+            return serve_portfolio(registry_db=args.db, host=args.host, port=args.port)
+        if args.command == "lease-acquire":
+            from odp_core.fleet_ops import LeaseManager
+            res = LeaseManager(args.workflow_db).acquire_lease(
+                args.resource_id, args.holder, ttl_seconds=args.ttl_seconds
+            )
+            print(json.dumps(res, indent=2))
+            return 0 if res["acquired"] else 2
+        if args.command == "lease-release":
+            from odp_core.fleet_ops import LeaseManager
+            released = LeaseManager(args.workflow_db).release_lease(args.resource_id, args.holder)
+            print(json.dumps({"released": released}, indent=2))
+            return 0
+        if args.command == "lease-list":
+            from odp_core.fleet_ops import LeaseManager
+            print(json.dumps({"leases": LeaseManager(args.workflow_db).list_active_leases()}, indent=2))
+            return 0
+        if args.command == "template-canary":
+            from odp_core.fleet_ops import apply_template_canary
+            print(json.dumps(apply_template_canary(args.repo, args.template, dry_run=not args.apply), indent=2))
+            return 0
+        if args.command == "attention":
+            from odp_core.fleet_ops import daily_attention_queue
+            print(json.dumps(daily_attention_queue(args.db, local_paths=args.local_path), indent=2))
+            return 0
+        if args.command == "dep-graph":
+            from odp_core.vision_ops import build_dependency_graph
+            print(json.dumps(build_dependency_graph(args.local_path), indent=2))
+            return 0
+        if args.command == "launch-project":
+            from odp_core.vision_ops import launch_project
+            print(json.dumps(launch_project(args.dir, args.name, template_dir=args.template), indent=2))
+            return 0
+        if args.command == "weekly-digest":
+            from odp_core.vision_ops import weekly_shipped_digest
+            print(json.dumps(weekly_shipped_digest(args.registry_db, args.workflow_db, days=args.days), indent=2))
+            return 0
+        if args.command == "cleanup-suggest":
+            from odp_core.vision_ops import cleanup_suggestions
+            print(json.dumps(cleanup_suggestions(args.local_path), indent=2))
+            return 0
+        if args.command == "link-external":
+            from odp_core.vision_ops import ExternalLinkStore
+            res = ExternalLinkStore(args.workflow_db).link(
+                args.resource_id, args.system, args.external_id, args.title
+            )
+            print(json.dumps(res, indent=2))
+            return 0
+        if args.command == "export-snapshot":
+            from odp_core.repo_analyzer import export_portfolio_snapshot
+            print(json.dumps(export_portfolio_snapshot(args.db, args.out), indent=2))
+            return 0
     except (ValueError, FileExistsError, OperationsError, DiscoveryError, WorkflowError, OSError) as exc:
         print(f"odp: {exc}", file=sys.stderr)
         return 2
