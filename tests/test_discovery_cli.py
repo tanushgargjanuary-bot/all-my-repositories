@@ -8,6 +8,7 @@ from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from odp_core.cli import main
+from odp_core.github_discovery import DiscoveryError
 from odp_core.provider_contracts import DiscoveryBatch, ResourceObservation
 from odp_core.provider_registry import ProviderRegistry
 from odp_core.portfolio_workflows import PortfolioWorkflowStore
@@ -160,6 +161,28 @@ class DiscoveryCliTests(unittest.TestCase):
             self.assertNotIn("test-secret", scans[0]["identity"])
             with patch("sys.stdout"):
                 self.assertEqual(main(["scan-history", "--db", str(history)]), 0)
+
+
+    def test_failed_github_scan_is_recorded_without_replacing_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp) / "registry.sqlite3"
+            history = Path(tmp) / "history.sqlite3"
+            with patch.dict(os.environ, {"ODP_GITHUB_TOKEN": "test-secret"}):
+                with patch("odp_core.cli.GitHubReadOnlyClient", return_value=type("Client", (), {"last_pages": 1})()):
+                    with patch("odp_core.cli.GitHubDiscoveryAdapter.discover",
+                               side_effect=DiscoveryError("GitHub network request failed")):
+                        with patch("sys.stdout"):
+                            code = main([
+                                "discover-github", "--db", str(registry),
+                                "--history-db", str(history),
+                            ])
+            self.assertEqual(code, 2)
+            self.assertFalse(registry.exists())
+            scans = PortfolioWorkflowStore(history).scan_history("github")
+            self.assertEqual(len(scans), 1)
+            self.assertEqual(scans[0]["status"], "failed")
+            self.assertEqual(scans[0]["error"], "GitHub network request failed")
+            self.assertNotIn("test-secret", scans[0]["identity"])
 
     def test_partial_github_scan_is_recorded_as_partial(self):
         with tempfile.TemporaryDirectory() as tmp:
