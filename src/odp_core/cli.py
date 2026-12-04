@@ -128,29 +128,46 @@ def _discover_github(args) -> int:
     client = GitHubReadOnlyClient(
         token, set(args.allow) if args.allow else None, max_pages=args.max_pages, timeout=args.timeout
     )
-    adapter = GitHubDiscoveryAdapter(client)
-    batch = adapter.discover()
-    ids = ProviderRegistry(args.db).record_adapter_batch(adapter, batch)
     history_path = Path(args.history_db) if args.history_db else Path(str(args.db) + ".workflow.sqlite3")
+    if Path(args.db).expanduser().resolve() == history_path.expanduser().resolve():
+        raise ValueError("registry and workflow databases must be separate files")
     # Store a one-way credential fingerprint as the scan identity; never persist the token.
     identity = "credential:" + hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
     workflow = PortfolioWorkflowStore(history_path)
     scan_id = workflow.start_scan("github", identity)
-    scan = workflow.finish_scan(
-        scan_id,
-        items=((item.provider_resource_id, item.display_name) for item in batch.observations),
-        pages=getattr(client, "last_pages", None) or 0,
-        complete=not batch.partial,
-        warnings=batch.warnings,
-    )
-    print(json.dumps({
-        "provider": "github", "resources_recorded": len(ids),
-        "partial": batch.partial, "warnings": list(batch.warnings),
-        "scope": "allowlist" if args.allow else "all-accessible",
-        "registry": str(Path(args.db)), "history_db": str(history_path),
-        "scan": scan,
-    }, indent=2))
-    return 3 if batch.partial else 0
+    adapter = GitHubDiscoveryAdapter(client)
+    try:
+        batch = adapter.discover()
+        ids = ProviderRegistry(args.db).record_adapter_batch(adapter, batch)
+        scan = workflow.finish_scan(
+            scan_id,
+            items=((item.provider_resource_id, item.display_name) for item in batch.observations),
+            pages=getattr(client, "last_pages", None) or 0,
+            complete=not batch.partial,
+            warnings=batch.warnings,
+        )
+        report = {
+            "provider": "github", "resources_recorded": len(ids),
+            "partial": batch.partial, "warnings": list(batch.warnings),
+            "scope": "allowlist" if args.allow else "all-accessible",
+            "registry": str(Path(args.db)), "history_db": str(history_path),
+            "scan": scan,
+        }
+        print(json.dumps(report, indent=2))
+        return 3 if batch.partial else 0
+    except DiscoveryError as exc:
+        # Preserve a durable failure record; do not touch existing inventory.
+        scan = workflow.finish_scan(
+            scan_id, items=(), pages=getattr(client, "last_pages", None) or 0,
+            complete=False, error=str(exc),
+        )
+        print(json.dumps({
+            "provider": "github", "resources_recorded": 0, "partial": False,
+            "scope": "allowlist" if args.allow else "all-accessible",
+            "registry": str(Path(args.db)), "history_db": str(history_path),
+            "scan": scan, "error": str(exc),
+        }, indent=2))
+        return 2
 
 
 
