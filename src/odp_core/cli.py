@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from .discovery_adapters import GitHubDiscoveryAdapter, LocalFilesystemDiscoveryAdapter
@@ -100,6 +101,54 @@ def build_parser() -> argparse.ArgumentParser:
     context.add_argument("repository")
     context.add_argument("--db", required=True)
     context.add_argument("--output", required=True)
+
+    grant = commands.add_parser("grant-create", help="grant a local agent scoped read/analysis access")
+    grant.add_argument("--registry-db", required=True)
+    grant.add_argument("--workflow-db", required=True)
+    grant.add_argument("--owner-id", required=True, help="local owner label; not authentication")
+    grant.add_argument("--agent-id", required=True)
+    grant.add_argument("--repository", required=True, metavar="OWNER/REPOSITORY")
+    grant.add_argument("--action", action="append", required=True,
+                       choices=("read_metadata", "read_source", "local_analysis", "create_draft",
+                                "create_branch", "create_pull_request", "modify_external"))
+    grant.add_argument("--data-class", action="append", required=True,
+                       choices=("public", "internal", "confidential", "restricted"))
+    grant.add_argument("--expires-at", required=True, help="ISO-8601 timestamp with timezone")
+
+    revoke = commands.add_parser("grant-revoke", help="revoke a local agent grant")
+    revoke.add_argument("--workflow-db", required=True)
+    revoke.add_argument("--owner-id", required=True)
+    revoke.add_argument("--grant-id", required=True)
+
+    task = commands.add_parser("task-create", help="create a revision-pinned cross-repository task")
+    task.add_argument("--registry-db", required=True)
+    task.add_argument("--workflow-db", required=True)
+    task.add_argument("--owner-id", required=True, help="local owner label; not authentication")
+    task.add_argument("--agent-id", required=True)
+    task.add_argument("--objective", required=True)
+    task.add_argument("--target", action="append", required=True, metavar="OWNER/REPOSITORY")
+    task.add_argument("--criteria", action="append", required=True)
+    task.add_argument("--budget", type=int, default=100)
+    task.add_argument("--deadline", required=True, help="ISO-8601 timestamp with timezone")
+
+    tasks = commands.add_parser("task-list", help="list tasks belonging to one local owner")
+    tasks.add_argument("--workflow-db", required=True)
+    tasks.add_argument("--owner-id", required=True)
+    tasks.add_argument("--status", choices=("queued", "running", "succeeded", "failed", "cancelled"))
+    tasks.add_argument("--limit", type=int, default=50)
+
+    task_show = commands.add_parser("task-show", help="show one task belonging to one local owner")
+    task_show.add_argument("task_id")
+    task_show.add_argument("--workflow-db", required=True)
+    task_show.add_argument("--owner-id", required=True)
+
+    transition = commands.add_parser("task-transition", help="advance a task using optimistic version control")
+    transition.add_argument("task_id")
+    transition.add_argument("--workflow-db", required=True)
+    transition.add_argument("--owner-id", required=True)
+    transition.add_argument("--expected-version", type=int, required=True)
+    transition.add_argument("--status", required=True,
+                            choices=("running", "succeeded", "failed", "cancelled"))
     return parser
 
 
@@ -252,6 +301,64 @@ def _inspect_github(args) -> int:
     return 3 if snapshot["content_incomplete"] else 0
 
 
+def _aware_datetime(value: str, field: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{field} must be a valid ISO-8601 timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError(f"{field} must include a timezone")
+    return parsed
+
+
+def _grant_create(args) -> int:
+    row = _find_repository(args.registry_db, args.repository)
+    resource_id = str(row["provider_resource_id"])
+    grant_id = PortfolioWorkflowStore(args.workflow_db).grant_access(
+        agent_id=args.agent_id, resource_id=resource_id,
+        actions=args.action, data_classes=args.data_class,
+        expires_at=_aware_datetime(args.expires_at, "--expires-at"),
+        owner_id=args.owner_id,
+    )
+    print(json.dumps({"grant_id": grant_id, "agent_id": args.agent_id,
+                      "repository": args.repository, "resource_id": resource_id,
+                      "actions": sorted(set(args.action)),
+                      "data_classes": sorted(set(args.data_class)),
+                      "expires_at": args.expires_at}, indent=2))
+    return 0
+
+
+def _task_create(args) -> int:
+    registry_path = Path(args.registry_db).expanduser()
+    workflow_path = Path(args.workflow_db).expanduser()
+    if registry_path.resolve() == workflow_path.resolve():
+        raise ValueError("registry and workflow databases must be separate files")
+    store = PortfolioWorkflowStore(workflow_path)
+    targets = {}
+    names = set()
+    for name in args.target:
+        if name.casefold() in names:
+            raise ValueError(f"duplicate task target: {name}")
+        names.add(name.casefold())
+        row = _find_repository(str(registry_path), name)
+        native_id = str(row["provider_resource_id"])
+        snapshot = store.latest_snapshot("github", native_id)
+        if snapshot is None:
+            raise ValueError(f"inspect {name} first; no immutable source snapshot exists")
+        targets[native_id] = str(snapshot["revision"])
+    task_id = store.create_task(
+        owner_id=args.owner_id, agent_id=args.agent_id, objective=args.objective,
+        targets=targets, acceptance_criteria=args.criteria,
+        budget=args.budget, deadline=_aware_datetime(args.deadline, "--deadline"),
+    )
+    print(json.dumps({"task_id": task_id, "status": "queued", "agent_id": args.agent_id,
+                      "targets": [{"repository": name, "revision": revision}
+                                  for name, revision in zip(args.target, targets.values())],
+                      "acceptance_criteria": args.criteria, "budget": args.budget,
+                      "deadline": args.deadline}, indent=2))
+    return 0
+
+
 def _repository_rows(db_path: str) -> list[dict[str, object]]:
     return [row for row in ProviderRegistry(db_path).list_resources()
             if row["provider"] == "github" and row["resource_type"] == "repository"]
@@ -374,6 +481,35 @@ def main(argv: list[str] | None = None) -> int:
             return _repos_show(args)
         if args.command == "context":
             return _context(args)
+        if args.command == "grant-create":
+            return _grant_create(args)
+        if args.command == "grant-revoke":
+            PortfolioWorkflowStore(args.workflow_db).revoke_access(
+                args.grant_id, args.owner_id
+            )
+            print(json.dumps({"grant_id": args.grant_id, "revoked": True}, indent=2))
+            return 0
+        if args.command == "task-create":
+            return _task_create(args)
+        if args.command == "task-list":
+            result = PortfolioWorkflowStore(args.workflow_db).list_tasks(
+                args.owner_id, status=args.status, limit=args.limit
+            )
+            print(json.dumps({"count": len(result), "tasks": result}, indent=2))
+            return 0
+        if args.command == "task-show":
+            result = PortfolioWorkflowStore(args.workflow_db).get_task(
+                args.task_id, args.owner_id
+            )
+            print(json.dumps(result, indent=2))
+            return 0
+        if args.command == "task-transition":
+            result = PortfolioWorkflowStore(args.workflow_db).transition_task(
+                args.task_id, args.owner_id, expected_version=args.expected_version,
+                status=args.status,
+            )
+            print(json.dumps(result, indent=2))
+            return 0
     except (ValueError, FileExistsError, OperationsError, DiscoveryError, WorkflowError, OSError) as exc:
         print(f"odp: {exc}", file=sys.stderr)
         return 2
