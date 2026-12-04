@@ -15,6 +15,7 @@ from .operations import (OperationsError, create_backup, health_check, restore_b
                          verify_backup, consistency_check, resolve_interrupted_action)
 from .provider_registry import ProviderRegistry
 from .portfolio_workflows import PortfolioWorkflowStore, WorkflowError, build_context_packet
+from .github_writes import GitHubPullRequestAdapter
 
 
 def _databases(values: list[str]) -> dict[str, Path]:
@@ -149,6 +150,31 @@ def build_parser() -> argparse.ArgumentParser:
     transition.add_argument("--expected-version", type=int, required=True)
     transition.add_argument("--status", required=True,
                             choices=("running", "succeeded", "failed", "cancelled"))
+
+    proposal = commands.add_parser("proposal-create", help="submit a bounded JSON patch against a task revision")
+    proposal.add_argument("--workflow-db", required=True)
+    proposal.add_argument("--task-id", required=True)
+    proposal.add_argument("--agent-id", required=True)
+    proposal.add_argument("--resource-id", required=True)
+    proposal.add_argument("--base-revision", required=True)
+    proposal.add_argument("--patch-file", required=True, help="JSON object mapping safe relative paths to text")
+
+    approve = commands.add_parser("proposal-approve", help="approve one exact proposal digest as its owner")
+    approve.add_argument("--workflow-db", required=True)
+    approve.add_argument("--proposal-id", required=True)
+    approve.add_argument("--owner-id", required=True)
+    approve.add_argument("--digest", required=True)
+    approve.add_argument("--ttl-seconds", type=int, default=600)
+
+    publish = commands.add_parser("proposal-publish", help="publish an approved proposal as a new branch and draft PR")
+    publish.add_argument("--registry-db", required=True)
+    publish.add_argument("--workflow-db", required=True)
+    publish.add_argument("--proposal-id", required=True)
+    publish.add_argument("--title", required=True)
+    publish.add_argument("--body", default="Automated change. Review the diff and run CI before merging.")
+    publish.add_argument("--token-env", default="ODP_GITHUB_WRITE_TOKEN")
+    publish.add_argument("--confirm", required=True,
+                         help='must exactly equal "PUBLISH APPROVED PROPOSAL"')
     return parser
 
 
@@ -359,6 +385,70 @@ def _task_create(args) -> int:
     return 0
 
 
+def _proposal_create(args) -> int:
+    patch_path = Path(args.patch_file).expanduser()
+    try:
+        patch = json.loads(patch_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"cannot read proposal patch JSON: {exc}") from exc
+    if not isinstance(patch, dict) or any(
+        not isinstance(path, str) or not isinstance(content, str)
+        for path, content in patch.items()
+    ):
+        raise ValueError("patch file must be a JSON object mapping file paths to text")
+    proposal_id, digest = PortfolioWorkflowStore(args.workflow_db).submit_proposal(
+        task_id=args.task_id, agent_id=args.agent_id, resource_id=args.resource_id,
+        base_revision=args.base_revision, patch=patch,
+    )
+    print(json.dumps({
+        "proposal_id": proposal_id, "digest": digest, "status": "pending",
+        "approval_required": True, "external_write_performed": False,
+    }, indent=2))
+    return 0
+
+
+def _proposal_approve(args) -> int:
+    PortfolioWorkflowStore(args.workflow_db).approve_proposal(
+        proposal_id=args.proposal_id, owner_id=args.owner_id,
+        expected_digest=args.digest, ttl_seconds=args.ttl_seconds,
+    )
+    print(json.dumps({
+        "proposal_id": args.proposal_id, "status": "approved",
+        "digest": args.digest, "approval_ttl_seconds": args.ttl_seconds,
+        "external_write_performed": False,
+    }, indent=2))
+    return 0
+
+
+def _proposal_publish(args) -> int:
+    if args.confirm != "PUBLISH APPROVED PROPOSAL":
+        raise ValueError('publishing requires --confirm "PUBLISH APPROVED PROPOSAL"')
+    token = os.environ.get(args.token_env, "").strip()
+    if not token:
+        raise ValueError(f"required token environment variable is not set: {args.token_env}")
+    registry_path = Path(args.registry_db).expanduser()
+    workflow_path = Path(args.workflow_db).expanduser()
+    if registry_path.resolve() == workflow_path.resolve():
+        raise ValueError("registry and workflow databases must be separate files")
+    repositories: dict[str, str] = {}
+    for row in _repository_rows(str(registry_path)):
+        full_name = row["metadata"].get("full_name")
+        resource_id = str(row["provider_resource_id"])
+        if isinstance(full_name, str) and full_name:
+            if resource_id in repositories and repositories[resource_id] != full_name:
+                raise ValueError("ambiguous repository resource ID in local registry")
+            repositories[resource_id] = full_name
+    if not repositories:
+        raise ValueError("no GitHub repositories are available in the local registry")
+    store = PortfolioWorkflowStore(workflow_path)
+    adapter = GitHubPullRequestAdapter(token, repositories)
+    result = adapter.publish_approved_proposal(
+        store, args.proposal_id, title=args.title, body=args.body, draft=True,
+    )
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def _repository_rows(db_path: str) -> list[dict[str, object]]:
     return [row for row in ProviderRegistry(db_path).list_resources()
             if row["provider"] == "github" and row["resource_type"] == "repository"]
@@ -510,6 +600,12 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(json.dumps(result, indent=2))
             return 0
+        if args.command == "proposal-create":
+            return _proposal_create(args)
+        if args.command == "proposal-approve":
+            return _proposal_approve(args)
+        if args.command == "proposal-publish":
+            return _proposal_publish(args)
     except (ValueError, FileExistsError, OperationsError, DiscoveryError, WorkflowError, OSError) as exc:
         print(f"odp: {exc}", file=sys.stderr)
         return 2
