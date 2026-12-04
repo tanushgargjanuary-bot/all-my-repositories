@@ -1,0 +1,337 @@
+EEEEEEEEEEEEEEEEEEEEEE
+======================================================================
+ERROR: test_app_diagnostics (unittest.loader._FailedTest.test_app_diagnostics)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_app_diagnostics
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_app_diagnostics.py", line 5, in <module>
+    from distrobridge.app_diagnostics import (
+    ...<3 lines>...
+    )
+ModuleNotFoundError: No module named 'distrobridge'
+
+
+======================================================================
+ERROR: test_apps (unittest.loader._FailedTest.test_apps)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_apps
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_apps.py", line 5, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+
+
+======================================================================
+ERROR: test_arch_container_integration (unittest.loader._FailedTest.test_arch_container_integration)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_arch_container_integration
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_arch_container_integration.py", line 8, in <module>
+    from distrobridge.dependency_resolution import collect_host_inventory
+ModuleNotFoundError: No module named 'distrobridge'
+
+
+======================================================================
+ERROR: test_arch_host_integration (unittest.loader._FailedTest.test_arch_host_integration)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_arch_host_integration
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_arch_host_integration.py", line 8, in <module>
+    from distrobridge.dependency_resolution import collect_host_inventory
+ModuleNotFoundError: No module named 'distrobridge'
+
+
+======================================================================
+ERROR: test_containers (unittest.loader._FailedTest.test_containers)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_containers
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_containers.py", line 6, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+
+
+======================================================================
+ERROR: test_debian (unittest.loader._FailedTest.test_debian)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_debian
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_debian.py", line 7, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+
+
+======================================================================
+ERROR: test_debian_versions (unittest.loader._FailedTest.test_debian_versions)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_debian_versions
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_debian_versions.py", line 6, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+
+
+======================================================================
+ERROR: test_dependency_resolution (unittest.loader._FailedTest.test_dependency_resolution)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_dependency_resolution
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_dependency_resolution.py", line 5, in <module>
+    from distrobridge.debian import DebianPackage, Dependency
+ModuleNotFoundError: No module named 'distrobridge'
+
+
+======================================================================
+ERROR: test_desktop (unittest.loader._FailedTest.test_desktop)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_desktop
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_desktop.py", line 6, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+
+
+======================================================================
+ERROR: test_detection (unittest.loader._FailedTest.test_detection)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_detection
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_detection.py", line 3, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+
+
+======================================================================
+ERROR: test_diagnostics_cli (unittest.loader._FailedTest.test_diagnostics_cli)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_diagnostics_cli
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_diagnostics_cli.py", line 5, in <module>
+    from distrobridge.cli import main
+ModuleNotFoundError: No module named 'distrobridge'
+
+
+======================================================================
+ERROR: test_elf_abi_validation (unittest.loader._FailedTest.test_elf_abi_validation)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_elf_abi_validation
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_elf_abi_validation.py", line 1, in <module>
+    from distrobridge.dependency_resolution import analyze_elf_strategy
+ModuleNotFoundError: No module named 'distrobridge'
+
+
+======================================================================
+ERROR: test_elf_loader_search_order (unittest.loader._FailedTest.test_elf_loader_search_order)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_elf_loader_search_order
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_elf_loader_search_order.py", line 7, in <module>
+    from distrobridge.inspection import inspect_elf
+ModuleNotFoundError: No module named 'distrobridge'
+
+
+======================================================================
+ERROR: test_elf_versions (unittest.loader._FailedTest.test_elf_versions)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_elf_versions
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_elf_versions.py", line 6, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+
+
+======================================================================
+ERROR: test_fedora (unittest.loader._FailedTest.test_fedora)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_fedora
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_fedora.py", line 6, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+
+
+======================================================================
+ERROR: test_integration_workflows (unittest.loader._FailedTest.test_integration_workflows)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_integration_workflows
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_integration_workflows.py", line 7, in <module>
+    from distrobridge import apps
+ModuleNotFoundError: No module named 'distrobridge'
+
+
+======================================================================
+ERROR: test_native (unittest.loader._FailedTest.test_native)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_native
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_native.py", line 8, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+
+
+======================================================================
+ERROR: test_real_container_integration (unittest.loader._FailedTest.test_real_container_integration)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_real_container_integration
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_real_container_integration.py", line 7, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+
+
+======================================================================
+ERROR: test_real_fedora_integration (unittest.loader._FailedTest.test_real_fedora_integration)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_real_fedora_integration
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_real_fedora_integration.py", line 10, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+
+
+======================================================================
+ERROR: test_registry (unittest.loader._FailedTest.test_registry)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_registry
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_registry.py", line 5, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+
+
+======================================================================
+ERROR: test_rpm (unittest.loader._FailedTest.test_rpm)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_rpm
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_rpm.py", line 6, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+
+
+======================================================================
+ERROR: test_session (unittest.loader._FailedTest.test_session)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_session
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/unittest/loader.py", line 426, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "/usr/lib/python3.14/unittest/loader.py", line 367, in _get_module_from_name
+    __import__(name)
+    ~~~~~~~~~~^^^^^^
+  File "/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_session.py", line 6, in <module>
+    import pytest
+ModuleNotFoundError: No module named 'pytest'
+
+
+----------------------------------------------------------------------
+Ran 22 tests in 0.001s
+
+FAILED (errors=22)
