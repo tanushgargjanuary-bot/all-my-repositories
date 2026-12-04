@@ -53,7 +53,7 @@ class DiscoveryCliTests(unittest.TestCase):
             packet = Path(tmp) / "packets" / "owner-demo.json"
             observation = ResourceObservation(
                 provider="github", provider_resource_id="77", resource_type="repository",
-                display_name="owner/demo", classification="private",
+                display_name="owner/demo", classification="internal",
                 source_uri="https://github.com/owner/demo",
                 canonical_uri="https://github.com/owner/demo",
                 observed_at=datetime.now(timezone.utc),
@@ -191,7 +191,7 @@ class DiscoveryCliTests(unittest.TestCase):
             workflow = Path(tmp) / "workflow.sqlite3"
             observation = ResourceObservation(
                 provider="github", provider_resource_id="77", resource_type="repository",
-                display_name="owner/demo", classification="private",
+                display_name="owner/demo", classification="internal",
                 source_uri="https://github.com/owner/demo",
                 canonical_uri="https://github.com/owner/demo",
                 observed_at=datetime.now(timezone.utc),
