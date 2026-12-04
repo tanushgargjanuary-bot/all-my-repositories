@@ -64,10 +64,12 @@ Acceptance:
 - Packet does not grant access or include credentials.
 - Target repository instructions and tests remain authoritative.
 
-## 7. Security release gate — writes remain disabled
-Do not implement production writes until all of the following exist and are verified: trusted host identity, protected credentials, action-scoped grants, explicit owner approval, provider-side concurrency control, idempotent recovery, hardened process isolation, audit protection, cancellation and disposable-resource integration tests.
+## 7. GitHub draft-PR publishing — local prototype implemented
+The local CLI now has a narrow publisher for owner-approved proposals. It rechecks the approved base revision, creates a commit whose parent is that revision, creates a new unique branch and opens a draft PR. It does not update the default branch, force-update refs or merge PRs. A separate fine-grained write token and an exact CLI confirmation phrase are required.
 
-Never use a GitHub read-then-write ref update as compare-and-swap. If the provider cannot guarantee the required concurrency semantics, keep the write adapter disabled.
+This is a trusted single-user local prototype, not a production multi-user write service. The CLI owner ID is not cryptographic identity. The publisher uses a revision preflight and a create-only branch ref; it does not provide an atomic compare-and-swap on the default branch. If the base moves in the narrow race window, the PR can be stale but the default branch is not overwritten. Uncertain provider outcomes enter reconciliation_required and must not be retried blindly.
+
+Before hosted production writes: trusted host identity and approval UI, protected secret management, isolated execution, provider-operation idempotency/reconciliation, stronger audit protection, cancellation and disposable-resource integration tests are still required.
 
 ## 8. Deferred work
 Do not prioritise dashboard, microservices, Kubernetes, graph database, event streaming, custom agent framework, scheduler, hosted API or autonomous multi-repository writes before the workflows above work end-to-end.
@@ -80,3 +82,13 @@ Do not prioritise dashboard, microservices, Kubernetes, graph database, event st
 - Run live checks only with owner-authorised credentials; never claim a mock is live verification.
 - Update status, audit, continuation context and work log only after code behaviour is established.
 - Report exact commands, outcomes, SHA, CI URL, live evidence, limitations and owner actions.
+
+## 10. December 4 implementation update
+- Wired the CLI to immutable GitHub source snapshots and durable scan history.
+- Added owner-scoped task inspection and optimistic task transitions.
+- Added proposal creation, exact-digest owner approval and expiry.
+- Added GitHub publisher for approved proposals: commit on a fresh branch, draft PR only, no default-branch update or merge.
+- Added CLI and adapter tests for approval, revision conflicts, path traversal, token handling and draft-only behaviour.
+- Updated README, CLI reference and getting-started instructions.
+- Still not implemented: dashboard, hosted API, real agent runtime/delegation, hardened sandbox, issue/PR intelligence, cross-store unified task source, production-grade trusted identity, full recovery/idempotency and deployment.
+- Verification limitation: GitHub file APIs were used for edits. No local test run or exact-head CI result has yet been confirmed for this batch.
