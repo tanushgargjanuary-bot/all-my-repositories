@@ -1,0 +1,138 @@
+=== ANALYZE ===
+{
+  "root": "/home/runner/work/all-my-repositories/all-my-repositories/target-repo",
+  "file_count": 66,
+  "truncated": false,
+  "languages": {
+    "Python": 46,
+    "Markdown": 11,
+    "Shell": 3,
+    "YAML": 2,
+    "TOML": 1
+  },
+  "manifests": [
+    "pyproject.toml"
+  ],
+  "dependencies": {},
+  "has_tests": true,
+  "has_ci": true,
+  "top_level_entries": [
+    ".git",
+    ".github",
+    ".gitignore",
+    "AGENTS.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "README.md",
+    "RELEASING.md",
+    "SECURITY.md",
+    "bin",
+    "docs",
+    "install.sh",
+    "pyproject.toml",
+    "scripts",
+    "src",
+    "tests",
+    "uninstall.sh"
+  ]
+}
+=== AUDIT ===
+{
+  "root": "/home/runner/work/all-my-repositories/all-my-repositories/target-repo",
+  "score": "4/6",
+  "passed": 4,
+  "total": 6,
+  "checks": {
+    "has_agents_md": true,
+    "has_readme": true,
+    "has_tests": true,
+    "has_ci": true,
+    "has_dependabot": false,
+    "has_pre_commit": false
+  },
+  "missing": [
+    "has_dependabot",
+    "has_pre_commit"
+  ]
+}
+=== README ===
+# DistroBridge
+
+**An intelligent cross-distribution Linux application compatibility manager.**
+
+DistroBridge inspects Linux application artifacts and selects a native execution strategy when the host can support it. When a Debian or RPM package needs its native userspace, DistroBridge can use an isolated rootless Debian or Fedora container instead of modifying the host distribution.
+
+> **Status: v0.10.0 preview.** Core inspection, Debian and Fedora container workflows, unified native/Debian/Fedora application registration, diagnostics, user-level installation, and opt-in Debian and Fedora Wayland/PipeWire forwarding are implemented. An Omarchy 4.5.0 host acceptance run passed on 2026-12-04. Real rootless-container workflows on the maintainer host, Debian/Fedora host acceptance, and real Wayland/PipeWire protocol tests remain outstanding; see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) and [RELEASING.md](RELEASING.md) before treating this as v1.0.
+
+## Architecture
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system boundaries, compatibility decision rules, safety invariants and extension guidance.
+
+## Capabilities
+
+- Standard-library-only runtime CLI; no Typer or Rich runtime dependencies
+- Java runtime discovery, JAR manifest inspection and Java execution
+- ELF metadata inspection using readelf; checks direct and transitive shared-library dependencies and their symbol versions, interpreter ELF compatibility and GNU x86-64 ISA requirements; never uses ldd on untrusted files
+- AppImage signature checks and native execution planning
+- Debian .deb control metadata inspection without extracting package payloads
+- RPM metadata inspection (name, epoch/version/release, architecture, summary, requires, provides and conflicts) without reading or extracting payloads
+- Rootless Podman Fedora environments for RPM installation through DNF
+- Debian dependency groups, alternatives, version constraints, architecture qualifiers and build profiles
+- Read-only Arch/Debian host package inventory
+- Data-driven Debian-to-host package candidate mapping (explicitly not treated as ABI proof)
+- Explainable native/container/blocked/unknown strategy analysis for ELF binaries and Debian packages
+- JSON compatibility reports with per-check pass/fail/unknown/not-applicable evidence and an explainable final strategy
+- Rootless Podman (preferred) or rootless Docker detection
+- Persistent Debian stable-slim and Fedora 45 environments with explicit create/install/remove approval
+- APT-based Debian and DNF-based Fedora package installation inside rootless containers
+- Unprivileged terminal application execution inside both managed userspaces
+- Host package databases and libraries are not modified by Debian package installation
+- XDG application registry with atomic JSON persistence and schema validation
+- Unified native and rootless Debian-container application registration and launch commands
+- DistroBridge-owned desktop entries, launcher wrappers and validated PNG/SVG icon copies
+- Structured application diagnostics and approval-gated desktop-entry repair
+- Rootless engine enforcement, CPU/memory/PID limits and isolated IPC/UTS namespaces
+- CI wheel-build validation and optional real-container smoke testing
+
+## Install for the current user
+
+From a source checkout:
+
+~~~bash
+sh ./install.sh
+~/.local/bin/distrobridge --version
+~/.local/bin/distrobridge doctor
+~~~
+
+The installer copies the standard-library-only application to `~/.local`; it does not use pip, a virtual environment, or sudo. Add `~/.local/bin` to `PATH` if needed. To remove it, run `sh ./uninstall.sh` from the same source checkout. For a custom prefix, set `DISTROBRIDGE_PREFIX` for both commands.
+
+You can also run directly from a checkout with `./bin/distrobridge`.
+
+## Requirements
+
+- Linux and Python 3.10+
+- readelf from binutils recommended for ELF dependency inspection
+- Java runtime only for running JAR applications
+- Rootless Podman (required for Fedora/RPM) or rootless Docker for Debian compatibility
+- Fedora RPM workflows require rootless Podman and `slirp4netns`; Debian supports rootless Podman or rootless Docker
+- Wayland/PipeWire forwarding requires rootless Podman with bind-mount glob support
+
+## Run from a checkout
+
+~~~bash
+git clone https://github.com/tanushgargjanuary-bot/DistroBridge.git
+cd DistroBridge
+./bin/distrobridge --help
+./bin/distrobridge doctor
+~~~
+
+The launcher uses system Python directly. No virtual environment, pip install, or PYTHONPATH setup is required.
+
+## Package inspection
+
+Inspect Debian or RPM metadata without executing package scripts or extracting payloads onto the host:
+
+~~~bash
+./bin/distrobridge detect ./application.deb
+./bin/distrobridge inspect ./application.deb
+./bin/distrobridge compatibility ./application.deb
