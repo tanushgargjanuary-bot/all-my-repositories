@@ -13,7 +13,7 @@ from .github_discovery import DiscoveryError, GitHubReadOnlyClient
 from .operations import (OperationsError, create_backup, health_check, restore_backup,
                          verify_backup, consistency_check, resolve_interrupted_action)
 from .provider_registry import ProviderRegistry
-from .portfolio_workflows import PortfolioWorkflowStore
+from .portfolio_workflows import PortfolioWorkflowStore, WorkflowError, build_context_packet
 
 
 def _databases(values: list[str]) -> dict[str, Path]:
@@ -74,6 +74,21 @@ def build_parser() -> argparse.ArgumentParser:
     history.add_argument("--db", required=True, help="workflow SQLite database")
     history.add_argument("--provider", default="github")
     history.add_argument("--limit", type=int, default=20)
+
+    inspect = commands.add_parser(
+        "inspect-github",
+        help="inspect bounded repository source at one immutable Git commit",
+    )
+    inspect.add_argument("repository", metavar="OWNER/REPOSITORY")
+    inspect.add_argument("--db", required=True, help="provider registry SQLite file")
+    inspect.add_argument("--workflow-db", help="workflow SQLite file; defaults beside registry")
+    inspect.add_argument("--revision", help="immutable commit SHA; defaults to indexed branch tip")
+    inspect.add_argument("--packet", help="write an evidence-linked JSON context packet")
+    inspect.add_argument("--token-env", default="ODP_GITHUB_TOKEN")
+    inspect.add_argument("--timeout", type=int, default=10)
+    inspect.add_argument("--max-entries", type=int, default=5000)
+    inspect.add_argument("--max-file-bytes", type=int, default=256000)
+    inspect.add_argument("--max-total-bytes", type=int, default=2000000)
 
     listing = commands.add_parser("repos-list", help="list repositories in the local portfolio registry")
     listing.add_argument("--db", required=True)
@@ -137,6 +152,82 @@ def _discover_github(args) -> int:
     }, indent=2))
     return 3 if batch.partial else 0
 
+
+
+def _inspect_github(args) -> int:
+    """Inspect bounded source at one immutable commit; never execute target code."""
+    if not 1 <= args.timeout <= 60:
+        raise ValueError("--timeout must be between 1 and 60")
+    if not 1 <= args.max_entries <= 5000:
+        raise ValueError("--max-entries must be between 1 and 5000")
+    if not 1 <= args.max_file_bytes <= 256000:
+        raise ValueError("--max-file-bytes must be between 1 and 256000")
+    if not 1 <= args.max_total_bytes <= 2000000:
+        raise ValueError("--max-total-bytes must be between 1 and 2000000")
+    registry_path = Path(args.db).expanduser()
+    workflow_path = (
+        Path(args.workflow_db).expanduser()
+        if args.workflow_db else Path(str(registry_path) + ".workflow.sqlite3")
+    )
+    if registry_path.resolve() == workflow_path.resolve():
+        raise ValueError("registry and workflow databases must be separate files")
+    token = os.environ.get(args.token_env, "").strip()
+    if not token:
+        raise ValueError(f"required token environment variable is not set: {args.token_env}")
+    row = _find_repository(str(registry_path), args.repository)
+    metadata = row["metadata"]
+    full_name = str(metadata.get("full_name") or row["display_name"])
+    revision = args.revision
+    revision_source = "explicit" if revision else "default-branch-tip"
+    client = GitHubReadOnlyClient(token, {full_name}, timeout=args.timeout)
+    if revision is None:
+        branch = metadata.get("default_branch")
+        if not isinstance(branch, str) or not branch:
+            raise ValueError("repository has no indexed default branch; refresh inventory or pass --revision")
+        revision = client.default_branch_revision(full_name, branch)
+    snapshot = client.inspect_repository(
+        full_name, revision,
+        max_entries=args.max_entries,
+        max_file_bytes=args.max_file_bytes,
+        max_total_bytes=args.max_total_bytes,
+    )
+    store = PortfolioWorkflowStore(workflow_path)
+    snapshot_id = store.store_snapshot(
+        provider="github",
+        native_id=str(row["provider_resource_id"]),
+        full_name=full_name,
+        revision=revision,
+        tree=[],
+        facts=snapshot,
+    )
+    report = {
+        "repository": full_name,
+        "source_revision": revision,
+        "revision_source": revision_source,
+        "snapshot_id": snapshot_id,
+        "tree_entry_count": snapshot["tree_entry_count"],
+        "file_count": snapshot["file_count"],
+        "selected_files": snapshot["selected_files"],
+        "skipped_count": snapshot["skipped_count"],
+        "skipped_reasons": snapshot["skipped_reasons"],
+        "content_incomplete": snapshot["content_incomplete"],
+        "redacted_files": snapshot["redacted_files"],
+        "total_bytes_read": snapshot["total_bytes_read"],
+        "execution_performed": False,
+        "workflow_db": str(workflow_path),
+    }
+    if args.packet:
+        packet_path = Path(args.packet).expanduser()
+        packet_path.parent.mkdir(parents=True, exist_ok=True)
+        packet = build_context_packet(
+            repository=full_name, revision=revision, snapshot=snapshot
+        )
+        packet_path.write_text(
+            json.dumps(packet, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        report["packet"] = str(packet_path)
+    print(json.dumps(report, indent=2))
+    return 3 if snapshot["content_incomplete"] else 0
 
 
 def _repository_rows(db_path: str) -> list[dict[str, object]]:
@@ -253,13 +344,15 @@ def main(argv: list[str] | None = None) -> int:
             result = PortfolioWorkflowStore(args.db).scan_history(args.provider, args.limit)
             print(json.dumps({"provider": args.provider, "count": len(result), "scans": result}, indent=2))
             return 0
+        if args.command == "inspect-github":
+            return _inspect_github(args)
         if args.command == "repos-list":
             return _repos_list(args)
         if args.command == "repos-show":
             return _repos_show(args)
         if args.command == "context":
             return _context(args)
-    except (ValueError, FileExistsError, OperationsError, DiscoveryError, OSError) as exc:
+    except (ValueError, FileExistsError, OperationsError, DiscoveryError, WorkflowError, OSError) as exc:
         print(f"odp: {exc}", file=sys.stderr)
         return 2
     return 2
