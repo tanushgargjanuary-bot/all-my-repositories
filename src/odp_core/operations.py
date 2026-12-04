@@ -173,9 +173,13 @@ def _rows(path: str | Path, query: str) -> list[dict]:
 
 
 def consistency_check(*, security_db: str | Path, registry_db: str | Path,
-                      orchestration_db: str | Path, intelligence_db: str | Path) -> dict:
+                      orchestration_db: str | Path, intelligence_db: str | Path,
+                      workflow_db: str | Path | None = None) -> dict:
     """Read-only cross-store checks. Reports drift; never repairs or deletes data."""
-    for path in (security_db, registry_db, orchestration_db, intelligence_db):
+    paths = [security_db, registry_db, orchestration_db, intelligence_db]
+    if workflow_db is not None:
+        paths.append(workflow_db)
+    for path in paths:
         _integrity(Path(path))
     findings: list[dict] = []
     resources = {r["resource_id"] for r in _rows(registry_db, "SELECT resource_id FROM resources")}
@@ -213,12 +217,76 @@ def consistency_check(*, security_db: str | Path, registry_db: str | Path,
     for link in _rows(intelligence_db, "SELECT relationship_id,source_resource_id,target_resource_id FROM project_relationships"):
         if link["source_resource_id"] not in resources or link["target_resource_id"] not in resources:
             findings.append({"kind": "relationship_endpoint_missing_registry_record", "relationship_id": link["relationship_id"]})
+
+    if workflow_db is not None:
+        provider_ids = {
+            (row["provider"], row["provider_id"]): row["resource_id"]
+            for row in _rows(registry_db, "SELECT resource_id,provider,provider_id FROM resources")
+        }
+        for grant in _rows(workflow_db, "SELECT grant_id,resource_id FROM agent_grants"):
+            if grant["resource_id"] not in resources:
+                findings.append({"kind": "workflow_grant_missing_registry_resource",
+                                 "grant_id": grant["grant_id"], "resource_id": grant["resource_id"]})
+
+        workflow_tasks = _rows(workflow_db, "SELECT task_id,targets_json FROM workflow_tasks")
+        task_targets: dict[str, dict[str, str]] = {}
+        for task in workflow_tasks:
+            try:
+                targets = json.loads(task["targets_json"])
+            except (TypeError, json.JSONDecodeError):
+                targets = None
+            valid_targets = isinstance(targets, dict) and all(
+                isinstance(key, str) and key and isinstance(value, str) and value
+                for key, value in (targets.items() if isinstance(targets, dict) else ())
+            )
+            if not valid_targets:
+                findings.append({"kind": "workflow_task_targets_malformed",
+                                 "task_id": task["task_id"]})
+                task_targets[task["task_id"]] = {}
+                continue
+            task_targets[task["task_id"]] = targets
+            for resource_id in sorted(targets):
+                if resource_id not in resources:
+                    findings.append({"kind": "workflow_task_target_missing_registry_resource",
+                                     "task_id": task["task_id"], "resource_id": resource_id})
+
+        for snapshot in _rows(workflow_db, "SELECT snapshot_id,provider,native_id FROM repo_snapshots"):
+            if (snapshot["provider"], snapshot["native_id"]) not in provider_ids:
+                findings.append({"kind": "workflow_snapshot_missing_registry_resource",
+                                 "snapshot_id": snapshot["snapshot_id"],
+                                 "provider": snapshot["provider"], "native_id": snapshot["native_id"]})
+
+        scan_items = _rows(workflow_db, """SELECT i.scan_id,i.native_id,r.provider
+            FROM scan_items i JOIN scan_runs r ON r.scan_id=i.scan_id""")
+        for item in scan_items:
+            if (item["provider"], item["native_id"]) not in provider_ids:
+                findings.append({"kind": "workflow_scan_item_missing_registry_resource",
+                                 "scan_id": item["scan_id"], "provider": item["provider"],
+                                 "native_id": item["native_id"]})
+
+        proposals = _rows(workflow_db, "SELECT proposal_id,task_id,resource_id,base_revision FROM proposals")
+        for proposal in proposals:
+            targets = task_targets.get(proposal["task_id"])
+            if targets is None:
+                findings.append({"kind": "proposal_missing_workflow_task",
+                                 "proposal_id": proposal["proposal_id"],
+                                 "task_id": proposal["task_id"]})
+            elif proposal["resource_id"] not in targets:
+                findings.append({"kind": "proposal_resource_outside_task_targets",
+                                 "proposal_id": proposal["proposal_id"],
+                                 "resource_id": proposal["resource_id"]})
+            elif targets[proposal["resource_id"]] != proposal["base_revision"]:
+                findings.append({"kind": "proposal_base_revision_mismatch",
+                                 "proposal_id": proposal["proposal_id"],
+                                 "resource_id": proposal["resource_id"]})
+
     unresolved = [{"action_id": a["action_id"], "task_id": a["task_id"], "resource_id": a["resource_id"],
                    "status": a["status"], "created_at": a["created_at"], "updated_at": a["updated_at"],
                    "lock_held": a["action_id"] in locks}
                   for a in actions if a["status"] in {"running", "reconciliation_required"}]
     return {"healthy": not findings and not unresolved, "findings": findings,
-            "unresolved_actions": unresolved,
+            "unresolved_actions": unresolved, "stores_checked": len(paths),
+            "portfolio_workflow_checked": workflow_db is not None,
             "note": "Read-only report. Verify provider state independently before retrying or releasing a lock."}
 
 

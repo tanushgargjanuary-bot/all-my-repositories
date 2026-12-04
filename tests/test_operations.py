@@ -88,6 +88,96 @@ class OperationsTests(unittest.TestCase):
         self.assertIn("task_missing_agent", kinds)
         self.assertIn("active_task_missing_security_grant", kinds)
 
+    def test_portfolio_workflow_consistency_reports_dangling_references(self):
+        security, registry, orchestration, intelligence, workflow = [
+            self.root / f"{name}.db"
+            for name in ("security2", "registry2", "orchestration2", "intelligence2", "workflow")
+        ]
+        with sqlite3.connect(security) as db:
+            db.executescript("""
+                CREATE TABLE resources(resource_id TEXT PRIMARY KEY);
+                CREATE TABLE grants(task_id TEXT PRIMARY KEY);
+            """)
+        with sqlite3.connect(registry) as db:
+            db.executescript("""
+                CREATE TABLE resources(
+                    resource_id TEXT PRIMARY KEY, provider TEXT, provider_id TEXT
+                );
+                INSERT INTO resources VALUES ('res-a','github','77');
+            """)
+        with sqlite3.connect(orchestration) as db:
+            db.executescript("""
+                CREATE TABLE agents(agent_id TEXT PRIMARY KEY);
+                CREATE TABLE tasks(task_id TEXT, agent_id TEXT, status TEXT);
+                CREATE TABLE action_runs(action_id TEXT, task_id TEXT, resource_id TEXT,
+                    status TEXT, created_at TEXT, updated_at TEXT);
+                CREATE TABLE resource_locks(action_id TEXT, resource_id TEXT);
+            """)
+        with sqlite3.connect(intelligence) as db:
+            db.executescript("""
+                CREATE TABLE knowledge_entries(resource_id TEXT);
+                CREATE TABLE project_relationships(
+                    relationship_id TEXT, source_resource_id TEXT, target_resource_id TEXT
+                );
+            """)
+        with sqlite3.connect(workflow) as db:
+            db.executescript("""
+                CREATE TABLE agent_grants(grant_id TEXT, resource_id TEXT);
+                CREATE TABLE workflow_tasks(task_id TEXT, targets_json TEXT);
+                CREATE TABLE repo_snapshots(snapshot_id TEXT, provider TEXT, native_id TEXT);
+                CREATE TABLE scan_runs(scan_id TEXT, provider TEXT);
+                CREATE TABLE scan_items(scan_id TEXT, native_id TEXT);
+                CREATE TABLE proposals(
+                    proposal_id TEXT, task_id TEXT, resource_id TEXT, base_revision TEXT
+                );
+                INSERT INTO agent_grants VALUES ('grant-1','missing-grant-resource');
+                INSERT INTO workflow_tasks VALUES (
+                    'task-1','{"res-a":"rev-1","missing-task-resource":"rev-2"}'
+                );
+                INSERT INTO repo_snapshots VALUES ('snapshot-1','github','999');
+                INSERT INTO scan_runs VALUES ('scan-1','github');
+                INSERT INTO scan_items VALUES ('scan-1','888');
+                INSERT INTO proposals VALUES ('proposal-1','task-1','res-a','stale-revision');
+            """)
+        result = consistency_check(
+            security_db=security, registry_db=registry,
+            orchestration_db=orchestration, intelligence_db=intelligence,
+            workflow_db=workflow,
+        )
+        self.assertFalse(result["healthy"])
+        self.assertTrue(result["portfolio_workflow_checked"])
+        kinds = {item["kind"] for item in result["findings"]}
+        self.assertIn("workflow_grant_missing_registry_resource", kinds)
+        self.assertIn("workflow_task_target_missing_registry_resource", kinds)
+        self.assertIn("workflow_snapshot_missing_registry_resource", kinds)
+        self.assertIn("workflow_scan_item_missing_registry_resource", kinds)
+        self.assertIn("proposal_base_revision_mismatch", kinds)
+
+    def test_portfolio_workflow_consistency_handles_malformed_task_targets(self):
+        security, registry, orchestration, intelligence, workflow = [
+            self.root / f"{name}.db"
+            for name in ("security3", "registry3", "orchestration3", "intelligence3", "workflow3")
+        ]
+        schemas = (
+            (security, "CREATE TABLE resources(resource_id TEXT); CREATE TABLE grants(task_id TEXT);"),
+            (registry, "CREATE TABLE resources(resource_id TEXT,provider TEXT,provider_id TEXT);"),
+            (orchestration, "CREATE TABLE agents(agent_id TEXT); CREATE TABLE tasks(task_id TEXT,agent_id TEXT,status TEXT); CREATE TABLE action_runs(action_id TEXT,task_id TEXT,resource_id TEXT,status TEXT,created_at TEXT,updated_at TEXT); CREATE TABLE resource_locks(action_id TEXT,resource_id TEXT);"),
+            (intelligence, "CREATE TABLE knowledge_entries(resource_id TEXT); CREATE TABLE project_relationships(relationship_id TEXT,source_resource_id TEXT,target_resource_id TEXT);"),
+            (workflow, "CREATE TABLE agent_grants(grant_id TEXT,resource_id TEXT); CREATE TABLE workflow_tasks(task_id TEXT,targets_json TEXT); CREATE TABLE repo_snapshots(snapshot_id TEXT,provider TEXT,native_id TEXT); CREATE TABLE scan_runs(scan_id TEXT,provider TEXT); CREATE TABLE scan_items(scan_id TEXT,native_id TEXT); CREATE TABLE proposals(proposal_id TEXT,task_id TEXT,resource_id TEXT,base_revision TEXT);"),
+        )
+        for path, schema in schemas:
+            with sqlite3.connect(path) as db:
+                db.executescript(schema)
+        with sqlite3.connect(workflow) as db:
+            db.execute("INSERT INTO workflow_tasks VALUES ('bad-task','not-json')")
+        result = consistency_check(
+            security_db=security, registry_db=registry,
+            orchestration_db=orchestration, intelligence_db=intelligence,
+            workflow_db=workflow,
+        )
+        self.assertIn("workflow_task_targets_malformed",
+                      {item["kind"] for item in result["findings"]})
+
     def test_operator_resolution_releases_only_matching_reconciliation_lock(self):
         orchestration, security = self.root / "orchestration.db", self.root / "security.db"
         with sqlite3.connect(orchestration) as db:

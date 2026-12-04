@@ -130,7 +130,7 @@ odp health --db security=var/security.sqlite3 --db resources=var/resources.sqlit
 odp backup --db security=var/security.sqlite3 --db resources=var/resources.sqlite3 --output backups/snapshot-001
 odp verify-backup backups/snapshot-001
 odp restore backups/snapshot-001 --output recovery/snapshot-001
-odp consistency --security-db var/security.sqlite3 --registry-db var/registry.sqlite3 --orchestration-db var/orchestration.sqlite3 --intelligence-db var/intelligence.sqlite3
+odp consistency --security-db var/security.sqlite3 --registry-db var/registry.sqlite3 --orchestration-db var/orchestration.sqlite3 --intelligence-db var/intelligence.sqlite3 --workflow-db var/portfolio.sqlite3.workflow.sqlite3
 ```
 
 Protect operational databases and backups with OS permissions and encrypted storage.

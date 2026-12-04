@@ -72,7 +72,7 @@ odp restore backups/snapshot-001 --output recovery/snapshot-001
 Inspect cross-store consistency.
 
 ```bash
-odp consistency --security-db var/security.sqlite3 --registry-db var/registry.sqlite3 --orchestration-db var/orchestration.sqlite3 --intelligence-db var/intelligence.sqlite3
+odp consistency --security-db var/security.sqlite3 --registry-db var/registry.sqlite3 --orchestration-db var/orchestration.sqlite3 --intelligence-db var/intelligence.sqlite3 --workflow-db var/portfolio.sqlite3.workflow.sqlite3
 ```
 
 This is a read-only inspection. It does not repair records or choose which store is authoritative when records disagree.
@@ -231,3 +231,6 @@ unset ODP_GITHUB_WRITE_TOKEN
 The publisher creates a commit whose parent is the approved base SHA, creates a new unique branch, and opens a draft PR. It does not write to the default branch, force-update an existing branch or merge a PR. A changed base revision blocks publication. If an external request has an uncertain outcome, the proposal enters `reconciliation_required`; do not retry blindly.
 
 **Trust boundary:** the CLI's `--owner-id` is a local label, not cryptographic authentication. This workflow is for a trusted single-user local environment only. Do not expose it as a multi-user service. Production deployment still requires trusted host authentication, protected secret storage, isolated execution, provider-operation recovery and stronger audit protection. The SQLite audit chain is not immutable against a privileged database administrator.
+
+
+The optional `--workflow-db` flag adds read-only checks for portfolio scan items, source snapshots, grants, task targets and proposal base revisions against the provider-neutral registry. It reports drift only; it never repairs, migrates or deletes records.

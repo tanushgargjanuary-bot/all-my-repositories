@@ -48,6 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
     consistency.add_argument("--registry-db", required=True)
     consistency.add_argument("--orchestration-db", required=True)
     consistency.add_argument("--intelligence-db", required=True)
+    consistency.add_argument("--workflow-db", help="optional portfolio workflow SQLite database")
     resolve = commands.add_parser("resolve-action", help="record an operator-verified action outcome")
     resolve.add_argument("--security-db", required=True)
     resolve.add_argument("--orchestration-db", required=True)
@@ -543,6 +544,7 @@ def main(argv: list[str] | None = None) -> int:
             result = consistency_check(
                 security_db=args.security_db, registry_db=args.registry_db,
                 orchestration_db=args.orchestration_db, intelligence_db=args.intelligence_db,
+                workflow_db=args.workflow_db,
             )
             print(json.dumps(result, indent=2))
             return 0 if result.get("healthy") else 2
