@@ -262,8 +262,11 @@ class PortfolioWorkflowStore:
     def revoke_access(self, grant_id: str, owner_id: str, now: datetime | None = None) -> None:
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
-            changed = db.execute("UPDATE agent_grants SET revoked_at=? WHERE grant_id=? AND revoked_at IS NULL",
-                                 (_now(now), grant_id)).rowcount
+            changed = db.execute(
+                "UPDATE agent_grants SET revoked_at=? "
+                "WHERE grant_id=? AND created_by=? AND revoked_at IS NULL",
+                (_now(now), grant_id, owner_id),
+            ).rowcount
             if changed != 1:
                 db.rollback()
                 raise WorkflowError("grant does not exist or is already revoked")
