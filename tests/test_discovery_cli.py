@@ -205,8 +205,11 @@ class DiscoveryCliTests(unittest.TestCase):
             ]
             with patch.dict(os.environ, {"ODP_GITHUB_WRITE_TOKEN": "write-secret"}):
                 with patch("odp_core.cli.GitHubPullRequestAdapter") as publisher:
-                    with self.assertRaises(ValueError):
-                        main(args + ["--confirm", "yes"])
+                    error = io.StringIO()
+                    with redirect_stderr(error):
+                        code = main(args + ["--confirm", "yes"])
+                    self.assertEqual(code, 2)
+                    self.assertIn("PUBLISH APPROVED PROPOSAL", error.getvalue())
                     publisher.assert_not_called()
                     publisher.return_value.publish_approved_proposal.return_value = {
                         "repository": "owner/demo", "branch": "odp/test",
