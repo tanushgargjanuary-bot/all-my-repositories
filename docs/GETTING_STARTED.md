@@ -106,23 +106,73 @@ odp discover-github --allow owner/repository --db ./var/provider-registry.sqlite
 unset ODP_GITHUB_TOKEN
 ```
 
-Add one `--allow owner/repository` argument for each repository. The current client filters the paginated authenticated-user repository list through this allowlist. It is not yet an account-wide inventory workflow.
+Add one `--allow owner/repository` argument for each repository. The client filters the paginated authenticated-user repository list through this allowlist. Omit --allow to inventory all repositories visible to the token. Each run records scan history in a separate workflow database (by default, the registry path plus .workflow.sqlite3). A partial scan does not imply repository deletion.
 
-## 6. Inspect local database health and backups
+
+## 6. Inspect, create a task and prepare a proposal
+
+Inspect one repository at a fixed commit. The command stores the source snapshot in the workflow database and can create an evidence-linked context packet.
+
+```bash
+odp inspect-github OWNER/REPOSITORY --db ./var/provider-registry.sqlite3 \
+  --workflow-db ./var/provider-registry.sqlite3.workflow.sqlite3 \
+  --packet ./contexts/OWNER-REPOSITORY.json
+odp scan-history --db ./var/provider-registry.sqlite3.workflow.sqlite3
+```
+
+Create a scoped grant and a task pinned to that snapshot:
+
+```bash
+odp grant-create --registry-db ./var/provider-registry.sqlite3 \
+  --workflow-db ./var/provider-registry.sqlite3.workflow.sqlite3 \
+  --owner-id local-owner --agent-id agent-1 --repository OWNER/REPOSITORY \
+  --action local_analysis --action create_draft --action modify_external \
+  --data-class internal --expires-at 2026-12-04T18:00:00+05:30
+
+odp task-create --registry-db ./var/provider-registry.sqlite3 \
+  --workflow-db ./var/provider-registry.sqlite3.workflow.sqlite3 \
+  --owner-id local-owner --agent-id agent-1 --objective "Improve the repository" \
+  --target OWNER/REPOSITORY --criteria "Tests pass" \
+  --deadline 2026-12-04T17:00:00+05:30
+```
+
+An agent proposal is a JSON object mapping safe relative file paths to complete replacement contents. Submit it with proposal-create, inspect the returned digest and patch, then approve that exact digest with proposal-approve. Approval expires.
+
+## 7. Publish an approved proposal as a draft pull request
+
+The publisher uses a separate fine-grained GitHub token with Contents: read/write and Pull requests: read/write on only the target repositories. Never paste the token into chat or commit it to a file.
+
+```bash
+read -s ODP_GITHUB_WRITE_TOKEN
+export ODP_GITHUB_WRITE_TOKEN
+odp proposal-publish --registry-db ./var/provider-registry.sqlite3 \
+  --workflow-db ./var/provider-registry.sqlite3.workflow.sqlite3 \
+  --proposal-id PROPOSAL_ID --title "Describe the change" \
+  --body "Explain the change and verification." \
+  --confirm "PUBLISH APPROVED PROPOSAL"
+unset ODP_GITHUB_WRITE_TOKEN
+```
+
+This creates a new commit on a unique branch and opens a draft PR. It does not write to the default branch, force-update an existing branch or merge. A changed base revision blocks publication. Review the PR and CI before a human merges it.
+
+**Important trust limitation:** --owner-id is a local label, not cryptographic authentication. Use this CLI approval flow only on a trusted single-user machine with OS-protected databases. Do not expose it as a multi-user service. A hosted production version still needs a trusted login/approval service, secret manager, isolated execution, recovery procedures and stronger audit protection.
+
+## 8. Inspect local database health and backups
 
 Read [CLI_REFERENCE.md](CLI_REFERENCE.md) for exact arguments. The health and backup commands require each database to be named explicitly. Restore writes to a new directory and does not overwrite live files.
 
-## 7. Understand what you have
+## 9. Understand what you have
 
 - The provider registry stores observations. It does not discover resources by itself.
 - Discovery is metadata-only.
 - Project profiles are built from existing registry rows. They do not automatically inspect source code.
 - Agent and execution modules are local foundations. They are not a production agent runtime or sandbox.
 - No dashboard, network API or scheduler exists.
+- The local draft-PR publisher is not a hosted production write service.
 
 Read [IMPLEMENTATION_AUDIT.md](IMPLEMENTATION_AUDIT.md) before assuming a capability is complete.
 
-## 8. Where to go next
+## 10. Where to go next
 
 - [CLI reference](CLI_REFERENCE.md)
 - [Testing and CI](TESTING_AND_CI.md)
