@@ -196,6 +196,11 @@ def _inspect_github(args) -> int:
     full_name = str(metadata.get("full_name") or row["display_name"])
     revision = args.revision
     revision_source = "explicit" if revision else "default-branch-tip"
+    if revision is not None and (
+        len(revision) not in {40, 64}
+        or any(char not in "0123456789abcdefABCDEF" for char in revision)
+    ):
+        raise ValueError("--revision must be a full immutable Git commit SHA")
     client = GitHubReadOnlyClient(token, {full_name}, timeout=args.timeout)
     if revision is None:
         branch = metadata.get("default_branch")
