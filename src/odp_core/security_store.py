@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .models import AUTOMATIC_ACTIONS
+
 
 def _utc(value: datetime) -> str:
     if value.tzinfo is None or value.utcoffset() is None:
@@ -121,6 +123,16 @@ class SecurityStore:
                   expires_at: datetime, now: datetime | None = None) -> None:
         if not task_id or not actor_id:
             raise ValueError("task_id and actor_id are required")
+        if not isinstance(grant, dict):
+            raise TypeError("grant must be a mapping")
+        declared = grant.get("automatic_actions", [])
+        if not isinstance(declared, list):
+            raise TypeError("grant automatic_actions must be a list")
+        unsafe = sorted({str(item) for item in declared if str(item) not in AUTOMATIC_ACTIONS})
+        if unsafe:
+            raise ValueError(
+                "grant cannot mark these actions as approval-exempt: " + ", ".join(unsafe)
+            )
         expiry = _utc(expires_at)
         created = _utc(now or datetime.now(timezone.utc))
         with closing(self._connect()) as db:
