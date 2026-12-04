@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .errors import PolicyDenied
+from .models import AUTOMATIC_ACTIONS
 from .security_store import SecurityStore, request_digest
 
 
@@ -50,7 +51,14 @@ class SecureAuthorizer:
             digest = request_digest(task_id=task_id, actor_id=authenticated_actor_id,
                                     resource_id=resource_id, action=action,
                                     payload=payload, cost_units=cost_units)
-            if action not in set(grant.get("automatic_actions", [])):
+            # A persisted grant can opt into only the code-defined safe set. It
+            # cannot exempt merge, deployment, permission or other high-risk actions.
+            automatic = {
+                str(candidate)
+                for candidate in grant.get("automatic_actions", [])
+                if str(candidate) in AUTOMATIC_ACTIONS
+            }
+            if action not in automatic:
                 if not approval:
                     raise PolicyDenied("approval_required")
                 ok = self.store.consume_approval(
