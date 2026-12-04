@@ -192,3 +192,21 @@ This is a read-only drift detector, not a task-store migration or repair mechani
 
 ### Boundary
 The packet supplies static evidence and declared commands. It does not run tests, install dependencies, query live CI or grant access.
+
+
+## 2026-12-04 — SQLite schema version guards
+
+### Implemented
+- Added `SCHEMA_VERSION = 1` and `PRAGMA user_version` checks to SecurityStore and OrchestrationStore.
+- Existing version-0 databases are opened using the current compatible DDL and marked version 1.
+- Future schema versions are rejected before DDL; the stored version is preserved.
+- Added tests for legacy database reopening, data preservation, version recording and future-version rejection.
+
+### Verification
+- Commit: `6f3971d413d2f9835f91a8d8bcceb691120288af`.
+- CI run [47305734726](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/47305734726) passed.
+- Python 3.11: 145 tests passed; CLI smoke test passed.
+- Python 3.12: 145 tests passed; CLI smoke test passed.
+
+### Boundary
+This is a forward-compatibility guard, not a general migration engine. No schema structure or data was migrated.

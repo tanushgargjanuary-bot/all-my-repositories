@@ -95,3 +95,15 @@ Provider writes remain behind an adapter callback. The callback must provide ato
 ## SQLite schema versioning
 
 SecurityStore, OrchestrationStore, PortfolioWorkflowStore and the provider registry use SQLite `PRAGMA user_version` as a forward-compatibility guard. Existing version-0 databases are accepted by the current schema initializer and marked with the current version. A database with a newer version is rejected before schema initialization; the application must not silently downgrade or rewrite it. This guard is not a substitute for explicit, tested data migrations when a future schema changes.
+
+
+## Task-state boundaries
+
+The current code has two task domains, not one unified lifecycle:
+
+- `PortfolioWorkflowStore.workflow_tasks` represents planning work over exact repository revisions. It owns proposal context, owner approval state and workflow audit.
+- `OrchestrationStore.tasks` represents executable agent work. It owns execution scope, runtime deadline, action budget and action lifecycle.
+- `SecurityStore` owns execution grants, signed approvals and execution audit.
+- `PortfolioWorkflowStore.agent_grants` is a separate portfolio-analysis/draft capability grant; it is not a substitute for the execution grant in SecurityStore.
+
+These records are not automatically mirrored or linked. Do not treat equal-looking task IDs as proof that two records represent the same work. The optional consistency audit detects dangling resource references and proposal revision drift, but it does not unify or migrate task state. A future bridge must define an explicit stable link, owner/agent/resource invariants, migration and recovery behaviour before execution is enabled.

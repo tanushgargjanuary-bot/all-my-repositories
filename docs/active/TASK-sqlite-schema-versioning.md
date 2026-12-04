@@ -3,29 +3,32 @@
 ## Identity
 - **Task ID:** sqlite-schema-versioning
 - **Title:** Add forward-compatible schema version guards to security and orchestration stores
-- **Status:** In progress
+- **Status:** Complete — CI verified
 - **Started:** 2026-12-04
+- **Completed:** 2026-12-04
 - **Authoritative branch:** main
+- **Verified implementation SHA:** `6f3971d413d2f9835f91a8d8bcceb691120288af`
 
 ## Outcome
-Bring SecurityStore and OrchestrationStore in line with the versioned SQLite stores. Preserve existing unversioned databases as schema version 1, reject databases created by a newer application, and never reset or discard existing data.
-
-## Scope
-- Add explicit schema version constants and PRAGMA user_version checks.
-- Preserve compatibility with existing version-0 databases using the current schema.
-- Reject future schema versions before running DDL.
-- Add persistence, legacy-upgrade and future-version rejection tests.
-
-## Excluded
-- Schema changes, data migrations or cross-store task migration.
-- Automatic backup/restore or repair.
-- Distributed database guarantees.
+SecurityStore and OrchestrationStore now use SQLite `PRAGMA user_version` with schema version 1. Existing version-0 databases are initialized in place without discarding data. Databases with a future schema version are rejected before DDL.
 
 ## Acceptance criteria
-- [ ] Both stores record schema version 1.
-- [ ] Existing version-0 databases remain readable and are marked version 1.
-- [ ] Future schema versions are rejected without modification.
-- [ ] Tests and CI pass on the exact final main SHA.
+- [x] Both stores record schema version 1.
+- [x] Existing version-0 databases remain readable and are marked version 1.
+- [x] Future schema versions are rejected without resetting the stored version or data.
+- [x] Tests cover legacy upgrade and future-version rejection.
+- [x] CI passes on the exact implementation SHA.
 
 ## Verification
-Pending.
+| Check | Result |
+|---|---|
+| Python 3.11 | Passed — 145 tests |
+| Python 3.12 | Passed — 145 tests |
+| CLI smoke test | Passed in both jobs |
+| CI run | [47305734726](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/47305734726) |
+| Final implementation SHA | `6f3971d413d2f9835f91a8d8bcceb691120288af` |
+
+## Limitations
+- Version 0 is accepted only because the current schema initializer is compatible with the existing tables; this is not a general migration engine.
+- No schema structure changed in this task.
+- Future schema changes still require explicit forward migrations and recovery tests.

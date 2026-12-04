@@ -48,6 +48,8 @@ Acceptance:
 - Tests cover pagination, limits, rate limits, malformed responses, truncation, repeated scans, rename and partial failure.
 
 ## 5. Priority 2 — one task and security source of truth
+
+**Current state (2026-12-04):** SecurityStore and OrchestrationStore now have schema version guards; the optional workflow consistency audit detects dangling references and proposal revision drift. This does not unify task state. The stores currently represent distinct domains: portfolio planning/proposals versus executable orchestration tasks. SecurityStore owns execution grants/approvals/audit; PortfolioWorkflowStore.agent_grants is a separate portfolio capability grant. The architecture now documents this boundary. A stable planning-to-execution link and recovery-safe bridge remain open.
 Inspect PortfolioWorkflowStore, orchestration.TaskManager and SecurityStore. Define the canonical owner for task state, grants, approvals, audit and budget. Prefer reuse or a safe migration over adding another store. Add schema migrations, cross-store consistency tests and recovery tests. Do not silently discard existing data.
 
 Acceptance:
@@ -114,3 +116,10 @@ Do not prioritise dashboard, microservices, Kubernetes, graph database, event st
 - Packets clearly state that tests were not executed, dependencies were not installed and live CI status was not queried.
 - Packet schema is version 2; permission-free and redaction guarantees remain.
 - CI run [47305376081](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/47305376081) passed 143 tests on Python 3.11 and 3.12.
+
+
+## 13. December 4 SQLite schema guard update
+- SecurityStore and OrchestrationStore now reject future `PRAGMA user_version` values and mark compatible legacy version-0 databases as version 1.
+- Existing data is preserved; no structural migration was performed.
+- CI run [47305734726](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/47305734726) passed 145 tests on Python 3.11 and 3.12.
+- Remaining Priority 2 work: define a stable, recovery-safe planning-task to execution-task relationship, or formally split the domains in the product API. Do not silently merge the stores.

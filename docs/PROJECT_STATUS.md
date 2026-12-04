@@ -113,3 +113,12 @@ Latest verified implementation SHA: 5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4.
 - Context packet schema v2 includes test commands declared in CI/package scripts, setup hints based on manifests, and CI configuration evidence hashes.
 - Packets explicitly report that no code or commands were executed, dependencies were not installed, and live CI status was not queried.
 - CI verified 143 tests and CLI smoke tests on Python 3.11 and 3.12 at `7785439c01a30959b5f2319aaf13c204aee1971a`.
+
+
+## SQLite schema guards and task-state boundaries — 2026-12-04
+
+- SecurityStore and OrchestrationStore record schema version 1 and reject databases created by newer application versions.
+- Existing version-0 databases are preserved and marked version 1 using the current compatible schema initializer.
+- CI passed 145 tests and CLI smoke tests on Python 3.11 and 3.12 at `6f3971d413d2f9835f91a8d8bcceb691120288af`.
+- Task-state boundaries are documented: portfolio planning/proposal tasks and executable orchestration tasks remain separate, with no implicit synchronization.
+- A stable link and recovery-safe bridge between those task domains remain outstanding.
