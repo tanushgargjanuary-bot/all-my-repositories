@@ -160,15 +160,74 @@ These commands use the local inventory. The context packet contains indexed meta
 - For the exact implementation, inspect `src/odp_core/cli.py` and the called module.
 
 
-## Python portfolio workflow APIs
+## Portfolio inspection and orchestration
 
-These are library APIs in odp_core.portfolio_workflows, not CLI commands yet.
+### Inspect a repository at one immutable commit
 
-- Immutable source inspection: GitHubReadOnlyClient.inspect_repository(OWNER/REPO, REVISION) reads a recursive Git tree and selected instructions, README, dependency manifests and CI files at one immutable revision. It rejects truncated trees, skips symlinks/submodules, applies entry/file/total-byte limits, and does not execute code. The token needs Contents read permission.
-- Scan history: PortfolioWorkflowStore.start_scan, finish_scan and scan_history persist identity labels, status, page count, warnings and stable IDs. Complete scans can report renames. Partial scans never infer deletion. The store is not yet wired into odp discover-github.
-- Snapshots and context: store_snapshot, latest_snapshot and build_context_packet preserve source revision, blob SHA, content hashes and unknowns.
-- Agent grants and tasks: use PortfolioWorkflowService with an authenticator that returns a trusted principal with subject and roles. Owner role grants/revokes access, creates tasks and approves proposals. Agent role submits proposals for its own task. Grants bind agent, resource, actions, data classes and expiry. Tasks bind exact target revisions and acceptance criteria.
-- Workspace: WorkspaceManager.materialise writes bounded UTF-8 proposal files into a task-specific directory. It does not execute code and is not a hardened sandbox.
-- Approval/apply: proposal digest binds task, agent, resource, base revision and patch. Approval expires. Apply rechecks grant and current revision. An uncertain adapter outcome enters reconciliation_required. The callback must provide provider-side compare-and-swap. No production GitHub write adapter is included.
+```bash
+odp inspect-github OWNER/REPOSITORY --db ./var/portfolio.sqlite3 \
+  --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 \
+  --packet ./contexts/OWNER-REPOSITORY.json
+odp scan-history --db ./var/portfolio.sqlite3.workflow.sqlite3
+``
 
-Do not expose PortfolioWorkflowStore directly to untrusted callers. The trusted host must authenticate owner and agent identities.
+The inspection command resolves or accepts a full commit SHA, reads bounded source metadata and selected files, stores an immutable snapshot, and optionally emits an evidence-linked context packet. It does not execute repository code.
+
+### Grant, task and proposal commands
+
+```bash
+odp grant-create --registry-db ./var/portfolio.sqlite3 \
+  --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 \
+  --owner-id local-owner --agent-id agent-1 --repository OWNER/REPOSITORY \
+  --action local_analysis --action create_draft --action modify_external \
+  --data-class internal --expires-at 2026-12-04T18:00:00+05:30
+
+odp task-create --registry-db ./var/portfolio.sqlite3 \
+  --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 \
+  --owner-id local-owner --agent-id agent-1 --objective "Improve the repository" \
+  --target OWNER/REPOSITORY --criteria "Tests pass" \
+  --deadline 2026-12-04T17:00:00+05:30
+
+odp task-list --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 --owner-id local-owner
+odp task-show TASK_ID --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 --owner-id local-owner
+odp task-transition TASK_ID --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 \
+  --owner-id local-owner --expected-version 1 --status running
+odp grant-revoke --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 \
+  --owner-id local-owner --grant-id GRANT_ID
+```
+
+A task can only target repositories with an existing immutable source snapshot. The task stores the snapshot revision, not a moving branch name.
+
+Create a JSON patch file mapping safe relative paths to complete new file contents. Then submit it:
+
+```bash
+odp proposal-create --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 \
+  --task-id TASK_ID --agent-id agent-1 --resource-id RESOURCE_ID \
+  --base-revision FULL_COMMIT_SHA --patch-file ./patch.json
+```
+
+Review the proposal digest and patch before approving the exact digest:
+
+```bash
+odp proposal-approve --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 \
+  --proposal-id PROPOSAL_ID --owner-id local-owner --digest SHA256_DIGEST
+```
+
+### Publish an approved proposal as a GitHub draft PR
+
+The publisher uses a separate write token. A fine-grained token needs Contents: read/write and Pull requests: read/write on only the intended repositories. Metadata read is implicit. Never put the token in command arguments, files or chat.
+
+```bash
+read -s ODP_GITHUB_WRITE_TOKEN
+export ODP_GITHUB_WRITE_TOKEN
+odp proposal-publish --registry-db ./var/portfolio.sqlite3 \
+  --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 \
+  --proposal-id PROPOSAL_ID --title "Describe the change" \
+  --body "Explain the change and verification." \
+  --confirm "PUBLISH APPROVED PROPOSAL"
+unset ODP_GITHUB_WRITE_TOKEN
+```
+
+The publisher creates a commit whose parent is the approved base SHA, creates a new unique branch, and opens a draft PR. It does not write to the default branch, force-update an existing branch or merge a PR. A changed base revision blocks publication. If an external request has an uncertain outcome, the proposal enters `reconciliation_required`; do not retry blindly.
+
+**Trust boundary:** the CLI's `--owner-id` is a local label, not cryptographic authentication. This workflow is for a trusted single-user local environment only. Do not expose it as a multi-user service. Production deployment still requires trusted host authentication, protected secret storage, isolated execution, provider-operation recovery and stronger audit protection. The SQLite audit chain is not immutable against a privileged database administrator.
