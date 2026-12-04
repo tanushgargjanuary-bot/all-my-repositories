@@ -105,3 +105,11 @@ Latest verified implementation SHA: 5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4.
 - The consistency command reports drift but does not migrate or repair it.
 - Portfolio task budget is stored but not enforced as execution spend.
 - Production identity, protected key management, hard process isolation, production agent runtime, hosted API, scheduler, monitoring and deployment remain unavailable.
+
+
+## Read-only agent handoff — 2026-12-04
+
+- Source inspection derives languages, manifests, test paths and CI workflow signals from a bounded immutable commit.
+- Context packet schema v2 includes test commands declared in CI/package scripts, setup hints based on manifests, and CI configuration evidence hashes.
+- Packets explicitly report that no code or commands were executed, dependencies were not installed, and live CI status was not queried.
+- CI verified 143 tests and CLI smoke tests on Python 3.11 and 3.12 at `7785439c01a30959b5f2319aaf13c204aee1971a`.

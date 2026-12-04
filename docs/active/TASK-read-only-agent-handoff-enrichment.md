@@ -3,33 +3,36 @@
 ## Identity
 - **Task ID:** read-only-agent-handoff-enrichment
 - **Title:** Enrich source context packets with evidence-backed project and validation signals
-- **Status:** In progress
+- **Status:** Complete — CI verified
 - **Started:** 2026-12-04
+- **Completed:** 2026-12-04
 - **Authoritative branch:** main
+- **Verified implementation SHA:** `7785439c01a30959b5f2319aaf13c204aee1971a`
 
 ## Outcome
-Improve the existing bounded source inspection so a read-only agent receives useful project structure, language/manifests, CI workflow evidence and declared test commands. Do not execute repository code or treat configuration as proof of a passing test.
-
-## Scope
-- Derive project signals from the already bounded immutable-revision snapshot.
-- Extract declared test commands from inspected CI workflows and supported package scripts.
-- Include CI configuration evidence and explicit runtime/CI unknowns in the context packet.
-- Preserve evidence hashes, redaction and explicit no-authority semantics.
-- Add tests and update operator docs after verification.
-
-## Excluded
-- Executing repository code or test commands.
-- Installing dependencies.
-- Querying live CI state or asserting a workflow passed.
-- Granting access or creating agent credentials.
-- Adding a hosted agent runtime or dashboard.
+Extended bounded immutable-revision inspection with deterministic language, manifest, test-path and CI workflow signals. Context packets now include declared test commands, setup hints, hashes for CI configuration, and explicit verification boundaries. No repository code or commands are executed.
 
 ## Acceptance criteria
-- [ ] Language, manifest, test-path and CI-workflow signals are deterministic.
-- [ ] Test commands are extracted only from inspected declarations.
-- [ ] Context packets identify CI configuration evidence separately from live CI status.
-- [ ] Packet remains bounded, revision-pinned, redacted and permission-free.
-- [ ] Tests and CI pass on the exact final main SHA.
+- [x] Language, manifest, test-path and CI-workflow signals are deterministic.
+- [x] Test commands are extracted from inspected CI declarations and package scripts.
+- [x] Context packets distinguish CI configuration evidence from live CI status.
+- [x] Packets remain bounded, revision-pinned, redacted and permission-free.
+- [x] CLI reference documents packet contents and limitations.
+- [x] CI passes on the exact final implementation SHA.
 
 ## Verification
-Pending.
+| Check | Result |
+|---|---|
+| Python 3.11 | Passed — 143 tests |
+| Python 3.12 | Passed — 143 tests |
+| CLI smoke test | Passed in both jobs |
+| CI run | [47305376081](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/47305376081) |
+| Final implementation SHA | `7785439c01a30959b5f2319aaf13c204aee1971a` |
+| Live CI status query | Not performed |
+| Target repository commands | Not executed |
+
+## Limitations
+- Test commands are declarations, not proof that tests pass.
+- Setup hints are inferred from manifests and lockfiles; dependencies are not installed.
+- CI workflow files are configuration evidence only. The packet does not claim the latest workflow run succeeded.
+- Static signals cannot establish runtime behaviour.

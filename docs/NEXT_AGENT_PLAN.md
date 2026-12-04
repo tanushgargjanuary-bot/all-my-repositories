@@ -57,7 +57,9 @@ Acceptance:
 - Revocation and approval checks are deterministic and audited.
 - Budgets are enforced or clearly excluded from the accepted task contract.
 
-## 6. Priority 3 — read-only agent handoff workflow
+## 6. Priority 3 — read-only agent handoff workflow (complete)
+
+**Verified on 2026-12-04:** context packet schema v2 now includes static project signals, declared test commands, setup hints, immutable CI configuration evidence and explicit no-execution/no-live-CI boundaries. CI passed 143 tests on Python 3.11 and 3.12 at `7785439c01a30959b5f2319aaf13c204aee1971a` (run [47305376081](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/47305376081)).
 Produce a fresh evidence-backed context packet for a selected target repository. Include exact source revision, instructions, architecture signals, setup/test commands, CI evidence, known gaps and unknowns. A separate read-only agent must be able to prepare a correct next-step plan using the packet plus independently granted target read access.
 
 Acceptance:
@@ -104,3 +106,11 @@ Do not prioritise dashboard, microservices, Kubernetes, graph database, event st
 - Existing four-store invocation remains compatible. No automatic repair or migration is performed.
 - Next priority remains defining one authoritative task lifecycle across PortfolioWorkflowStore and OrchestrationStore, with SecurityStore as the owner of execution grants/approvals/audit. The current audit only surfaces cross-store drift.
 - The portfolio workflow task budget is currently planning metadata, not enforced execution spend.
+
+
+## 12. December 4 read-only handoff update
+- Bounded source inspection now derives languages, manifests, test paths and CI workflow files from one immutable revision.
+- Context packets include declared test commands, manifest-based setup hints and CI configuration evidence hashes.
+- Packets clearly state that tests were not executed, dependencies were not installed and live CI status was not queried.
+- Packet schema is version 2; permission-free and redaction guarantees remain.
+- CI run [47305376081](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/47305376081) passed 143 tests on Python 3.11 and 3.12.

@@ -171,3 +171,24 @@ Verification status: code and tests were committed through GitHub file APIs. A l
 
 ### Boundary
 This is a read-only drift detector, not a task-store migration or repair mechanism. Portfolio planning tasks and orchestration execution tasks remain separate. Portfolio task budgets are not execution-cost enforcement.
+
+
+## 2026-12-04 — Read-only agent handoff enrichment
+
+### Implemented
+- Added deterministic language, manifest, test-path and CI workflow signals to bounded source inspection.
+- Extracted declared test commands from inline CI workflow steps and package scripts.
+- Added setup hints grounded in manifest and lockfile presence, with explicit non-execution warnings.
+- Added CI configuration evidence with immutable revision, blob SHA and content hash.
+- Upgraded context packet schema to version 2.
+- Added explicit verification state: static inspection only, no target code execution, no test commands executed and no live CI status query.
+- Preserved redaction, byte/entry limits and no-authority semantics.
+
+### Verification
+- Commit: `7785439c01a30959b5f2319aaf13c204aee1971a`.
+- CI run [47305376081](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/47305376081) passed.
+- Python 3.11: 143 tests passed; CLI smoke test passed.
+- Python 3.12: 143 tests passed; CLI smoke test passed.
+
+### Boundary
+The packet supplies static evidence and declared commands. It does not run tests, install dependencies, query live CI or grant access.
