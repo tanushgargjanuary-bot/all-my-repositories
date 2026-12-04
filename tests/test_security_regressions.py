@@ -38,6 +38,26 @@ class ApprovalExemptionTests(unittest.TestCase):
                 NOW + timedelta(hours=1), NOW,
             )
 
+
+    def test_code_defined_low_risk_action_can_be_opted_in(self):
+        self.store.put_grant(
+            "task-safe", "agent-1",
+            {
+                "resource_ids": ["repo-1"],
+                "actions": ["read_metadata"],
+                "automatic_actions": ["read_metadata"],
+                "allowed_data_classes": ["public"],
+                "max_cost_units": 10,
+            },
+            NOW + timedelta(hours=1), NOW,
+        )
+        digest = SecureAuthorizer(self.store, {}).authorize(
+            authenticated_actor_id="agent-1", task_id="task-safe",
+            resource_id="repo-1", action="read_metadata", payload={},
+            cost_units=0, now=NOW,
+        )
+        self.assertTrue(digest.startswith("sha256:"))
+
     def test_directly_inserted_malicious_grant_still_requires_approval(self):
         grant = {
             "resource_ids": ["repo-1"],
