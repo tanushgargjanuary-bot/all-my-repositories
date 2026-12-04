@@ -47,6 +47,20 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual({r["full_name"] for r in result.repositories},{"owner/repo","other/private"})
 
 
+
+    def test_default_branch_resolves_to_full_commit_sha(self):
+        sha = "a" * 40
+        fake = FakeTransport([(200, {}, json.dumps({"sha": sha}).encode())])
+        client = GitHubReadOnlyClient("secret", transport=fake)
+        self.assertEqual(client.default_branch_revision("owner/repo", "main"), sha)
+        self.assertIn("/repos/owner/repo/commits/main", fake.calls[0][0])
+
+    def test_default_branch_rejects_non_sha_response(self):
+        fake = FakeTransport([(200, {}, json.dumps({"sha": "not-a-sha"}).encode())])
+        client = GitHubReadOnlyClient("secret", transport=fake)
+        with self.assertRaises(DiscoveryError):
+            client.default_branch_revision("owner/repo", "main")
+
     def test_inspect_repository_reads_selected_files_at_fixed_revision(self):
         import base64
         tree = {"truncated": False, "tree": [
