@@ -184,6 +184,48 @@ class DiscoveryCliTests(unittest.TestCase):
             self.assertEqual(scans[0]["error"], "GitHub network request failed")
             self.assertNotIn("test-secret", scans[0]["identity"])
 
+
+    def test_proposal_publish_requires_exact_confirmation_and_uses_write_token(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp) / "registry.sqlite3"
+            workflow = Path(tmp) / "workflow.sqlite3"
+            observation = ResourceObservation(
+                provider="github", provider_resource_id="77", resource_type="repository",
+                display_name="owner/demo", classification="private",
+                source_uri="https://github.com/owner/demo",
+                canonical_uri="https://github.com/owner/demo",
+                observed_at=datetime.now(timezone.utc),
+                metadata={"full_name": "owner/demo", "default_branch": "main"},
+            )
+            ProviderRegistry(registry).record_batch((observation,))
+            args = [
+                "proposal-publish", "--registry-db", str(registry),
+                "--workflow-db", str(workflow), "--proposal-id", "proposal-1",
+                "--title", "Update demo", "--body", "Review this change.",
+            ]
+            with patch.dict(os.environ, {"ODP_GITHUB_WRITE_TOKEN": "write-secret"}):
+                with patch("odp_core.cli.GitHubPullRequestAdapter") as publisher:
+                    with self.assertRaises(ValueError):
+                        main(args + ["--confirm", "yes"])
+                    publisher.assert_not_called()
+                    publisher.return_value.publish_approved_proposal.return_value = {
+                        "repository": "owner/demo", "branch": "odp/test",
+                        "commit_sha": "a" * 40, "pull_request_number": 9,
+                        "pull_request_url": "https://github.com/owner/demo/pull/9",
+                        "draft": True, "merged": False,
+                    }
+                    output = io.StringIO()
+                    with redirect_stdout(output):
+                        code = main(args + ["--confirm", "PUBLISH APPROVED PROPOSAL"])
+            self.assertEqual(code, 0)
+            publisher.assert_called_once()
+            publisher.assert_called_once_with(
+                "write-secret", {"77": "owner/demo"},
+            )
+            self.assertEqual(
+                json.loads(output.getvalue())["pull_request_number"], 9
+            )
+
     def test_partial_github_scan_is_recorded_as_partial(self):
         with tempfile.TemporaryDirectory() as tmp:
             registry = Path(tmp) / "registry.sqlite3"
