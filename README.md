@@ -29,14 +29,15 @@ See [Central Hub Model](docs/CENTRAL_HUB_MODEL.md).
 - Bounded immutable-revision GitHub source inspection and evidence-linked context packets.
 - Persistent scan-run history with completeness status and rename detection.
 - Scoped agent grants with expiry, revocation and an authenticated service facade.
-- Revision-bound task records, safe local proposal workspaces and approval state.
+- Revision-bound task records, owner-approved proposal lifecycle and bounded local patch workspaces.
+- Explicitly approved GitHub publisher that creates a new commit, branch and draft pull request; it never merges or writes to the base branch.
 - Provider-neutral discovery contracts, GitHub/local adapters and a versioned SQLite registry.
 - Bounded metadata-only local filesystem discovery.
 - Evidence-backed project profile, knowledge and relationship foundations.
 - Agent registry, task contracts and controlled execution foundations.
 - Local CLI for discovery, health checks, backups, verification, restore, consistency and operator-verified action resolution.
 
-**Important:** No live account-wide scan has been run by this application. It does not inherit ChatGPT's GitHub connection. It needs its own runtime credential. Source inspection needs Contents read permission. New workflow APIs are Python library interfaces, not CLI commands.
+**Important:** No live account-wide scan has been run by this application. It does not inherit ChatGPT's GitHub connection. It needs its own runtime credentials. Source inspection needs Contents read permission. The local CLI exposes a proposal → owner approval → draft PR flow. Its owner IDs are local labels, not authentication; use only on a trusted single-user machine. Do not expose this CLI or its SQLite files as a network service.
 
 ## Portfolio MVP quick start
 
@@ -60,6 +61,53 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
 See [Getting Started](docs/GETTING_STARTED.md).
+
+
+## Approved GitHub pull-request workflow
+
+The publisher is deliberately narrow: it accepts an already-approved proposal, verifies that the default branch still matches the proposal's immutable base SHA, creates a commit on a fresh branch, and opens a **draft PR**. It never pushes to the default branch, force-updates an existing branch, or merges a PR.
+
+The write token is separate from the read-only discovery token. Create a fine-grained token restricted to the exact target repositories with Contents: Read and write and Pull requests: Read and write (Metadata read is implicit). Keep it in an environment variable; never put it in a command argument or file.
+
+Example flow:
+
+```bash
+odp grant-create --registry-db ./var/portfolio.sqlite3 \
+  --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 \
+  --owner-id local-owner --agent-id agent-1 --repository OWNER/REPOSITORY \
+  --action local_analysis --action create_draft --action modify_external \
+  --data-class internal --expires-at 2026-12-04T18:00:00+05:30
+
+odp task-create --registry-db ./var/portfolio.sqlite3 \
+  --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 \
+  --owner-id local-owner --agent-id agent-1 \
+  --objective "Implement the approved repository change" \
+  --target OWNER/REPOSITORY --criteria "Tests pass" \
+  --deadline 2026-12-04T17:00:00+05:30
+
+# patch.json is a JSON object mapping safe relative file paths to new text.
+odp proposal-create --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 \
+  --task-id TASK_ID --agent-id agent-1 --resource-id RESOURCE_ID \
+  --base-revision FULL_COMMIT_SHA --patch-file ./patch.json
+
+# Review the proposal and digest before approving the exact digest.
+odp proposal-approve --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 \
+  --proposal-id PROPOSAL_ID --owner-id local-owner --digest SHA256_DIGEST
+
+# Load the write token without placing it in shell history.
+read -s ODP_GITHUB_WRITE_TOKEN
+export ODP_GITHUB_WRITE_TOKEN
+odp proposal-publish --registry-db ./var/portfolio.sqlite3 \
+  --workflow-db ./var/portfolio.sqlite3.workflow.sqlite3 \
+  --proposal-id PROPOSAL_ID --title "Describe the change" \
+  --body "Explain the change and verification." \
+  --confirm "PUBLISH APPROVED PROPOSAL"
+unset ODP_GITHUB_WRITE_TOKEN
+```
+
+The final command is an external write. It requires a still-valid owner approval, a matching source revision, a scoped modify_external grant, a write token, and the exact confirmation phrase. It creates a draft PR only. Review the PR and CI before any human merge.
+
+**Security limitation:** --owner-id is a local operator label, not a cryptographic identity. The CLI approval flow is suitable only for a trusted, single-user local environment protected by OS permissions. It is not a substitute for a hosted authenticated approval service. Do not run it as a multi-user network service. A production deployment still needs trusted identity, secret management, isolated execution, stronger audit protection and recovery testing.
 
 ## New-agent handoff
 
