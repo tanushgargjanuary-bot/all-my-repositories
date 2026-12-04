@@ -124,3 +124,30 @@ Added tests for task lifecycle ownership/versioning, proposal publication confir
 Security boundary: local CLI owner IDs are labels, not authenticated principals. Use only in a trusted single-user environment. Hosted multi-user production use remains blocked on trusted identity, secret management, sandboxing, recovery/idempotency and stronger audit controls.
 
 Verification status: code and tests were committed through GitHub file APIs. A local test run and CI result for the latest commit have not been verified in this execution.
+
+
+## 2026-12-04 — Portfolio workflow integration verified
+
+### Scope delivered
+- Exposed durable discovery scan history through `odp scan-history`.
+- Wired GitHub discovery to record a one-way credential fingerprint, page counts, discovered resources, warnings and complete/partial/failed state.
+- Preserved the last known inventory on failed scans; partial scans do not infer deletions.
+- Exposed bounded immutable-revision source inspection through `odp inspect-github`.
+- Added versioned evidence-linked JSON context packets with explicit no-authority semantics.
+- Added tests for success, partial and failed scans, repeat-run behavior, bounded inspection, redaction and permission boundaries.
+
+### CI repair
+- Corrected a test that expected an uncaught `ValueError` even though the public CLI contract converts input errors to exit code 2 and writes a diagnostic to stderr.
+- Added the missing stderr capture import in that test.
+- Removed the unused pip cache option from CI. The project declares no runtime dependencies, so setup-python's cache step failed because the cache directory did not exist.
+
+### Verification
+- Final code/CI workflow head at verification: `f06034137ecab83834f1b026711862e15e36d574`.
+- GitHub Actions run [47304410536](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/47304410536) passed on Python 3.11 and 3.12.
+- Each matrix job passed all 140 unit tests and the CLI help smoke test.
+- Follow-up task record: `docs/active/TASK-portfolio-workflow-integration.md`.
+
+### Not verified
+- No live application GitHub inventory scan or cross-repository source inspection was run; this execution did not have the application's own runtime credential.
+- CI verifies code against mocks and local fixtures. It does not establish live provider completeness or production readiness.
+- Production identity, protected key management, hard sandboxing, hosted execution and recovery remain outstanding.
