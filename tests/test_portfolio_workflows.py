@@ -263,10 +263,10 @@ class PortfolioWorkflowTests(unittest.TestCase):
     def test_repository_inspection_derives_read_only_project_and_ci_signals(self):
         contents = {
             "README.md": "# Demo",
-            "pyproject.toml": "[build-system]\\nrequires = []\\n",
+            "pyproject.toml": "[build-system]\nrequires = []\n",
             "package.json": '{"scripts":{"test:unit":"vitest run","build":"vite build"}}',
             "package-lock.json": "{}",
-            ".github/workflows/ci.yml": "name: CI\\njobs:\\n  test:\\n    steps:\\n      - name: Unit tests\\n        run: python -m unittest discover -s tests -v\\n",
+            ".github/workflows/ci.yml": "name: CI\njobs:\n  test:\n    steps:\n      - name: Unit tests\n        run: python -m unittest discover -s tests -v\n",
         }
         tree = [
             {"path": path, "type": "blob", "mode": "100644",
