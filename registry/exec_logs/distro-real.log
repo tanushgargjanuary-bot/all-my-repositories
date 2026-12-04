@@ -1,0 +1,12 @@
+...................ss................................................... [ 30%]
+........................................................................ [ 61%]
+.......................................................ssss............. [ 91%]
+....................                                                     [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_arch_container_integration.py:16: requires the dedicated Arch Linux userspace CI job
+SKIPPED [1] tests/test_arch_host_integration.py:16: run scripts/acceptance.sh --arch-host on an Arch-family host
+SKIPPED [1] tests/test_real_container_integration.py:103: Set DISTROBRIDGE_REAL_DESKTOP_TESTS=1 to test real Wayland and PipeWire servers
+SKIPPED [1] tests/test_real_fedora_integration.py:23: Set DISTROBRIDGE_REAL_FEDORA_TESTS=1 to run real Fedora container tests
+SKIPPED [1] tests/test_real_fedora_integration.py:124: Set DISTROBRIDGE_REAL_FEDORA_TESTS=1 to run real Fedora session socket tests
+SKIPPED [1] tests/test_real_fedora_integration.py:180: Set DISTROBRIDGE_REAL_FEDORA_DESKTOP_TESTS=1 to test real Fedora GUI/audio protocols
+230 passed, 6 skipped in 19.27s
