@@ -161,3 +161,21 @@ New module: src/odp_core/portfolio_workflows.py.
 Verification: CI runs 43076851824, 43077059611, 43077209402 and 43077340052 passed for commits 6ed6c7c, a694e0c, 83fa12b and 5c48a67 respectively. CI runs the unit suite. No live GitHub scan/source inspection or provider write was performed.
 
 Security caveats: trusted host authentication is mandatory; do not expose low-level store methods. Workspace is not a hardened sandbox. No production GitHub write adapter exists. Apply callbacks must provide provider-side compare-and-swap and idempotent recovery. SQLite audit is not immutable against privileged DB access.
+
+
+## 13. Local task orchestration and GitHub draft-PR publisher — 2026-12-04
+
+- CLI exposes durable scan history and immutable source inspection with bounded context packets.
+- CLI exposes scoped grant creation/revocation and owner-scoped task create/list/show/versioned transitions.
+- CLI exposes proposal submission and exact-digest approval with expiry.
+- GitHub adapter verifies the approved base revision, writes blobs/tree/commit, creates a unique new branch and opens a draft pull request.
+- Publisher never updates the default branch, force-updates a ref or merges a PR. It refuses non-draft publication.
+- Uncertain provider outcomes are marked reconciliation_required by the workflow store; operator reconciliation is required before retry.
+- Tests were added for adapter happy path, unapproved denial, stale revision denial, unsafe path rejection, draft-only policy and CLI confirmation.
+- Documentation now includes quick-start, token scopes and security boundaries.
+
+Limitations and verification:
+- The CLI owner ID is a local label, not trusted authentication. Local single-user use only; not safe to expose as a multi-user network service.
+- GitHub branch creation is create-only, but the default branch is not protected by an atomic compare-and-swap. A race can produce a stale draft PR; it cannot overwrite the default branch.
+- No live write was performed. No local test run or CI result for this update batch has been confirmed.
+- Dashboard, hosted API, real agent runtime, hardened sandbox, issue/PR intelligence, unified task store, idempotent recovery and production identity remain incomplete.
