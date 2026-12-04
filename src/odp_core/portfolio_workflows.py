@@ -313,6 +313,101 @@ class PortfolioWorkflowStore:
         return task_id
 
     @staticmethod
+    def _decode_task(row: sqlite3.Row) -> dict[str, Any]:
+        result = dict(row)
+        result["targets"] = json.loads(result.pop("targets_json"))
+        result["acceptance_criteria"] = json.loads(result.pop("criteria_json"))
+        return result
+
+    def get_task(self, task_id: str, owner_id: str) -> dict[str, Any]:
+        if not task_id or not owner_id:
+            raise ValueError("task and owner identities are required")
+        with closing(self._connect()) as db:
+            row = db.execute(
+                "SELECT * FROM workflow_tasks WHERE task_id=? AND owner_id=?",
+                (task_id, owner_id),
+            ).fetchone()
+        if row is None:
+            raise WorkflowError("task not found for this owner")
+        return self._decode_task(row)
+
+    def list_tasks(self, owner_id: str, *, status: str | None = None,
+                   limit: int = 50) -> list[dict[str, Any]]:
+        if not owner_id:
+            raise ValueError("owner identity is required")
+        if not 1 <= limit <= 200:
+            raise ValueError("limit must be between 1 and 200")
+        allowed = {"queued", "running", "succeeded", "failed", "cancelled"}
+        if status is not None and status not in allowed:
+            raise ValueError("invalid task status filter")
+        with closing(self._connect()) as db:
+            if status is None:
+                rows = db.execute(
+                    "SELECT * FROM workflow_tasks WHERE owner_id=? "
+                    "ORDER BY created_at DESC LIMIT ?", (owner_id, limit),
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    "SELECT * FROM workflow_tasks WHERE owner_id=? AND status=? "
+                    "ORDER BY created_at DESC LIMIT ?", (owner_id, status, limit),
+                ).fetchall()
+        return [self._decode_task(row) for row in rows]
+
+    def transition_task(self, task_id: str, owner_id: str, *,
+                        expected_version: int, status: str,
+                        now: datetime | None = None) -> dict[str, Any]:
+        transitions = {
+            "queued": {"running", "cancelled"},
+            "running": {"succeeded", "failed", "cancelled"},
+        }
+        if not task_id or not owner_id:
+            raise ValueError("task and owner identities are required")
+        if isinstance(expected_version, bool) or not isinstance(expected_version, int) or expected_version < 1:
+            raise ValueError("expected task version must be a positive integer")
+        if status not in {"running", "succeeded", "failed", "cancelled"}:
+            raise ValueError("invalid target task status")
+        stamp = _now(now)
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT * FROM workflow_tasks WHERE task_id=? AND owner_id=?",
+                (task_id, owner_id),
+            ).fetchone()
+            if row is None:
+                db.rollback()
+                raise WorkflowError("task not found for this owner")
+            current = row["status"]
+            if row["version"] != expected_version:
+                db.rollback()
+                raise RevisionConflict("task version changed; refresh before retrying")
+            if status not in transitions.get(current, set()):
+                db.rollback()
+                raise WorkflowError(f"task cannot transition from {current} to {status}")
+            if status == "running" and datetime.fromisoformat(row["deadline"]) <= (
+                now or datetime.now(timezone.utc)
+            ):
+                db.rollback()
+                raise WorkflowError("expired task cannot be started")
+            updated_version = expected_version + 1
+            changed = db.execute(
+                "UPDATE workflow_tasks SET status=?,version=?,updated_at=? "
+                "WHERE task_id=? AND owner_id=? AND version=?",
+                (status, updated_version, stamp, task_id, owner_id, expected_version),
+            ).rowcount
+            if changed != 1:
+                db.rollback()
+                raise RevisionConflict("task changed concurrently; refresh before retrying")
+            self._audit(db, {
+                "type": "task.transitioned", "task_id": task_id, "owner_id": owner_id,
+                "from": current, "to": status, "version": updated_version,
+            }, now)
+            updated = db.execute(
+                "SELECT * FROM workflow_tasks WHERE task_id=?", (task_id,)
+            ).fetchone()
+            db.commit()
+        return self._decode_task(updated)
+
+    @staticmethod
     def _safe_patch(patch: Mapping[str, str]) -> dict[str, str]:
         if not isinstance(patch, Mapping) or not patch or len(patch) > 100:
             raise ValueError("proposal must contain 1 to 100 file changes")
