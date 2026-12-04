@@ -1,12 +1,6 @@
 from datetime import datetime, timezone
-from .models import Action, ActionRequest, Approval, DataClass, PolicyDecision, TaskGrant
+from .models import AUTOMATIC_ACTIONS, Action, ActionRequest, Approval, DataClass, PolicyDecision, TaskGrant
 
-AUTOMATIC_ACTIONS = frozenset({
-    Action.READ_METADATA,
-    Action.READ_SOURCE,
-    Action.LOCAL_ANALYSIS,
-    Action.CREATE_DRAFT,
-})
 
 
 class PolicyEngine:
