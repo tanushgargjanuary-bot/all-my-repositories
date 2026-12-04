@@ -1,7 +1,7 @@
 # Project Status
 
 **Status:** Local foundations exist. The central control-plane workflows are not complete.  
-**Last reviewed:** 2026-11-11  
+**Last reviewed:** 2026-12-04  
 **Verified starting SHA for this scope update:** `ec416cc504e5054606a04e51d40fdefe258c5a39`  
 **Default branch:** `main`  
 **Repository visibility:** Private
@@ -86,3 +86,22 @@ Implemented and CI-verified at source level: immutable-revision GitHub source in
 Not yet complete: new APIs are not exposed as CLI or network commands; scan history is not wired into odp discover-github; no live inventory/source scan has run with the app token; task records are not unified with orchestration.TaskManager; no hard sandbox or external agent runtime exists; no production GitHub write adapter exists. Provider apply requires compare-and-swap. Workflow storage is single-host SQLite and its hash chain is not immutable against privileged DB access.
 
 Latest verified implementation SHA: 5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4.
+
+
+## Verified workflow integration — 2026-12-04
+
+- `odp discover-github` records durable scan history with a one-way credential fingerprint, page counts, discovered items, warnings and complete/partial/failed status.
+- `odp scan-history` exposes stored scan outcomes.
+- `odp inspect-github` performs bounded static source inspection pinned to one immutable commit SHA; it never executes repository code.
+- `--packet` writes a versioned evidence-linked context packet that grants no permissions.
+- Failed/partial scans preserve the last known inventory and never infer deletion.
+- The CLI integration passed 140 tests and smoke tests on Python 3.11 and 3.12 at `f06034137ecab83834f1b026711862e15e36d574`.
+- Optional `odp consistency --workflow-db` now checks workflow grants, task target resources, source snapshots, scan items and proposal base revisions against the resource registry. The extended suite passed 142 tests on both Python versions at `fe8e507b2269338db26231b464a9c69872463e08`.
+- No live inventory/source scan was run using the application's own runtime token.
+
+### Remaining high-priority gaps
+
+- Portfolio planning tasks and orchestration execution tasks still have separate stores and lifecycles.
+- The consistency command reports drift but does not migrate or repair it.
+- Portfolio task budget is stored but not enforced as execution spend.
+- Production identity, protected key management, hard process isolation, production agent runtime, hosted API, scheduler, monitoring and deployment remain unavailable.

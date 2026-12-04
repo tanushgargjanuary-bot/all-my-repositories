@@ -151,3 +151,23 @@ Verification status: code and tests were committed through GitHub file APIs. A l
 - No live application GitHub inventory scan or cross-repository source inspection was run; this execution did not have the application's own runtime credential.
 - CI verifies code against mocks and local fixtures. It does not establish live provider completeness or production readiness.
 - Production identity, protected key management, hard sandboxing, hosted execution and recovery remain outstanding.
+
+
+## 2026-12-04 — Portfolio workflow consistency audit
+
+### Implemented
+- Added optional `--workflow-db` support to the existing read-only consistency command.
+- Cross-checked portfolio agent grants and task target IDs against provider-neutral registry resources.
+- Cross-checked source snapshots and scan items by provider-native identity.
+- Checked proposals against parent task targets and exact base revisions.
+- Reported malformed task target JSON as a finding instead of crashing.
+- Preserved the original four-store command when the optional database is omitted.
+
+### Verification
+- Commit: `fe8e507b2269338db26231b464a9c69872463e08`.
+- CI run [47304874963](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/47304874963) passed.
+- Python 3.11: 142 tests passed; CLI smoke test passed.
+- Python 3.12: 142 tests passed; CLI smoke test passed.
+
+### Boundary
+This is a read-only drift detector, not a task-store migration or repair mechanism. Portfolio planning tasks and orchestration execution tasks remain separate. Portfolio task budgets are not execution-cost enforcement.

@@ -22,9 +22,9 @@
 - WorkspaceManager materialises bounded patch files; it is not a hardened sandbox.
 
 ## 3. Known gaps — do not hide
-- Portfolio scan history is not wired into odp discover-github.
-- The new scan/snapshot/agent/task/proposal APIs are not exposed through CLI or network service.
-- No live inventory or source scan has been run by the application with its own token.
+- The CLI now wires scan history into `odp discover-github`, exposes `odp scan-history`, and provides bounded `odp inspect-github --packet` source/context workflows.
+- No live inventory or source scan has been run by the application with its own runtime token.
+- Network service remains unimplemented.
 - PortfolioWorkflowStore task state is separate from orchestration.TaskManager and SecurityStore. This creates competing sources of truth.
 - Task budget is stored but actual usage/cost enforcement is not implemented in this workflow module.
 - No external agent runtime, hardened process sandbox or production GitHub write adapter exists.
@@ -32,7 +32,9 @@
 - The audit hash chain is not immutable against privileged database access.
 - SQLite is single-host; there are no cross-database transactions.
 
-## 4. Priority 1 — usable CLI portfolio workflow
+## 4. Priority 1 — usable CLI portfolio workflow (complete)
+
+**Verified on 2026-12-04:** scan history, immutable-revision inspection and evidence-linked context packet CLI are implemented. Partial/failed scan handling and authority boundaries are tested. CI passed 140 tests on Python 3.11 and 3.12 at `f06034137ecab83834f1b026711862e15e36d574` (run [47304410536](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/47304410536)).
 Integrate scan ledger into discover-github. Capture authenticated identity label, actual pages, counts, warnings, status and stable native IDs. Preserve existing inventory after partial failures. A partial scan must never infer deletion. Expose scan history and completeness in CLI output.
 
 Add a bounded inspect-github command or equivalent trusted local interface. Pin all tree/file reads to one commit SHA. Persist source snapshots and generate evidence-linked context packets. Never execute remote code.
@@ -91,4 +93,14 @@ Do not prioritise dashboard, microservices, Kubernetes, graph database, event st
 - Added CLI and adapter tests for approval, revision conflicts, path traversal, token handling and draft-only behaviour.
 - Updated README, CLI reference and getting-started instructions.
 - Still not implemented: dashboard, hosted API, real agent runtime/delegation, hardened sandbox, issue/PR intelligence, cross-store unified task source, production-grade trusted identity, full recovery/idempotency and deployment.
-- Verification limitation: GitHub file APIs were used for edits. No local test run or exact-head CI result has yet been confirmed for this batch.
+- Verification: CI passed on exact SHA `f06034137ecab83834f1b026711862e15e36d574`, Python 3.11 and 3.12, 140 tests per matrix job and CLI smoke tests (run [47304410536](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/47304410536)).
+- Follow-up consistency audit: optional `odp consistency --workflow-db` checks workflow grants, targets, snapshots, scan items and proposal revisions against the resource registry. CI passed 142 tests per Python version at `fe8e507b2269338db26231b464a9c69872463e08` (run [47304874963](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/47304874963)). This detects drift; it does not unify stores or repair records.
+
+
+## 11. December 4 consistency audit update
+- Added optional portfolio workflow database inspection to the existing read-only consistency command.
+- Detected dangling workflow grants, task target resources, source snapshots and scan items; validated proposal resource/revision against parent task targets.
+- Malformed task target JSON becomes an explicit finding.
+- Existing four-store invocation remains compatible. No automatic repair or migration is performed.
+- Next priority remains defining one authoritative task lifecycle across PortfolioWorkflowStore and OrchestrationStore, with SecurityStore as the owner of execution grants/approvals/audit. The current audit only surfaces cross-store drift.
+- The portfolio workflow task budget is currently planning metadata, not enforced execution spend.
