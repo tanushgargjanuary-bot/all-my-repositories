@@ -1,0 +1,356 @@
+{
+  "generated_at": "2026-12-04T13:54:49.857747+00:00",
+  "total_resources": 50,
+  "repositories": [
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/1st-ever-python-project-Calculator-",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/1st-ever-python-project-Calculator-"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/2nd-python-project---Word-Counter",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/2nd-python-project---Word-Counter"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/3rd-python-project---random-number-guessing-game",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/3rd-python-project---random-number-guessing-game"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/4th-python-project---word-frequency-from-text-file",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/4th-python-project---word-frequency-from-text-file"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/Agent-Universal-Devkit",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/Agent-Universal-Devkit"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/Create-Bureaucracy-Minecraft-Modpack-",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/Create-Bureaucracy-Minecraft-Modpack-"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/Cybersecurity-Lab",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/Cybersecurity-Lab"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/DistroBridge",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/DistroBridge"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/G0DM0D3-tanush",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/G0DM0D3-tanush"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/GAGI",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/GAGI"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/GargAGI",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/GargAGI"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/JARVIS-v1",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/JARVIS-v1"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/JEE-Tutor-Arjun",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/JEE-Tutor-Arjun"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/LLM-Evaluation-Portfolio",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/LLM-Evaluation-Portfolio"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/MinoCraft",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/MinoCraft"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/RAH",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/RAH"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/Rio-Anime",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/Rio-Anime"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/SLM-Training",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/SLM-Training"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/Synapse",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/Synapse"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/ThumbForge",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/ThumbForge"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/ULTRON---AGI-like-JARVIS",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/ULTRON---AGI-like-JARVIS"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/ULTRON---AGI-like-JARVIS-owner-dev",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/ULTRON---AGI-like-JARVIS-owner-dev"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/Web-Scraper",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/Web-Scraper"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/achithon-2026-syntaxis-team-9-11-",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/achithon-2026-syntaxis-team-9-11-"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/ai-chatbot-project",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/ai-chatbot-project"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/ai-coding-assistant",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/ai-coding-assistant"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/ai-projects",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/ai-projects"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/ai-students-study-impact-data-analysis",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/ai-students-study-impact-data-analysis"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/all-my-repositories",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/all-my-repositories"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/antigravity-cua",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/antigravity-cua"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/arcade",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/arcade"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/chatbot",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/chatbot"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/csv-pipeline",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/csv-pipeline"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/delivery-delay-predictor",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/delivery-delay-predictor"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/desktop-tutorial",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/desktop-tutorial"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/freesoundfinder",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/freesoundfinder"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/hara-baingan-ticket-router",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/hara-baingan-ticket-router"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/jee-tutor-app",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/jee-tutor-app"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/llm-log-parser",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/llm-log-parser"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/master-pipeline",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/master-pipeline"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/omarchy-orchestrated-by-arena.ai",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/omarchy-orchestrated-by-arena.ai"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/omarchy-restore-kit",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/omarchy-restore-kit"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/out-on-parole",
+      "classification": "confidential",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/out-on-parole"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/outonparole-mino-GTA-like.",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/outonparole-mino-GTA-like."
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/quoteguard",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/quoteguard"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/simple-chatbot",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/simple-chatbot"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/task-runner",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/task-runner"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/token-saver",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/token-saver"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/win2lin",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/win2lin"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/youtube-automation-pipeline",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/youtube-automation-pipeline"
+    }
+  ]
+}
