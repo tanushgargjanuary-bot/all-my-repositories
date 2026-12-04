@@ -164,7 +164,7 @@ class PortfolioWorkflowStore:
         if len({native for native, _ in rows}) != len(rows):
             raise ValueError("scan contains duplicate provider identities")
         warning_list = tuple(str(x)[:500] for x in warnings)
-        status = "complete" if complete and not error and not warning_list else "partial"
+        status = "failed" if error else ("complete" if complete and not warning_list else "partial")
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             run = db.execute("SELECT * FROM scan_runs WHERE scan_id=?", (scan_id,)).fetchone()
