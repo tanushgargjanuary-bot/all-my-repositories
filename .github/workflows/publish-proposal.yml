@@ -29,10 +29,13 @@ jobs:
         with:
           python-version: "3.11"
       - name: Verify write token is configured
-        if: ${{ secrets.ODP_PORTFOLIO_TOKEN == '' }}
+        env:
+          ODP_GITHUB_WRITE_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
         run: |
-          echo "ODP_PORTFOLIO_TOKEN secret is not configured" >&2
-          exit 1
+          if [ -z "$ODP_GITHUB_WRITE_TOKEN" ]; then
+            echo "ODP_PORTFOLIO_TOKEN secret is not configured" >&2
+            exit 1
+          fi
       - name: Publish approved proposal as draft PR
         env:
           ODP_GITHUB_WRITE_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
