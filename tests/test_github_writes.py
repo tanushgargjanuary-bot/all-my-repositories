@@ -120,6 +120,16 @@ class GitHubPublisherTests(unittest.TestCase):
         self.assertEqual(self.store._proposal_status(self.proposal_id), "conflict")
         self.assertFalse(any(call[0] == "POST" for call in fake.calls))
 
+
+    def test_publisher_refuses_non_draft_pull_requests(self):
+        fake = FakeGitHub()
+        with self.assertRaises(ValueError):
+            self.adapter(fake).apply(
+                "repo-1", BASE, {"src/example.py": "value = 2\n"},
+                title="No direct publication", body="Draft only", draft=False,
+            )
+        self.assertEqual(fake.calls, [])
+
     def test_unsafe_patch_path_is_rejected_before_network_access(self):
         fake = FakeGitHub()
         adapter = self.adapter(fake)
