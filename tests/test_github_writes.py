@@ -84,14 +84,16 @@ class GitHubPublisherTests(unittest.TestCase):
             self.store, self.proposal_id,
             title="Improve example", body="Automated proposal; owner-approved.",
         )
-        self.assertEqual(result["commit_sha"], "e" * 40)
-        self.assertEqual(result["pull_request_number"], 12)
-        self.assertEqual(result["pull_request_url"], "https://github.com/acme/demo/pull/12")
-        self.assertTrue(result["draft"])
-        self.assertFalse(result["merged"])
+        self.assertEqual(result["status"], "applied")
+        published = result["result"]
+        self.assertEqual(published["commit_sha"], "e" * 40)
+        self.assertEqual(published["pull_request_number"], 12)
+        self.assertEqual(published["pull_request_url"], "https://github.com/acme/demo/pull/12")
+        self.assertTrue(published["draft"])
+        self.assertFalse(published["merged"])
         self.assertEqual(self.store._proposal_status(self.proposal_id), "applied")
         self.assertEqual(
-            fake.calls[-2][3]["ref"].split("/")[-1], result["branch"].split("/")[-1],
+            fake.calls[-2][3]["ref"].split("/")[-1], published["branch"].split("/")[-1],
         )
         self.assertEqual(fake.calls[-1][3]["base"], "main")
         self.assertEqual(fake.calls[-1][3]["draft"], True)
