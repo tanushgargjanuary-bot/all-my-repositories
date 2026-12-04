@@ -234,3 +234,13 @@ The publisher creates a commit whose parent is the approved base SHA, creates a 
 
 
 The optional `--workflow-db` flag adds read-only checks for portfolio scan items, source snapshots, grants, task targets and proposal base revisions against the provider-neutral registry. It reports drift only; it never repairs, migrates or deletes records.
+
+
+## Read-only agent context packets
+
+`odp inspect-github OWNER/REPOSITORY --db var/registry.sqlite3 --packet ./context.json` writes a versioned packet pinned to one immutable commit. It includes bounded static project signals, inspected manifests, test paths, declared CI/test commands, setup hints and hashes for inspected files.
+
+- Test commands are extracted from inspected workflow declarations and package scripts. They are not executed.
+- Setup hints are inferred from manifest/lockfile presence. Dependencies are not installed.
+- CI workflow files are configuration evidence only. Live workflow status is not queried.
+- The packet grants no repository access, credentials or write authority.

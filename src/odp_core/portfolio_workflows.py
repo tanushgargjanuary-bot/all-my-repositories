@@ -671,6 +671,122 @@ IMPORTANT_FILES = (
 )
 
 
+_LANGUAGE_SUFFIXES = {
+    ".py": "Python", ".pyi": "Python", ".js": "JavaScript", ".jsx": "JavaScript",
+    ".mjs": "JavaScript", ".cjs": "JavaScript", ".ts": "TypeScript", ".tsx": "TypeScript",
+    ".go": "Go", ".rs": "Rust", ".java": "Java", ".kt": "Kotlin", ".cs": "C#",
+    ".cpp": "C++", ".cc": "C++", ".c": "C", ".h": "C/C++", ".hpp": "C++",
+    ".rb": "Ruby", ".php": "PHP", ".swift": "Swift", ".sh": "Shell",
+}
+
+
+def _derive_project_signals(entries: Iterable[Mapping[str, Any]],
+                            facts: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    """Derive bounded, evidence-backed project signals without running target code."""
+    paths = sorted(
+        item["path"] for item in entries
+        if isinstance(item.get("path"), str) and item.get("type") == "blob"
+        and item.get("mode", "") not in {"120000", "160000"}
+    )
+    languages = sorted({
+        _LANGUAGE_SUFFIXES[PurePosixPath(path).suffix.lower()]
+        for path in paths if PurePosixPath(path).suffix.lower() in _LANGUAGE_SUFFIXES
+    })
+    test_paths = [
+        path for path in paths
+        if any(part.lower() in {"test", "tests", "spec", "specs"} for part in PurePosixPath(path).parts)
+        or re.search(r"(^|/)(test_|.*\\.test\\.|.*\\.spec\\.)", path, re.IGNORECASE)
+    ]
+    manifests = sorted(
+        path for path in facts
+        if PurePosixPath(path).name in IMPORTANT_FILES
+        or path.endswith((".csproj", ".sln"))
+    )
+    workflows = sorted(path for path in facts if path.startswith(".github/workflows/"))
+    declared_ci_commands: list[dict[str, str]] = []
+    test_commands: set[str] = set()
+    test_pattern = re.compile(
+        r"\\b(test|tests|pytest|unittest|vitest|jest|cargo test|go test|dotnet test|mvn test|gradle test)\\b",
+        re.IGNORECASE,
+    )
+    for path in workflows:
+        content = facts[path].get("content", "")
+        if not isinstance(content, str):
+            continue
+        for line in content.splitlines():
+            match = re.match(r"^\\s*run:\\s*(.*?)\\s*$", line)
+            if not match:
+                continue
+            command = match.group(1).strip().strip("\\\"'")
+            if not command or command in {"|", ">"}:
+                continue
+            declared_ci_commands.append({"workflow": path, "command": command})
+            if test_pattern.search(command):
+                test_commands.add(command)
+
+    package_scripts: dict[str, str] = {}
+    package = facts.get("package.json", {}).get("content")
+    if isinstance(package, str):
+        try:
+            parsed = json.loads(package)
+            scripts = parsed.get("scripts", {}) if isinstance(parsed, dict) else {}
+            if isinstance(scripts, dict):
+                package_scripts = {
+                    key: value for key, value in scripts.items()
+                    if isinstance(key, str) and isinstance(value, str)
+                }
+                for name in package_scripts:
+                    if "test" in name.lower():
+                        test_commands.add("npm test" if name == "test" else f"npm run {name}")
+        except (json.JSONDecodeError, TypeError):
+            package_scripts = {}
+
+    setup_hints: list[dict[str, str]] = []
+    names = {PurePosixPath(path).name for path in facts}
+    if "pyproject.toml" in names:
+        setup_hints.append({
+            "command": "python -m pip install -e .",
+            "basis": "pyproject.toml is present; confirm its build configuration before installing",
+            "evidence": "pyproject.toml",
+        })
+    if "requirements.txt" in names:
+        setup_hints.append({
+            "command": "python -m pip install -r requirements.txt",
+            "basis": "requirements.txt is present; dependencies were not installed",
+            "evidence": "requirements.txt",
+        })
+    if "package.json" in names:
+        if "pnpm-lock.yaml" in names:
+            command = "pnpm install --frozen-lockfile"
+            evidence_path = "pnpm-lock.yaml"
+        elif "yarn.lock" in names:
+            command = "yarn install --frozen-lockfile"
+            evidence_path = "yarn.lock"
+        elif "package-lock.json" in names:
+            command = "npm ci"
+            evidence_path = "package-lock.json"
+        else:
+            command = "npm install"
+            evidence_path = "package.json"
+        setup_hints.append({
+            "command": command,
+            "basis": "package manifest and lockfile signal; installation was not performed",
+            "evidence": evidence_path,
+        })
+
+    return {
+        "languages": languages,
+        "manifest_files": manifests,
+        "test_paths": sorted(test_paths),
+        "ci_workflows": workflows,
+        "declared_ci_commands": declared_ci_commands,
+        "test_commands": sorted(test_commands),
+        "package_scripts": package_scripts,
+        "setup_hints": setup_hints,
+        "execution_performed": False,
+    }
+
+
 def inspect_repository_tree(tree: Iterable[Mapping[str, Any]],
                             read_file: Callable[[str], str], *,
                             revision: str, max_entries: int = MAX_TREE_ENTRIES,
@@ -738,6 +854,7 @@ def inspect_repository_tree(tree: Iterable[Mapping[str, Any]],
         }
     manifests = sorted(p for p in facts if PurePosixPath(p).name in IMPORTANT_FILES
                        or p.startswith(".github/workflows/"))
+    signals = _derive_project_signals(entries, facts)
     return {
         "schema_version": 1, "source_revision": revision,
         "tree_entry_count": len(entries), "file_count": len(files),
@@ -746,10 +863,13 @@ def inspect_repository_tree(tree: Iterable[Mapping[str, Any]],
         "skipped_count": len(skipped), "skipped_reasons": skipped[:100],
         "content_incomplete": bool(skipped),
         "redacted_files": sorted(path for path, item in facts.items() if item["redacted"]),
-        "test_commands": [],
+        "project_signals": signals,
+        "test_commands": signals["test_commands"],
+        "setup_hints": signals["setup_hints"],
         "execution_performed": False,
         "content_redaction": "Secret-shaped values are redacted before snapshot persistence; this is not a secret scanner.",
         "limitations": ["Static inspection only; dependencies were not installed.",
+                        "Declared commands and setup hints are not execution evidence.",
                         "Manifest declarations are evidence, not proof of runtime behaviour."],
     }
 
@@ -764,11 +884,33 @@ def build_context_packet(*, repository: str, revision: str, snapshot: Mapping[st
     for path, item in sorted(files.items()):
         evidence.append({"path": path, "revision": revision,
                          "blob_sha": item.get("sha"), "content_hash": item.get("content_hash")})
+    workflows = snapshot.get("project_signals", {}).get("ci_workflows", [])
+    ci_evidence = [
+        {"path": path, "revision": revision, "blob_sha": files[path].get("sha"),
+         "content_hash": files[path].get("content_hash"),
+         "meaning": "CI configuration only; no workflow run result was queried"}
+        for path in workflows if path in files
+    ]
     return {
-        "schema_version": 1, "repository": repository, "source_revision": revision,
+        "schema_version": 2, "repository": repository, "source_revision": revision,
         "generated_at": _now(), "instructions": instructions or "Read target AGENTS.md before work.",
         "evidence": evidence, "intelligence": snapshot,
+        "project_signals": snapshot.get("project_signals", {}),
+        "test_commands": snapshot.get("test_commands", []),
+        "setup_hints": snapshot.get("setup_hints", []),
+        "ci_evidence": ci_evidence,
+        "verification": {
+            "source_inspection": "static",
+            "repository_code_executed": False,
+            "commands_executed": [],
+            "live_ci_status_queried": False,
+        },
+        "known_gaps": [
+            "Static inspection cannot establish runtime behaviour or dependency compatibility.",
+            "Declared test commands have not been executed.",
+            "CI workflow files are configuration evidence, not passing CI evidence.",
+        ],
         "unknowns": ["Runtime behaviour", "Installed dependency state", "Unindexed files",
-                     "Live CI state unless separately collected"],
+                     "Live CI status", "Environment-specific setup and secrets"],
         "permissions": "This packet grants no resource access or write authority.",
     }
