@@ -113,6 +113,20 @@ class PortfolioWorkflowTests(unittest.TestCase):
         self.assertFalse(self.store.check_access(agent_id="agent-1", resource_id="repo-1",
             action="read_source", data_class="internal", now=NOW + timedelta(hours=2)))
 
+    def test_only_grant_owner_can_revoke(self):
+        grant_id = self.grant()
+        with self.assertRaises(WorkflowError):
+            self.store.revoke_access(grant_id, "different-owner", NOW)
+        self.assertTrue(self.store.check_access(
+            agent_id="agent-1", resource_id="repo-1",
+            action="local_analysis", data_class="internal", now=NOW,
+        ))
+        self.store.revoke_access(grant_id, "owner-1", NOW)
+        self.assertFalse(self.store.check_access(
+            agent_id="agent-1", resource_id="repo-1",
+            action="local_analysis", data_class="internal", now=NOW,
+        ))
+
     def test_revocation_is_audited_and_immediate(self):
         grant_id = self.grant()
         self.assertTrue(self.store.check_access(agent_id="agent-1", resource_id="repo-1",
