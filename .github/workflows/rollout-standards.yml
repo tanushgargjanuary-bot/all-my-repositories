@@ -52,6 +52,7 @@ jobs:
           fi
           git commit -m "chore: add AGENTS.md, dependabot, and pre-commit standards"
           git push -u origin "$BRANCH" --force
-          gh pr create --repo "${{ inputs.repo }}" --head "$BRANCH" --draft \
+          PR_URL=$(gh pr create --repo "${{ inputs.repo }}" --head "$BRANCH" \
             --title "chore: add AGENTS.md, dependabot, and pre-commit standards" \
-            --body "Automated standards rollout from all-my-repositories. Review and merge when ready."
+            --body "Automated standards rollout from all-my-repositories.")
+          gh pr merge "$PR_URL" --auto --merge || true
