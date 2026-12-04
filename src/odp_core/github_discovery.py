@@ -32,6 +32,7 @@ class DiscoveryResult:
     repositories: tuple[dict[str, Any], ...]
     partial: bool
     warnings: tuple[str, ...]
+    pages: int = 0
 
 
 class GitHubReadOnlyClient:
@@ -160,6 +161,7 @@ class GitHubReadOnlyClient:
         found: dict[str, dict[str, Any]] = {}
         warnings: list[str] = []
         partial = False
+        pages = 0
         for page in range(self._max_pages):
             try:
                 payload, headers = self._get_json(url)
@@ -167,6 +169,7 @@ class GitHubReadOnlyClient:
                 warnings.append(str(exc))
                 partial = True
                 break
+            pages += 1
             if not isinstance(payload, list):
                 raise DiscoveryError("unexpected repository-list response")
             for repo in payload:
@@ -208,4 +211,4 @@ class GitHubReadOnlyClient:
                 partial = True
                 break
             url = next_url
-        return DiscoveryResult(tuple(found[k] for k in sorted(found)), partial, tuple(warnings))
+        return DiscoveryResult(tuple(found[k] for k in sorted(found)), partial, tuple(warnings), pages)
