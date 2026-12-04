@@ -1,5 +1,7 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from odp_core.github_writes import GitHubPullRequestAdapter
@@ -46,7 +48,8 @@ class FakeGitHub:
 class GitHubPublisherTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime.now(timezone.utc)
-        self.store = PortfolioWorkflowStore(":memory:")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = PortfolioWorkflowStore(Path(self.tmp.name) / "workflow.sqlite3")
         self.store.grant_access(
             agent_id="agent", resource_id="repo-1",
             actions=("local_analysis", "create_draft", "modify_external"),
@@ -62,6 +65,9 @@ class GitHubPublisherTests(unittest.TestCase):
             task_id=self.task_id, agent_id="agent", resource_id="repo-1",
             base_revision=BASE, patch={"src/example.py": "value = 1\n"}, now=self.now,
         )
+
+    def tearDown(self):
+        self.tmp.cleanup()
 
     def adapter(self, fake):
         return GitHubPullRequestAdapter(
