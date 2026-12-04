@@ -16,6 +16,8 @@ from pathlib import PurePosixPath
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from .redaction import redact
+
 
 class WorkflowError(RuntimeError):
     pass
@@ -625,10 +627,17 @@ def inspect_repository_tree(tree: Iterable[Mapping[str, Any]],
         if len(encoded) > max_file_bytes or total + len(encoded) > max_total_bytes:
             skipped.append("content budget exceeded: " + item["path"])
             continue
+        safe_content, redaction_labels = redact(content)
+        safe_encoded = safe_content.encode("utf-8")
         total += len(encoded)
-        facts[item["path"]] = {"content": content, "sha": item.get("sha"),
-                               "content_hash": hashlib.sha256(encoded).hexdigest(),
-                               "source_revision": revision}
+        facts[item["path"]] = {
+            "content": safe_content,
+            "sha": item.get("sha"),
+            "content_hash": hashlib.sha256(safe_encoded).hexdigest(),
+            "source_revision": revision,
+            "redaction_labels": list(redaction_labels),
+            "redacted": bool(redaction_labels),
+        }
     manifests = sorted(p for p in facts if PurePosixPath(p).name in IMPORTANT_FILES
                        or p.startswith(".github/workflows/"))
     return {
@@ -638,6 +647,7 @@ def inspect_repository_tree(tree: Iterable[Mapping[str, Any]],
         "files": facts, "total_bytes_read": total,
         "skipped_count": len(skipped), "skipped_reasons": skipped[:100],
         "execution_performed": False,
+        "content_redaction": "Secret-shaped values are redacted before snapshot persistence; this is not a secret scanner.",
         "limitations": ["Static inspection only; dependencies were not installed.",
                         "Manifest declarations are evidence, not proof of runtime behaviour."],
     }
