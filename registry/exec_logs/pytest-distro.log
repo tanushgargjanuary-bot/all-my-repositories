@@ -1,0 +1,247 @@
+
+==================================== ERRORS ====================================
+________________ ERROR collecting tests/test_app_diagnostics.py ________________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_app_diagnostics.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_app_diagnostics.py:5: in <module>
+    from distrobridge.app_diagnostics import (
+E   ModuleNotFoundError: No module named 'distrobridge'
+_____________________ ERROR collecting tests/test_apps.py ______________________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_apps.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_apps.py:7: in <module>
+    from distrobridge import apps
+E   ModuleNotFoundError: No module named 'distrobridge'
+__________ ERROR collecting tests/test_arch_container_integration.py ___________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_arch_container_integration.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_arch_container_integration.py:8: in <module>
+    from distrobridge.dependency_resolution import collect_host_inventory
+E   ModuleNotFoundError: No module named 'distrobridge'
+_____________ ERROR collecting tests/test_arch_host_integration.py _____________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_arch_host_integration.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_arch_host_integration.py:8: in <module>
+    from distrobridge.dependency_resolution import collect_host_inventory
+E   ModuleNotFoundError: No module named 'distrobridge'
+__________________ ERROR collecting tests/test_containers.py ___________________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_containers.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_containers.py:8: in <module>
+    from distrobridge.containers import (
+E   ModuleNotFoundError: No module named 'distrobridge'
+____________________ ERROR collecting tests/test_debian.py _____________________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_debian.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_debian.py:9: in <module>
+    from distrobridge.compatibility import analyze_debian_package
+E   ModuleNotFoundError: No module named 'distrobridge'
+________________ ERROR collecting tests/test_debian_versions.py ________________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_debian_versions.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_debian_versions.py:8: in <module>
+    from distrobridge.debian_versions import compare_debian_versions, satisfies_debian_version
+E   ModuleNotFoundError: No module named 'distrobridge'
+_____________ ERROR collecting tests/test_dependency_resolution.py _____________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_dependency_resolution.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_dependency_resolution.py:5: in <module>
+    from distrobridge.debian import DebianPackage, Dependency
+E   ModuleNotFoundError: No module named 'distrobridge'
+____________________ ERROR collecting tests/test_desktop.py ____________________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_desktop.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_desktop.py:8: in <module>
+    from distrobridge.desktop import install_desktop_entry, remove_desktop_entry
+E   ModuleNotFoundError: No module named 'distrobridge'
+___________________ ERROR collecting tests/test_detection.py ___________________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_detection.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_detection.py:5: in <module>
+    from distrobridge.detection import detect_file
+E   ModuleNotFoundError: No module named 'distrobridge'
+________________ ERROR collecting tests/test_diagnostics_cli.py ________________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_diagnostics_cli.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_diagnostics_cli.py:5: in <module>
+    from distrobridge.cli import main
+E   ModuleNotFoundError: No module named 'distrobridge'
+______________ ERROR collecting tests/test_elf_abi_validation.py _______________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_elf_abi_validation.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_elf_abi_validation.py:1: in <module>
+    from distrobridge.dependency_resolution import analyze_elf_strategy
+E   ModuleNotFoundError: No module named 'distrobridge'
+____________ ERROR collecting tests/test_elf_loader_search_order.py ____________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_elf_loader_search_order.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_elf_loader_search_order.py:7: in <module>
+    from distrobridge.inspection import inspect_elf
+E   ModuleNotFoundError: No module named 'distrobridge'
+_________________ ERROR collecting tests/test_elf_versions.py __________________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_elf_versions.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_elf_versions.py:8: in <module>
+    from distrobridge.dependency_resolution import analyze_elf_strategy
+E   ModuleNotFoundError: No module named 'distrobridge'
+____________________ ERROR collecting tests/test_fedora.py _____________________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_fedora.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_fedora.py:8: in <module>
+    from distrobridge.containers import ContainerEngine
+E   ModuleNotFoundError: No module named 'distrobridge'
+_____________ ERROR collecting tests/test_integration_workflows.py _____________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_integration_workflows.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_integration_workflows.py:7: in <module>
+    from distrobridge import apps
+E   ModuleNotFoundError: No module named 'distrobridge'
+____________________ ERROR collecting tests/test_native.py _____________________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_native.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_native.py:10: in <module>
+    from distrobridge.detection import detect_file
+E   ModuleNotFoundError: No module named 'distrobridge'
+__________ ERROR collecting tests/test_real_container_integration.py ___________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_real_container_integration.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_real_container_integration.py:9: in <module>
+    from distrobridge.containers import (
+E   ModuleNotFoundError: No module named 'distrobridge'
+____________ ERROR collecting tests/test_real_fedora_integration.py ____________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_real_fedora_integration.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_real_fedora_integration.py:12: in <module>
+    from distrobridge.containers import detect_container_engine
+E   ModuleNotFoundError: No module named 'distrobridge'
+___________________ ERROR collecting tests/test_registry.py ____________________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_registry.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_registry.py:7: in <module>
+    from distrobridge.registry import (
+E   ModuleNotFoundError: No module named 'distrobridge'
+______________________ ERROR collecting tests/test_rpm.py ______________________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_rpm.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_rpm.py:8: in <module>
+    from distrobridge.rpm import HEADER_MAGIC, RPM_MAGIC, inspect_rpm
+E   ModuleNotFoundError: No module named 'distrobridge'
+____________________ ERROR collecting tests/test_session.py ____________________
+ImportError while importing test module '/home/runner/work/all-my-repositories/all-my-repositories/target/tests/test_session.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_session.py:8: in <module>
+    from distrobridge.session import discover_host_session
+E   ModuleNotFoundError: No module named 'distrobridge'
+=========================== short test summary info ============================
+ERROR tests/test_app_diagnostics.py
+ERROR tests/test_apps.py
+ERROR tests/test_arch_container_integration.py
+ERROR tests/test_arch_host_integration.py
+ERROR tests/test_containers.py
+ERROR tests/test_debian.py
+ERROR tests/test_debian_versions.py
+ERROR tests/test_dependency_resolution.py
+ERROR tests/test_desktop.py
+ERROR tests/test_detection.py
+ERROR tests/test_diagnostics_cli.py
+ERROR tests/test_elf_abi_validation.py
+ERROR tests/test_elf_loader_search_order.py
+ERROR tests/test_elf_versions.py
+ERROR tests/test_fedora.py
+ERROR tests/test_integration_workflows.py
+ERROR tests/test_native.py
+ERROR tests/test_real_container_integration.py
+ERROR tests/test_real_fedora_integration.py
+ERROR tests/test_registry.py
+ERROR tests/test_rpm.py
+ERROR tests/test_session.py
+!!!!!!!!!!!!!!!!!!! Interrupted: 22 errors during collection !!!!!!!!!!!!!!!!!!!
+22 errors in 0.37s
