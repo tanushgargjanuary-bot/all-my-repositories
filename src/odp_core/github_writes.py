@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from odp_core.portfolio_workflows import RevisionConflict, WorkflowError
+from odp_core.portfolio_workflows import PortfolioWorkflowStore, RevisionConflict, WorkflowError
 
 
 class GitHubWriteError(WorkflowError):
@@ -122,6 +122,19 @@ class GitHubPullRequestAdapter:
 
     def current_revision(self, resource_id: str) -> str:
         return self._base(resource_id)[2]
+
+    def publish_approved_proposal(
+        self, store: PortfolioWorkflowStore, proposal_id: str, *,
+        title: str, body: str, draft: bool = True,
+    ) -> dict[str, Any]:
+        """Publish only a proposal already approved by its owner and still in scope."""
+        return store.apply_proposal(
+            proposal_id=proposal_id,
+            current_revision=self.current_revision,
+            apply=lambda resource_id, revision, patch: self.apply(
+                resource_id, revision, patch, title=title, body=body, draft=draft,
+            ),
+        )
 
     def apply(
         self, resource_id: str, base_revision: str, patch: Mapping[str, str],
