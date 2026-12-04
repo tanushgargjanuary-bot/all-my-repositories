@@ -695,7 +695,7 @@ def _derive_project_signals(entries: Iterable[Mapping[str, Any]],
     test_paths = [
         path for path in paths
         if any(part.lower() in {"test", "tests", "spec", "specs"} for part in PurePosixPath(path).parts)
-        or re.search(r"(^|/)(test_|.*\\.test\\.|.*\\.spec\\.)", path, re.IGNORECASE)
+        or re.search(r"(^|/)(test_|.*\.test\.|.*\.spec\.)", path, re.IGNORECASE)
     ]
     manifests = sorted(
         path for path in facts
@@ -706,7 +706,7 @@ def _derive_project_signals(entries: Iterable[Mapping[str, Any]],
     declared_ci_commands: list[dict[str, str]] = []
     test_commands: set[str] = set()
     test_pattern = re.compile(
-        r"\\b(test|tests|pytest|unittest|vitest|jest|cargo test|go test|dotnet test|mvn test|gradle test)\\b",
+        r"\b(test|tests|pytest|unittest|vitest|jest|cargo test|go test|dotnet test|mvn test|gradle test)\b",
         re.IGNORECASE,
     )
     for path in workflows:
@@ -714,7 +714,7 @@ def _derive_project_signals(entries: Iterable[Mapping[str, Any]],
         if not isinstance(content, str):
             continue
         for line in content.splitlines():
-            match = re.match(r"^\\s*run:\\s*(.*?)\\s*$", line)
+            match = re.match(r"^\s*run:\s*(.*?)\s*$", line)
             if not match:
                 continue
             command = match.group(1).strip().strip("\\\"'")
