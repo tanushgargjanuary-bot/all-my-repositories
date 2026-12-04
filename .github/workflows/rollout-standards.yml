@@ -1,0 +1,57 @@
+name: Rollout Repo Standards (Draft PR)
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: "Target repository (OWNER/REPO)"
+        required: true
+        type: string
+
+jobs:
+  rollout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control-plane
+      - name: Verify token is configured
+        env:
+          TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "ODP_PORTFOLIO_TOKEN secret is not configured" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repo }}
+          token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+          path: target-repo
+      - name: Apply missing standards and open draft PR
+        env:
+          GH_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+        run: |
+          cd target-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          BRANCH="chore/odp-repo-standards"
+          git checkout -b "$BRANCH"
+          CHANGED=0
+          for f in AGENTS.md .github/dependabot.yml .pre-commit-config.yaml; do
+            if [ ! -f "$f" ] && [ -f "../control-plane/templates/repo-template/$f" ]; then
+              mkdir -p "$(dirname "$f")"
+              cp "../control-plane/templates/repo-template/$f" "$f"
+              git add "$f"
+              CHANGED=1
+            fi
+          done
+          if [ "$CHANGED" -eq 0 ]; then
+            echo "All standard files already exist."
+            exit 0
+          fi
+          git commit -m "chore: add AGENTS.md, dependabot, and pre-commit standards"
+          git push -u origin "$BRANCH" --force
+          gh pr create --repo "${{ inputs.repo }}" --head "$BRANCH" --draft \
+            --title "chore: add AGENTS.md, dependabot, and pre-commit standards" \
+            --body "Automated standards rollout from all-my-repositories. Review and merge when ready."
