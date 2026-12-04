@@ -8,6 +8,9 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: write
+
 jobs:
   inspect:
     runs-on: ubuntu-latest
@@ -33,9 +36,20 @@ jobs:
           python-version: "3.11"
       - name: Analyze and audit target repository
         run: |
-          echo "=== ANALYZE ==="
-          PYTHONPATH=control-plane/src python -m odp_core.cli analyze --path target-repo
-          echo "=== AUDIT ==="
-          PYTHONPATH=control-plane/src python -m odp_core.cli audit-repo --path target-repo
-          echo "=== README ==="
-          if [ -f target-repo/README.md ]; then head -n 80 target-repo/README.md; else echo "No README.md"; fi
+          mkdir -p control-plane/registry/reports
+          SAFE_NAME=$(echo "${{ inputs.repo }}" | tr '/' '_')
+          {
+            echo "=== ANALYZE ==="
+            PYTHONPATH=control-plane/src python -m odp_core.cli analyze --path target-repo
+            echo "=== AUDIT ==="
+            PYTHONPATH=control-plane/src python -m odp_core.cli audit-repo --path target-repo
+            echo "=== README ==="
+            if [ -f target-repo/README.md ]; then head -n 80 target-repo/README.md; else echo "No README.md"; fi
+          } | tee "control-plane/registry/reports/${SAFE_NAME}.txt"
+      - name: Commit report
+        run: |
+          cd control-plane
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add registry/reports/
+          git diff --cached --quiet || (git commit -m "chore: save inspection report for ${{ inputs.repo }}" && git pull --rebase && git push)
