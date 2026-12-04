@@ -1,7 +1,10 @@
+import io
+import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from odp_core.cli import main
@@ -40,6 +43,80 @@ class DiscoveryCliTests(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertFalse((Path(tmp) / "registry.sqlite3").exists())
 
+
+
+    def test_inspect_github_persists_immutable_snapshot_and_context_packet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp) / "registry.sqlite3"
+            workflow = Path(tmp) / "workflow.sqlite3"
+            packet = Path(tmp) / "packets" / "owner-demo.json"
+            observation = ResourceObservation(
+                provider="github", provider_resource_id="77", resource_type="repository",
+                display_name="owner/demo", classification="private",
+                source_uri="https://github.com/owner/demo",
+                canonical_uri="https://github.com/owner/demo",
+                observed_at=datetime.now(timezone.utc),
+                metadata={"full_name": "owner/demo", "default_branch": "main"},
+            )
+            ProviderRegistry(registry).record_adapter_batch(
+                type("Adapter", (), {"provider": "github"})(),
+                DiscoveryBatch((observation,), partial=False, warnings=()),
+            )
+            revision = "a" * 40
+            snapshot = {
+                "schema_version": 1,
+                "source_revision": revision,
+                "tree_entry_count": 3,
+                "file_count": 3,
+                "directory_count": 1,
+                "selected_files": ["README.md"],
+                "files": {"README.md": {
+                    "content": "# Demo", "sha": "blob1",
+                    "content_hash": "sha256:demo", "source_revision": revision,
+                    "redaction_labels": [], "redacted": False,
+                }},
+                "total_bytes_read": 6,
+                "skipped_count": 0,
+                "skipped_reasons": [],
+                "content_incomplete": False,
+                "redacted_files": [],
+                "test_commands": [],
+                "execution_performed": False,
+                "content_redaction": "redacted",
+                "limitations": ["static only"],
+            }
+            class FakeClient:
+                def __init__(self, *args, **kwargs):
+                    pass
+                def default_branch_revision(self, full_name, branch):
+                    self_seen.append((full_name, branch))
+                    return revision
+                def inspect_repository(self, full_name, resolved_revision, **kwargs):
+                    self_seen.append((full_name, resolved_revision, kwargs))
+                    return snapshot
+            self_seen = []
+            output = io.StringIO()
+            with patch.dict(os.environ, {"ODP_GITHUB_TOKEN": "test-secret"}):
+                with patch("odp_core.cli.GitHubReadOnlyClient", FakeClient):
+                    with redirect_stdout(output):
+                        code = main([
+                            "inspect-github", "owner/demo",
+                            "--db", str(registry),
+                            "--workflow-db", str(workflow),
+                            "--packet", str(packet),
+                        ])
+            self.assertEqual(code, 0)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["source_revision"], revision)
+            self.assertFalse(report["execution_performed"])
+            self.assertTrue(packet.is_file())
+            saved_packet = json.loads(packet.read_text(encoding="utf-8"))
+            self.assertEqual(saved_packet["source_revision"], revision)
+            self.assertEqual(saved_packet["permissions"], "This packet grants no resource access or write authority.")
+            stored = PortfolioWorkflowStore(workflow).latest_snapshot("github", "77")
+            self.assertEqual(stored["revision"], revision)
+            self.assertEqual(stored["facts"]["files"]["README.md"]["content"], "# Demo")
+            self.assertEqual(self_seen[0], ("owner/demo", "main"))
 
     def test_repos_list_show_and_context_use_persisted_registry(self):
         with tempfile.TemporaryDirectory() as tmp:
