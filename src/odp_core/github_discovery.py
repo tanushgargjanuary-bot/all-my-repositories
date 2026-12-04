@@ -157,6 +157,22 @@ class GitHubReadOnlyClient:
         except (ValueError, UnicodeDecodeError) as exc:
             raise DiscoveryError("repository inspection failed validation") from exc
 
+    def default_branch_revision(self, full_name: str, branch: str) -> str:
+        """Resolve a branch once, returning the immutable commit SHA for all reads."""
+        if not self._valid_full_name(full_name) or not isinstance(branch, str) or not branch:
+            raise ValueError("repository and branch are required")
+        owner, name = full_name.split("/", 1)
+        url = (API_ROOT + "/repos/" + quote(owner, safe="") + "/" +
+               quote(name, safe="") + "/commits/" + quote(branch, safe=""))
+        payload, _ = self._get_json(url)
+        if not isinstance(payload, dict):
+            raise DiscoveryError("GitHub returned an invalid branch commit response")
+        sha = payload.get("sha")
+        if (not isinstance(sha, str) or len(sha) not in {40, 64}
+                or any(char not in "0123456789abcdefABCDEF" for char in sha)):
+            raise DiscoveryError("GitHub returned an invalid commit SHA")
+        return sha.lower()
+
     def discover(self) -> DiscoveryResult:
         url = API_ROOT + "/user/repos?per_page=100&sort=updated&direction=desc"
         found: dict[str, dict[str, Any]] = {}
