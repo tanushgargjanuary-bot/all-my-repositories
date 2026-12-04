@@ -144,12 +144,17 @@ def _bounded_strings(values: tuple[str, ...], field: str, maximum: int = 100) ->
 class OrchestrationStore:
     """Single-host SQLite store for agents, tasks and idempotent action records."""
 
+    SCHEMA_VERSION = 1
+
     def __init__(self, path: str | Path):
         self.path = str(path)
         if self.path == ":memory:":
             raise ValueError("orchestration store requires file-backed SQLite")
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version > self.SCHEMA_VERSION:
+                raise ValueError("orchestration database schema is newer than this application")
             db.executescript("""
             CREATE TABLE IF NOT EXISTS agents (
               agent_id TEXT PRIMARY KEY, provider TEXT NOT NULL, capabilities TEXT NOT NULL,
@@ -177,6 +182,7 @@ class OrchestrationStore:
               acquired_at TEXT NOT NULL
             );
             """)
+            db.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
 
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)

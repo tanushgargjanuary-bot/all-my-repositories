@@ -90,3 +90,8 @@ portfolio_workflows.py adds a local SQLite boundary for scan history, immutable 
 Repository inspection reads a recursive Git tree and selected files at one immutable revision. It preserves provenance and unknowns. It does not execute remote code. The authenticated facade requires a trusted host authenticator. Low-level store methods are not an authentication boundary.
 
 Provider writes remain behind an adapter callback. The callback must provide atomic compare-and-swap and idempotent recovery. No production GitHub write adapter is present.
+
+
+## SQLite schema versioning
+
+SecurityStore, OrchestrationStore, PortfolioWorkflowStore and the provider registry use SQLite `PRAGMA user_version` as a forward-compatibility guard. Existing version-0 databases are accepted by the current schema initializer and marked with the current version. A database with a newer version is rejected before schema initialization; the application must not silently downgrade or rewrite it. This guard is not a substitute for explicit, tested data migrations when a future schema changes.
