@@ -1,0 +1,157 @@
+=== ANALYZE ===
+{
+  "root": "/home/runner/work/all-my-repositories/all-my-repositories/target-repo",
+  "file_count": 108,
+  "truncated": false,
+  "languages": {
+    "Markdown": 26,
+    "JavaScript": 16,
+    "Rust": 13,
+    "TOML": 7,
+    "YAML": 7,
+    "JSON": 5,
+    "Python": 2,
+    "Shell": 2
+  },
+  "manifests": [],
+  "dependencies": {},
+  "has_tests": false,
+  "has_ci": true,
+  "top_level_entries": [
+    ".git",
+    ".github",
+    ".gitignore",
+    "AGENT_HANDOFF.md",
+    "BATCH_26_50_EXECUTION_LOG.md",
+    "BATCH_51_75_EXECUTION_LOG.md",
+    "BATCH_76_100_EXECUTION_LOG.md",
+    "CHAPTER1_CREATE_RECIPE_BASELINE.md",
+    "CHAPTER1_WORKER_FOOD_LOOP.md",
+    "CHAPTER2_AGRICULTURE_BASELINE.md",
+    "CHAPTER6_CAKE_AND_STORAGE_INTEGRATION.md",
+    "CHAPTER7_TRAIN_WAKE_SLEEP_DESIGN.md",
+    "COHESION_AUDIT_REPORT.md",
+    "COHESION_MATRIX.md",
+    "COHESION_PROCESS_PROMPT.md",
+    "FTB_CHUNKS_STARTING_CLAIM.md",
+    "FTB_QUEST_ID_MIGRATION.md",
+    "MASTER_SPEC_V1.md",
+    "README.md",
+    "RELEASE_PACKAGE_FILENAME_SAFETY.md",
+    "RUNTIME_EVIDENCE_PIPELINE.md",
+    "SMART_SYNC_ARCHIVE_SECURITY.md",
+    "SMART_SYNC_DISCOVERY_TESTS.md",
+    "WIP.md",
+    "_AI_SYNC.md",
+    "_RULES.md",
+    "biome.json",
+    "config",
+    "kubejs",
+    "resourcepacks",
+    "schematics",
+    "taplo.toml",
+    "tools"
+  ]
+}
+=== AUDIT ===
+{
+  "root": "/home/runner/work/all-my-repositories/all-my-repositories/target-repo",
+  "score": "2/6",
+  "passed": 2,
+  "total": 6,
+  "checks": {
+    "has_agents_md": false,
+    "has_readme": true,
+    "has_tests": false,
+    "has_ci": true,
+    "has_dependabot": false,
+    "has_pre_commit": false
+  },
+  "missing": [
+    "has_agents_md",
+    "has_tests",
+    "has_dependabot",
+    "has_pre_commit"
+  ]
+}
+=== README ===
+# Create: Bureaucracy (Minecraft Modpack)
+
+> **Agent entry point:** Start with [AGENT_HANDOFF.md](AGENT_HANDOFF.md), then read [`_RULES.md`](_RULES.md), [`COHESION_MATRIX.md`](COHESION_MATRIX.md), and [`WIP.md`](WIP.md). The handoff records the current repository snapshot, verified checks, unresolved runtime work, and recommended next steps.
+>
+> **Status discipline:** Source implementation, static validation, runtime acceptance, and release readiness are separate states. A passing CI run or generated artifact does not prove behavior in Minecraft. `COHESION_MATRIX.md` and the current summary at the top of `WIP.md` are the status authorities; `_AI_SYNC.md` is historical.
+>
+> **Resume procedure:** Use [`COHESION_PROCESS_PROMPT.md`](COHESION_PROCESS_PROMPT.md) for a repository-wide audit. Preserve the source-of-truth hierarchy: platform/API reference → `_RULES.md` → `MASTER_SPEC_V1.md` → canonical data → implementation/generated outputs → cohesion matrix/WIP → README → historical log. Never invent APIs or silently mark runtime work complete.
+
+## 1. Core Philosophy: The Economic Barrier
+Players can physically mine and build for decoration, but manual labor is not intended to bypass progression. KubeJS gates selected progression-critical vanilla recipes, while the complete recipe/bypass audit across installed mods and datapacks remains open. The design requires raw materials to enter Create machinery or Villager Workers production chains; not every chapter's processing chain is implemented or runtime-verified yet.
+
+### Chapter 1 Recipe Baseline
+
+Chapter 1's raw iron/copper crushing and washing stages are supplied by Create's built-in recipes; `chapter1_2_gates.js` removes only vanilla furnace smelting/blasting bypasses. The wheat-to-flour stage uses Create's built-in Millstone recipe. The Bureaucracy manifest owns flour washing and dough smoking. The smoking handler uses KubeJS 1.20.1's `event.smoking(result, ingredient)` method, not a Create-addon smoking method.
+
+The expected upstream Create 6.0.8 recipe inputs, outputs, wood-family coverage, version caveat and source links are documented in [`CHAPTER1_CREATE_RECIPE_BASELINE.md`](CHAPTER1_CREATE_RECIPE_BASELINE.md). This reference is not proof that the local installation contains Create 6.0.8; exact installed mod versions and clean-server reload still require runtime validation.
+
+## 2. Hardcoded System Mechanics & Failsafes
+
+BANNED MOD: MineColonies. STRICT REQUIREMENT: Villager Workers. The food-strike AI is native to the Villager Workers mod and must not be scripted via KubeJS.
+* **Starter Kit:** The first-login onboarding path grants 1 FTB Quests book, 1 Create Wrench, 2 Emeralds, and 16 Bread. Delivery is guarded by the `bureaucracy_starter_given` persistent flag; fresh-world delivery, repeat-login idempotency, and inventory-full handling still require Forge runtime validation.
+* **Battery Mode:** The design relies on Villager Workers' native food-strike AI: workers should strike ("Zzz") and factories should halt until food is restored. Verify this behavior in the exact installed mod build; do not reimplement it in KubeJS.
+* **Smart Halt (No Spills) design standard:** Factory blueprints are intended to use a Stockpile Switch (95% stop / 75% resume) wired to a Clutch, plus a Display Board showing "!! OUTPUT FULL !!". Current NBT files are structural templates; the working block-entity filters and redstone wiring still require in-game setup and validation.
+* **Chunk Grid:** Blueprints are strict 16x16 or 32x32 grids to align with FTB Chunks force-loading.
+
+## 3. The 9-Chapter Arc (Design Goals; See Cohesion Matrix for Current Status)
+1. **Outpost:** 5 villagers, Hand-cranks, basic wood/stone.
+2. **Hamlet:** Water wheels, agriculture. Unlocks Schematicannon.
+3. **Town:** Automate paper/minting for "City Coins". Unlocks Brass.
+4. **Factory District:** Belts, mechanical arms, Steam Engines.
+5. **Railway Boom:** Starter ores deplete. Create Trains unlock.
+6. **Bureaucracy:** Luxury goods, logistics, and storage-charter progression. An optional Tom's Simple Storage terminal gate exists; full digital-storage integration remains unfinished.
+7. **Metropolis:** Multi-train gridlock management.
+8. **Megalopolis:** Chunk-sized blueprints.
+9. **Capital:** Massive solid-fuel lines to the final monument for rotational overload.
+
+
+Current cross-file status and canonical ownership: see [`COHESION_MATRIX.md`](COHESION_MATRIX.md). The repeatable audit procedure is [`COHESION_PROCESS_PROMPT.md`](COHESION_PROCESS_PROMPT.md), and the latest findings are in [`COHESION_AUDIT_REPORT.md`](COHESION_AUDIT_REPORT.md).
+
+## Hardware & GPU Compatibility
+
+The pack's baseline rendering stack must remain hardware-agnostic. Nvidium is optional and client-only. If using Intel or AMD integrated graphics, or any system without a supported NVIDIA adapter, remove `mods/nvidium*.jar` before first launch. No gameplay script or required configuration depends on Nvidium.
+
+
+## Runtime Environment Evidence
+
+A static audit cannot identify which Forge build and mod JARs are installed in a launcher instance. After launching the target Forge 1.20.1 / 47.3.0 instance at least once, capture its runtime fingerprint and JAR provenance with Python 3.11+:
+
+~~~powershell
+python tools/runtime_inventory.py --instance-dir "D:\Games\CurseForge\Instances\Create Bureaucracy" --side client --output runtime-evidence.json
+~~~
+
+For a dedicated server instance, pass `--side server`. The collector records SHA-256 provenance and Forge mod metadata for top-level JARs, then recursively inspects explicitly declared Jar-in-Jar archives in memory under strict size/depth/count/decompression limits. Embedded mod metadata is recorded separately as unresolved candidates; it is not treated as loaded or as satisfying a dependency. Declared version ranges are preserved but not evaluated with Forge's resolver. The collector fails closed on missing/ambiguous metadata, invalid or duplicate top-level IDs, unresolved placeholders, missing mandatory top-level dependencies, or a runtime other than Minecraft 1.20.1 / Forge 47.3.0. It does not establish actual JarSelector selection, full transitive closure, or gameplay acceptance; see the evidence guide.
+
+The collector does not launch or modify Minecraft and does not claim recipe, quest, worker, multiplayer, schematic, performance, or package-import acceptance. See [RUNTIME_EVIDENCE_PIPELINE.md](RUNTIME_EVIDENCE_PIPELINE.md) for the evidence schema and limits. Do not publish a local inventory unless you intend to share the installed mod list.
+
+## Release Packaging — v1.0.0-rc2
+
+From the repository root, run:
+
+```sh
+cargo run --release --manifest-path tools/meta_chain/Cargo.toml -- --release
+```
+
+To scan a launcher instance's installed mod JARs, pass its mods directory:
+
+```sh
+cargo run --release --manifest-path tools/meta_chain/Cargo.toml -- --release --mods-dir "D:\\Games\\CurseForge\\Instances\\Create Bureaucracy\\mods"
+```
+
+If `--mods-dir` is omitted, the packager scans `./mods` (or the repository's `mods/` directory if present). **Release staging fails closed before generation** when no installed mods directory is found, the path is invalid, or the directory contains no `.jar` files; it will not stage a release from an absent or empty installed-mod inventory or modify generated outputs for an invalid release request. Every discovered JAR is SHA-1/SHA-512 hashed. One batched Modrinth SHA-512 lookup resolves recognized files into `dist/modrinth/modrinth.index.json`; unmatched JARs are copied into `dist/modrinth/overrides/mods/` and logged. Modrinth-supplied and local-fallback filenames are checked as safe cross-platform `.jar` basenames and duplicate names are rejected; release-tree copying refuses symlinks and staged-package activation restores the previous package on rename failure. See `RELEASE_PACKAGE_FILENAME_SAFETY.md`.
+
+The packager stages:
+- `dist/curseforge/` with `manifest.json` and `overrides/`.
+- `dist/modrinth/` with `modrinth.index.json` and `overrides/`.
+- `dist/Create-Bureaucracy-release/` for the generic source package.
+
+The exports target Minecraft 1.20.1 / Forge 47.3.0 and include `config/`, `kubejs/`, `resourcepacks/`, and generated `schematics/`. **CurseForge still requires verified CurseForge projectID/fileID pairs**; Modrinth hashes cannot be converted into those identifiers, so its manifest file list remains empty until those IDs are supplied. Do not upload that CurseForge export as a complete modpack yet.
+
+## Automated Setup & Structural Layout Templates
