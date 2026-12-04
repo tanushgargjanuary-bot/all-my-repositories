@@ -22,7 +22,7 @@ class GitHubWriteError(WorkflowError):
 
 
 class GitHubPullRequestAdapter:
-    """Narrow GitHub publisher for approved file patches.
+    """Narrow GitHub publisher for approved file patches. It only creates draft PRs.
 
     The token stays in this trusted process. Agent code receives neither the token
     nor this adapter. A resource ID must map to one explicitly allowed repository.
@@ -146,6 +146,8 @@ class GitHubPullRequestAdapter:
             raise ValueError("pull request title must contain 1 to 256 characters")
         if len(body) > 20_000:
             raise ValueError("pull request body exceeds 20,000 characters")
+        if draft is not True:
+            raise ValueError("this publisher creates draft pull requests only")
         safe_patch = self._safe_patch(patch)
         repository, base_branch, current = self._base(resource_id)
         if current.lower() != base_revision.lower():
