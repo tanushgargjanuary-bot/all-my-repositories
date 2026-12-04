@@ -34,6 +34,36 @@ class PortfolioWorkflowTests(unittest.TestCase):
             targets={"repo-1": "base-sha-1"}, acceptance_criteria=("Tests pass",),
             budget=100, deadline=NOW + timedelta(hours=1), now=NOW)
 
+    def test_task_lifecycle_is_owner_scoped_audited_and_versioned(self):
+        task_id = self.task()
+        queued = self.store.get_task(task_id, "owner-1")
+        self.assertEqual(queued["status"], "queued")
+        self.assertEqual(queued["targets"], {"repo-1": "base-sha-1"})
+        self.assertEqual(len(self.store.list_tasks("owner-1")), 1)
+        self.assertEqual(self.store.list_tasks("other-owner"), [])
+        with self.assertRaises(WorkflowError):
+            self.store.get_task(task_id, "other-owner")
+
+        running = self.store.transition_task(
+            task_id, "owner-1", expected_version=1, status="running", now=NOW
+        )
+        self.assertEqual(running["status"], "running")
+        self.assertEqual(running["version"], 2)
+        with self.assertRaises(RevisionConflict):
+            self.store.transition_task(
+                task_id, "owner-1", expected_version=1, status="cancelled", now=NOW
+            )
+        succeeded = self.store.transition_task(
+            task_id, "owner-1", expected_version=2, status="succeeded", now=NOW
+        )
+        self.assertEqual(succeeded["status"], "succeeded")
+        self.assertEqual(succeeded["version"], 3)
+        with self.assertRaises(WorkflowError):
+            self.store.transition_task(
+                task_id, "owner-1", expected_version=3, status="running", now=NOW
+            )
+        self.assertTrue(self.store.audit_valid())
+
     def test_complete_scan_history_and_rename_detection(self):
         first = self.store.start_scan("github", "installation:7", NOW)
         self.store.finish_scan(first, items=(("42", "owner/old"),), pages=1,
