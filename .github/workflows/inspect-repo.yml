@@ -1,0 +1,41 @@
+name: Inspect Target Repository
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: "Target repository (OWNER/REPO)"
+        required: true
+        type: string
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control-plane
+      - name: Verify token is configured
+        env:
+          TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "ODP_PORTFOLIO_TOKEN secret is not configured" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repo }}
+          token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+          path: target-repo
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Analyze and audit target repository
+        run: |
+          echo "=== ANALYZE ==="
+          PYTHONPATH=control-plane/src python -m odp_core.cli analyze --path target-repo
+          echo "=== AUDIT ==="
+          PYTHONPATH=control-plane/src python -m odp_core.cli audit-repo --path target-repo
+          echo "=== README ==="
+          if [ -f target-repo/README.md ]; then head -n 80 target-repo/README.md; else echo "No README.md"; fi
