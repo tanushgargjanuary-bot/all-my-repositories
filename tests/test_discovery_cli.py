@@ -58,10 +58,7 @@ class DiscoveryCliTests(unittest.TestCase):
                 observed_at=datetime.now(timezone.utc),
                 metadata={"full_name": "owner/demo", "default_branch": "main"},
             )
-            ProviderRegistry(registry).record_adapter_batch(
-                type("Adapter", (), {"provider": "github"})(),
-                DiscoveryBatch((observation,), partial=False, warnings=()),
-            )
+            ProviderRegistry(registry).record_batch((observation,))
             revision = "a" * 40
             snapshot = {
                 "schema_version": 1,
