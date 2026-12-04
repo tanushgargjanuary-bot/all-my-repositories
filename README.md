@@ -43,12 +43,13 @@ See [Central Hub Model](docs/CENTRAL_HUB_MODEL.md).
 ```bash
 # Set a read-only GitHub token in your shell environment first.
 odp discover-github --db ./var/portfolio.sqlite3
+odp scan-history --db ./var/portfolio.sqlite3.workflow.sqlite3
 odp repos-list --db ./var/portfolio.sqlite3
 odp repos-show OWNER/REPOSITORY --db ./var/portfolio.sqlite3
 odp context OWNER/REPOSITORY --db ./var/portfolio.sqlite3 --output ./contexts/OWNER-REPOSITORY.md
 ```
 
-A scan that hits a page or rate limit returns partial status. Review the JSON warnings. Do not treat a partial scan as a complete account inventory.
+A scan that hits a page or rate limit returns partial status. Review the JSON warnings. Do not treat a partial scan as a complete account inventory. Each GitHub scan is recorded in a separate workflow database (by default, the registry path plus `.workflow.sqlite3`). The history stores a one-way credential fingerprint, page count, discovered IDs, status and warnings; it never stores the token. Override the path with `--history-db`. Partial scans never infer deletions.
 
 ## Install and test
 
