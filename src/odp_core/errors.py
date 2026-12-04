@@ -1,3 +1,5 @@
+"""Platform-wide exception hierarchy for expected, fail-closed ODP errors."""
+
 class ODPError(Exception):
     """Base error for expected platform failures."""
 

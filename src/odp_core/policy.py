@@ -1,3 +1,5 @@
+"""Deterministic, fail-closed policy evaluation for agent action requests."""
+
 from datetime import datetime, timezone
 from .models import AUTOMATIC_ACTIONS, Action, ActionRequest, Approval, DataClass, PolicyDecision, TaskGrant
 

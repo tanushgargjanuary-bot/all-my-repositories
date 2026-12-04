@@ -1,0 +1,36 @@
+name: Sync Portfolio Snapshot
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-portfolio
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Discover repositories and export snapshot
+        if: ${{ secrets.ODP_PORTFOLIO_TOKEN != '' }}
+        env:
+          ODP_GITHUB_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+        run: |
+          PYTHONPATH=src python -m odp_core.cli discover-github --db /tmp/registry.sqlite3
+          PYTHONPATH=src python -m odp_core.cli export-snapshot --db /tmp/registry.sqlite3 --out registry/portfolio_snapshot.json
+      - name: Commit updated snapshot
+        if: ${{ secrets.ODP_PORTFOLIO_TOKEN != '' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add registry/portfolio_snapshot.json
+          git diff --cached --quiet || (git commit -m "chore: sync portfolio snapshot" && git push)

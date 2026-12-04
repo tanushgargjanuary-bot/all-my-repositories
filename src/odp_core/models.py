@@ -1,3 +1,5 @@
+"""Core domain models: actions, data classes, grants, approvals, and policy decisions."""
+
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
