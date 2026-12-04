@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -12,6 +13,7 @@ from .github_discovery import DiscoveryError, GitHubReadOnlyClient
 from .operations import (OperationsError, create_backup, health_check, restore_backup,
                          verify_backup, consistency_check, resolve_interrupted_action)
 from .provider_registry import ProviderRegistry
+from .portfolio_workflows import PortfolioWorkflowStore
 
 
 def _databases(values: list[str]) -> dict[str, Path]:
@@ -66,6 +68,12 @@ def build_parser() -> argparse.ArgumentParser:
                         help="environment variable containing a least-privilege token")
     github.add_argument("--max-pages", type=int, default=10)
     github.add_argument("--timeout", type=int, default=10)
+    github.add_argument("--history-db", help="separate SQLite database for durable scan history")
+
+    history = commands.add_parser("scan-history", help="show recent portfolio discovery runs")
+    history.add_argument("--db", required=True, help="workflow SQLite database")
+    history.add_argument("--provider", default="github")
+    history.add_argument("--limit", type=int, default=20)
 
     listing = commands.add_parser("repos-list", help="list repositories in the local portfolio registry")
     listing.add_argument("--db", required=True)
@@ -108,11 +116,24 @@ def _discover_github(args) -> int:
     adapter = GitHubDiscoveryAdapter(client)
     batch = adapter.discover()
     ids = ProviderRegistry(args.db).record_adapter_batch(adapter, batch)
+    history_path = Path(args.history_db) if args.history_db else Path(str(args.db) + ".workflow.sqlite3")
+    # Store a one-way credential fingerprint as the scan identity; never persist the token.
+    identity = "credential:" + hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+    workflow = PortfolioWorkflowStore(history_path)
+    scan_id = workflow.start_scan("github", identity)
+    scan = workflow.finish_scan(
+        scan_id,
+        items=((item.provider_resource_id, item.display_name) for item in batch.observations),
+        pages=getattr(client, "last_pages", None) or 0,
+        complete=not batch.partial,
+        warnings=batch.warnings,
+    )
     print(json.dumps({
         "provider": "github", "resources_recorded": len(ids),
         "partial": batch.partial, "warnings": list(batch.warnings),
         "scope": "allowlist" if args.allow else "all-accessible",
-        "registry": str(Path(args.db)),
+        "registry": str(Path(args.db)), "history_db": str(history_path),
+        "scan": scan,
     }, indent=2))
     return 3 if batch.partial else 0
 
@@ -228,6 +249,10 @@ def main(argv: list[str] | None = None) -> int:
             return _discover_local(args)
         if args.command == "discover-github":
             return _discover_github(args)
+        if args.command == "scan-history":
+            result = PortfolioWorkflowStore(args.db).scan_history(args.provider, args.limit)
+            print(json.dumps({"provider": args.provider, "count": len(result), "scans": result}, indent=2))
+            return 0
         if args.command == "repos-list":
             return _repos_list(args)
         if args.command == "repos-show":
