@@ -16,6 +16,9 @@ on:
           - inspect
           - rollout
 
+permissions:
+  contents: read
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -23,34 +26,42 @@ jobs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
       - id: set-matrix
+        env:
+          REPOS: ${{ inputs.repos }}
         run: |
-          JSON=$(python3 -c 'import json,sys; print(json.dumps([r.strip() for r in sys.argv[1].split(",") if r.strip()]))' "${{ inputs.repos }}")
+          JSON=$(python3 -c 'import json,sys; print(json.dumps([r.strip() for r in sys.argv[1].split(",") if r.strip()]))' "$REPOS")
           echo "matrix=$JSON" >> "$GITHUB_OUTPUT"
 
   run-fleet:
     needs: prepare
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the only job that pushes a branch
     strategy:
       fail-fast: false
       matrix:
         repo: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           path: control-plane
-      - uses: actions/checkout@v4
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: ${{ matrix.repo }}
           token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
           path: target-repo
-      - uses: actions/setup-python@v5
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.11"
       - name: Run batch action
         env:
           GH_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+          ACTION: ${{ inputs.action }}
+          TARGET_REPO: ${{ matrix.repo }}
         run: |
-          if [ "${{ inputs.action }}" = "inspect" ]; then
+          if [ "$ACTION" = "inspect" ]; then
             PYTHONPATH=control-plane/src python -m odp_core.cli analyze --path target-repo
             PYTHONPATH=control-plane/src python -m odp_core.cli audit-repo --path target-repo
           else
@@ -71,7 +82,7 @@ jobs:
             if [ "$CHANGED" -eq 1 ]; then
               git commit -m "chore: add AGENTS.md, dependabot, and pre-commit standards"
               git push -u origin "$BRANCH" --force-with-lease
-              gh pr create --repo "${{ matrix.repo }}" --head "$BRANCH" \
+              gh pr create --repo "$TARGET_REPO" --head "$BRANCH" \
                 --title "chore: add AGENTS.md, dependabot, and pre-commit standards" \
                 --body "Automated batch rollout from all-my-repositories. Merge is governed by registry/policy/merge.json and a lease; see tools/promote.py." || true
               # Merging is NOT automatic. See docs/OWNER_GUIDE_DEB_AND_CONTROL.md

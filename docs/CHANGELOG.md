@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-05 — All 91 workflow findings fixed, and a gate so they cannot return
+
+The owner asked whether the security findings were fixed and, if not, to fix all of
+them. They were not; now they are.
+
+- **91 → 0** zizmor findings across all 11 workflows:
+  - **39 template injections** fixed by passing operator input through `env:` and
+    quoting it, never pasting `${{ }}` into a `run:` script. `dispatch-patch`'s
+    `test_cmd` was being pasted as a bare command; it is now `bash -c "$TEST_CMD"`.
+  - **24 unpinned actions** pinned to the same commit SHAs `ci.yml` already used.
+  - **20 checkouts** given `persist-credentials: false` where the job does not push.
+  - **5 permission blocks** narrowed, `batch-fleet`'s write scope moved from the
+    workflow to the single job that pushes.
+  - **2 dependabot cooldowns** (7 days) so a freshly-published, possibly compromised
+    release is not adopted immediately.
+- `tools/check_workflow_hygiene.py` + 14 tests: enforces pinning, no expression in a
+  `run:` block, an explicit `permissions:` block and no leaked credentials — planted
+  defects prove the gate can fail. Wired into CI.
+- Verified by extracting every modified `run:` block: `bash -n` clean, `shellcheck`
+  clean apart from an unscoped-`cd` warning, and the changed data paths executed
+  (`batch-fleet` matrix parsing, `fetch-files` path splitting, `batch-fleet` action
+  branch) to prove the shell still does what it did.
+- The gate caught one of its own false positives during development (a `matrix:`
+  expression is not shell); the scanner now reads only the real `run:` body.
+- Tests: 440 -> 454.
+
 ## 2026-12-05 — The three GitHub findings explained without jargon
 
 The owner asked what `template-injection`, `unpinned-uses` and `artipacked` mean, and

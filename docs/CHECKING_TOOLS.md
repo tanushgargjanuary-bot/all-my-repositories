@@ -46,11 +46,16 @@ pattern at `code-review.yml:43` with `github.event.inputs.target_repo`, which is
 written into a **path** (`registry/reports/<name>_review.txt`) — a value containing
 `../` writes outside the intended folder.
 
-**Why it is not fixed in this change:** 10 of 11 workflows are owner-dispatched and
-the fixes touch workflow files one at a time. Recorded as the next task, with
-severity order: template-injection → unpinned-uses → artipacked. Pinning to commit
-SHAs is exactly what `ci.yml` already does (it pins `actions/checkout@11bd7190…`), so
-there is a house pattern to follow.
+**Status: fixed, all 91 findings → 0.** Every workflow now pins actions to commit
+SHAs, passes operator input through `env:` instead of pasting it into the shell,
+scopes `permissions:` per job, and sets `persist-credentials: false` on every checkout
+that does not push. `zizmor --format plain .` now reports "No findings to report".
+
+Because a one-time fix decays, the four rules are enforced by
+`tools/check_workflow_hygiene.py` in CI: pinning, no expression inside a `run:` block,
+an explicit `permissions:` block, and no credential left in the workspace. The gate is
+tested by planting each defect (`tests/test_workflow_hygiene.py`), and the shell of
+every changed step was extracted and checked with `bash -n` and `shellcheck`.
 
 ## 3. `bandit` — security in Python code
 
@@ -160,7 +165,7 @@ makes a workflow silently not run.
 | Tool | Why |
 | --- | --- |
 | `actionlint` | no release download from this sandbox (`SSL_ERROR_SYSCALL`); it is the better Actions linter, worth installing on the laptop |
-| `shellcheck` | not installed; relevant only to the `run:` shell blocks |
+| `shellcheck` | **installed and used** for this change: every modified `run:` block was extracted and checked; only benign `cd` warnings remain |
 | `pyright` | needs Node; `mypy` covers the same ground |
 | `semgrep` | strong, but its useful rulesets need an account, which breaks the zero-cost rule |
 | `dbt`/`sqlfluff` | this repo has SQLite via `sqlite3`, not a warehouse |

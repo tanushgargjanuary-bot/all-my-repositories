@@ -21,27 +21,36 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Central Repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           path: central-repo
+          persist-credentials: false
 
       - name: Checkout Target Repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: ${{ github.repository_owner }}/${{ github.event.inputs.target_repo }}
           token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
           path: target-repo
+          persist-credentials: false
 
       - name: Copy Files to Central Registry
+        env:
+          REQUEST_ID: ${{ github.event.inputs.request_id }}
+          FILE_PATHS: ${{ github.event.inputs.file_paths }}
         run: |
-          mkdir -p "central-repo/registry/fetched/${{ github.event.inputs.request_id }}"
+          mkdir -p "central-repo/registry/fetched/${REQUEST_ID}"
           cd target-repo
-          tar -cf - ${{ github.event.inputs.file_paths }} | (cd "../central-repo/registry/fetched/${{ github.event.inputs.request_id }}" && tar -xf -)
+          # Split the operator's list into an argument array; the shell never parses it.
+          read -r -a PATHS <<< "$FILE_PATHS"
+          tar -cf - "${PATHS[@]}" | (cd "../central-repo/registry/fetched/${REQUEST_ID}" && tar -xf -)
 
       - name: Commit and Push
         working-directory: central-repo
+        env:
+          REQUEST_ID: ${{ github.event.inputs.request_id }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add "registry/fetched/${{ github.event.inputs.request_id }}"
-          git diff --cached --quiet || (git commit -m "chore(fetch): Retrieve files for ${{ github.event.inputs.request_id }}" && git pull --rebase origin main && git push origin main)
+          git add "registry/fetched/${REQUEST_ID}"
+          git diff --cached --quiet || (git commit -m "chore(fetch): Retrieve files for ${REQUEST_ID}" && git pull --rebase origin main && git push origin main)

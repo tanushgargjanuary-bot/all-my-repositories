@@ -16,42 +16,49 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Central Repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           path: central
+          persist-credentials: false
 
       - name: Checkout Target Repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: ${{ github.repository_owner }}/${{ github.event.inputs.target_repo }}
           token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
           path: target
+          persist-credentials: false
 
       - name: Checkout alibaba/open-code-review
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: alibaba/open-code-review
           path: open-code-review
+          persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.11"
 
       - name: Run Deterministic Code Review
+        env:
+          TARGET_REPO: ${{ github.event.inputs.target_repo }}
         run: |
           mkdir -p central/registry/reports
-          OUT="central/registry/reports/${{ github.event.inputs.target_repo }}_review.txt"
+          OUT="central/registry/reports/${TARGET_REPO}_review.txt"
           {
-            echo "=== alibaba/open-code-review on ${{ github.event.inputs.target_repo }} ==="
+            echo "=== alibaba/open-code-review on ${TARGET_REPO} ==="
             ls -la open-code-review
           } > "$OUT"
 
       - name: Commit Review Report
         working-directory: central
+        env:
+          TARGET_REPO: ${{ github.event.inputs.target_repo }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add registry/reports/
-          git commit -m "chore(review): alibaba/open-code-review for ${{ github.event.inputs.target_repo }}" || exit 0
+          git commit -m "chore(review): alibaba/open-code-review for ${TARGET_REPO}" || exit 0
           git pull --rebase origin main
           git push origin main

@@ -18,33 +18,38 @@ jobs:
   execute:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           path: central
+          persist-credentials: false
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: ${{ github.repository_owner }}/${{ github.event.inputs.target_repo }}
           token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
           path: target
+          persist-credentials: false
 
       - name: Run Command
         working-directory: target
         env:
           REMOTE_CMD: ${{ github.event.inputs.command }}
           PAT_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+          REQUEST_ID: ${{ github.event.inputs.request_id }}
         run: |
           mkdir -p ../central/registry/exec_logs/
-          LOG_PATH="../central/registry/exec_logs/${{ github.event.inputs.request_id }}.log"
+          LOG_PATH="../central/registry/exec_logs/${REQUEST_ID}.log"
           bash -c "$REMOTE_CMD" > raw_exec.log 2>&1 || true
           sed "s/${PAT_TOKEN}/[REDACTED_TOKEN]/g" raw_exec.log | tail -n 2000 > "$LOG_PATH"
 
       - name: Commit Output
         working-directory: central
+        env:
+          REQUEST_ID: ${{ github.event.inputs.request_id }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add registry/exec_logs/
-          git commit -m "chore(exec): Output for ${{ github.event.inputs.request_id }}" || exit 0
+          git commit -m "chore(exec): Output for ${REQUEST_ID}" || exit 0
           git pull --rebase origin main
           git push origin main
