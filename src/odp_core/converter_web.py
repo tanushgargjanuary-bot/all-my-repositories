@@ -114,15 +114,14 @@ class ConverterState:
         expected = hmac.new(self.token.encode(), message, hashlib.sha256).hexdigest()
         return hmac.compare_digest(sig, expected)
 
-    def convert(self, data: bytes, filename: str, *, mode: str, actor: str) -> dict[str, Any]:
+    def convert(self, data: bytes, filename: str, *, actor: str) -> dict[str, Any]:
         sniff_package(data)  # raises before any parser runs
         with self._lock, tempfile.TemporaryDirectory(prefix="odp-convert-") as tmp:
             deb = Path(tmp) / "upload.deb"
             deb.write_bytes(data)
             safe_name, _ = redact(filename)
             result = build_arch_package(
-                deb, self.out_dir, mode=mode, deb_analyze=_analyse,
-                compression="gz",
+                deb, self.out_dir, deb_analyze=_analyse, compression="gz",
             )
             record_receipt(self.receipts_db, result, actor=actor)
             payload = result.to_dict()
@@ -161,7 +160,6 @@ container (see the repository's <code>TLAUNCHER_ON_ARCH.md</code>) when possible
 
 <label for="token">Access token</label><br>
 <input id="token" type="password" placeholder="required" autocomplete="off">
-<label style="margin-left:1rem"><input id="mode" type="checkbox"> wrapper mode (runs via DistroBridge, no files copied)</label>
 
 <div id="drop" tabindex="0" role="button" aria-label="Choose or drop a .deb file">
   Drop a <code>.deb</code> here, or click to choose a file
@@ -188,7 +186,7 @@ go.addEventListener('click',async()=>{
   go.disabled=true;log.textContent='Converting...';out.classList.add('hidden');
   try{
     const body=new FormData();body.append('package',chosen);
-    const r=await fetch('/api/convert?mode='+(document.getElementById('mode').checked?'wrapper':'payload'),
+    const r=await fetch('/api/convert',
       {method:'POST',headers:{'Authorization':'Bearer '+token.value},body});
     const text=await r.text();
     if(!r.ok){log.textContent='Failed: '+text;return}
@@ -297,9 +295,8 @@ def create_converter_handler(state: ConverterState):
                 self._json(400, {"error": "no package part found"})
                 return
             filename, data = upload
-            mode = "wrapper" if "mode=wrapper" in self.path else "payload"
             try:
-                result = state.convert(data, filename, mode=mode, actor="web")
+                result = state.convert(data, filename, actor="web")
             except ConversionError as exc:
                 self._json(422, {"error": str(exc)})
                 return

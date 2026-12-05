@@ -96,8 +96,11 @@ class AnalyzeDebTests(unittest.TestCase):
         report = analyze_deb.analyze(out)
         self.assertEqual(report.maintainer_scripts, ["postinst"])
 
-    def test_zstd_package_without_dpkg_fails_with_a_clear_message(self):
-        """No dpkg + zstd members must raise, never report a false all-clear."""
+    def test_zstd_package_without_any_zstd_reader_fails_with_a_clear_message(self):
+        """No zstd module, no libzstd, no zstd command: say so, never guess.
+
+        A silent empty result would be a false all-clear about install scripts.
+        """
         from unittest import mock
         pkg = self.root / "zpkg2"
         (pkg / "DEBIAN").mkdir(parents=True)
@@ -107,7 +110,7 @@ class AnalyzeDebTests(unittest.TestCase):
             "Maintainer: x <x@example.com>\nDescription: t\n", encoding="utf-8")
         postinst = pkg / "DEBIAN" / "postinst"
         postinst.write_text("#!/bin/sh\n", encoding="utf-8")
-        postinst.chmod(0o755)  # dpkg-deb rejects non-executable maintainer scripts
+        postinst.chmod(0o755)
         (pkg / "usr" / "bin" / "zt").write_text("#!/bin/sh\n", encoding="utf-8")
         out = self.root / "zt2.deb"
         build = subprocess.run(["dpkg-deb", "-Zzstd", "--build", str(pkg), str(out)],
@@ -115,10 +118,12 @@ class AnalyzeDebTests(unittest.TestCase):
         if build.returncode != 0:
             self.skipTest("this dpkg-deb cannot build zstd packages")
         real_which = shutil.which
-        with mock.patch.object(
-                analyze_deb.shutil, "which",
-                lambda name, *a, **k: None if name == "dpkg-deb" else real_which(name, *a, **k)):
-            with self.assertRaisesRegex(RuntimeError, "zstd-compressed"):
+        with mock.patch.object(analyze_deb.ararchive, "_load_libzstd", lambda: None), \
+                mock.patch.object(
+                    analyze_deb.shutil, "which",
+                    lambda name, *a, **k: None if name in {"zstd", "dpkg-deb"}
+                    else real_which(name, *a, **k)):
+            with self.assertRaisesRegex(RuntimeError, "zstd"):
                 analyze_deb.analyze(out)
 
     def test_never_executes_package_contents(self):
@@ -146,10 +151,12 @@ class AnalyzeDebTests(unittest.TestCase):
         self.assertEqual(report.extracted_to, str(dest.resolve()))
         self.assertTrue((dest / "usr" / "bin" / "tlauncher").is_file())
 
-    def test_rendered_report_mentions_container_route(self):
+    def test_rendered_report_gives_a_concrete_route(self):
+        """No vague advice: name the command, on the system the owner uses."""
         text = analyze_deb.render(analyze_deb.analyze(self.deb))
-        self.assertIn("distrobridge environment create", text)
-        self.assertIn("not modified", text)
+        self.assertIn("pacman -U", text)
+        self.assertIn("convert-deb", text)
+        self.assertNotIn("distrobridge", text.lower())
 
     def test_rejects_a_file_that_is_not_a_deb(self):
         bad = self.root / "bad.deb"

@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-05 — Windows support for the converter
+
+The owner works on Windows too, so nothing may depend on Linux-only commands.
+
+- New pure-Python `ar` reader (`odp_core/ararchive.py`): listing, reading and
+  decompressing `.deb` members without `dpkg-deb` or `ar`. Handles gzip, xz,
+  bzip2 and zstd (via the `zstandard` module, `libzstd`, or a `zstd` command).
+  Corrupt or truncated archives raise instead of being half-read.
+- The analyzer no longer shells out to `ar`/`dpkg-deb`; both remain only as a
+  fallback. Extraction no longer needs `dpkg-deb` and is guarded on every
+  Python version, not just 3.12+.
+- Executable bits are stated explicitly in the archive, because Windows reports
+  0644 for every file. Previously a Windows conversion would install a launcher
+  that could not run.
+- Conversion output is now reproducible: the build timestamp honours
+  `SOURCE_DATE_EPOCH`, and is otherwise taken from the clock (so two runs can
+  differ only in that field unless you pin it).
+- `tools/windows/start-converter.bat` and `docs/WINDOWS.md`.
+- DistroBridge removed from the plan, at the owner's instruction. The
+  container-detour conversion mode is deleted rather than left half-working;
+  the advice in `TLAUNCHER_ON_ARCH.md` and the owner guide now describes
+  converting, installing, and removing, or unpacking and trying.
+- Tests: 266 -> 277.
+
 ## 2026-12-05 — Fix: the download link in the converter page did not work
 
 - Clicking the download link returned "unauthorized": a browser cannot attach

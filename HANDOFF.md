@@ -18,6 +18,11 @@
 - **TLauncher on Arch:** `tools/analyze_deb.py <file.deb>` reads the package
   safely; `docs/TLAUNCHER_ON_ARCH.md` is the step-by-step for the owner. The
   install itself must be done by the owner on their own machine.
+- **Windows is a supported host (2026-12-05).** The converter needs only Python:
+  `tools/windows/start-converter.bat`, documented in `docs/WINDOWS.md`. Do not
+  reintroduce a hard dependency on `dpkg-deb` or `ar`; they exist on Windows in
+  confusing forms. DistroBridge is no longer part of the owner's plan — the
+  owner will switch operating systems instead of running a Debian container.
 - **Converter website: DECIDED — personal use only (2026-12-05).** Start it with
   one command: `odp converter-serve --yes-i-want-this`. It prints a local address
   and a fresh password. No hosting, no cost, no internet exposure. Do not publish
