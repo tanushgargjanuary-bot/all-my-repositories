@@ -104,7 +104,7 @@ def create_handler(registry_db: str | Path, *, auth_token: str | None = None):
 def serve_portfolio(
     *,
     registry_db: str | Path,
-    host: str = "0.0.0.0",
+    host: str = "127.0.0.1",
     port: int = 8080,
     auth_token: str | None = None,
 ) -> int:
