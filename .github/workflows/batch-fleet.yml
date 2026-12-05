@@ -19,8 +19,14 @@ on:
 permissions:
   contents: read
 
+# One fleet run at a time: these jobs push branches to other repositories.
+concurrency:
+  group: batch-fleet
+  cancel-in-progress: false
+
 jobs:
   prepare:
+    name: prepare matrix
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
@@ -33,26 +39,27 @@ jobs:
           echo "matrix=$JSON" >> "$GITHUB_OUTPUT"
 
   run-fleet:
+    name: run fleet batch
     needs: prepare
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # the only job that pushes a branch
+      contents: write  # publishes standards to other repos; workflow-hygiene: allow-contents-write
     strategy:
       fail-fast: false
       matrix:
         repo: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           path: control-plane
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: ${{ matrix.repo }}
           token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
           path: target-repo
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.11"
       - name: Run batch action

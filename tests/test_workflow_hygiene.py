@@ -106,6 +106,22 @@ class CredentialTests(unittest.TestCase):
                              for f in hygiene.scan_text(text)))
 
 
+class WriteScopeTests(unittest.TestCase):
+    def test_contents_write_is_refused(self):
+        text = GOOD.replace("  contents: read", "  contents: write")
+        self.assertTrue(any("contents: write" in f for f in hygiene.scan_text(text)))
+
+    def test_a_documented_exception_is_allowed(self):
+        text = GOOD.replace("  contents: read",
+                            "  contents: write  # workflow-hygiene: allow-contents-write")
+        self.assertFalse(any("contents: write" in f for f in hygiene.scan_text(text)))
+
+    def test_a_job_level_exception_is_also_checked(self):
+        text = GOOD.replace("    runs-on: ubuntu-latest",
+                            "    runs-on: ubuntu-latest\n    permissions:\n      contents: write")
+        self.assertTrue(any("contents: write" in f for f in hygiene.scan_text(text)))
+
+
 class CommandTests(unittest.TestCase):
     def test_a_directory_with_no_workflows_exits_two(self):
         self.assertEqual(hygiene.main([str(ROOT / "tools")]), 2)
