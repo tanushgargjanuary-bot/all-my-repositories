@@ -28,12 +28,14 @@ same process); a hard sandbox is a separate, deferred capability.
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
 import secrets
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -87,6 +89,31 @@ class ConverterState:
             return True  # non-browser clients (curl) send no Origin
         return bool(host) and origin.endswith(host)
 
+    def download_token(self, filename: str) -> str:
+        """Signed, short-lived ticket so a plain link click can download a file.
+
+        A browser cannot attach ``Authorization`` to an ``<a href>``. Rather than
+        weaken the check, the page asks for a ticket after a successful convert;
+        the ticket names one file and expires. Deleting the output invalidates it.
+        """
+        stamp = str(int(time.time()))
+        message = f"{filename}\n{stamp}".encode()
+        sig = hmac.new(self.token.encode(), message, hashlib.sha256).hexdigest()
+        return f"{stamp}.{sig}"
+
+    def download_token_ok(self, filename: str, token: str, *, max_age: int = 600) -> bool:
+        stamp, _, sig = (token or "").partition(".")
+        if not stamp.isdigit() or not sig:
+            return False
+        try:
+            if abs(time.time() - int(stamp)) > max_age:
+                return False
+        except (TypeError, ValueError):
+            return False
+        message = f"{filename}\n{stamp}".encode()
+        expected = hmac.new(self.token.encode(), message, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(sig, expected)
+
     def convert(self, data: bytes, filename: str, *, mode: str, actor: str) -> dict[str, Any]:
         sniff_package(data)  # raises before any parser runs
         with self._lock, tempfile.TemporaryDirectory(prefix="odp-convert-") as tmp:
@@ -99,6 +126,9 @@ class ConverterState:
             )
             record_receipt(self.receipts_db, result, actor=actor)
             payload = result.to_dict()
+            # The conversion ran in a temporary directory: its path is an
+            # internal detail, not something to show or store.
+            payload["source"] = safe_name[:200]
             payload["upload_name"] = safe_name[:200]
             return payload
 
@@ -164,7 +194,7 @@ go.addEventListener('click',async()=>{
     if(!r.ok){log.textContent='Failed: '+text;return}
     const data=JSON.parse(text);
     log.textContent='Done. Download: '+data.download;
-    const a=document.createElement('a');a.href='/api/download/'+encodeURIComponent(data.filename);
+    const a=document.createElement('a');a.href=data.download;a.download=data.filename;
     a.textContent='Download '+data.filename;a.style.display='block';
     out.textContent=JSON.stringify(data.report,null,2);out.classList.remove('hidden');
     log.appendChild(a);
@@ -196,6 +226,10 @@ def create_converter_handler(state: ConverterState):
             self.end_headers()
             self.wfile.write(body)
 
+        def _query(self) -> dict[str, str]:
+            from urllib.parse import parse_qs
+            return {k: v[0] for k, v in parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "").items()}
+
         def _json(self, status: int, payload: Any) -> None:
             self._send(status, json.dumps(payload, indent=2).encode(), "application/json; charset=utf-8")
 
@@ -221,9 +255,14 @@ def create_converter_handler(state: ConverterState):
                 self._send(200, _PAGE.encode(), "text/html; charset=utf-8")
                 return
             if path.startswith("/api/download/"):
-                if not self._auth():
-                    return
                 name = Path(path.rsplit("/", 1)[-1]).name
+                ticket = self._query().get("t", "")
+                # Either a bearer token (scripted use) or a ticket issued to this
+                # page (link click). Anything else is refused.
+                if not (state.download_token_ok(name, ticket) or self._auth()):
+                    if not ticket:
+                        self._json(401, {"error": "unauthorized"})
+                    return
                 target = state.out_dir / name
                 # Path traversal is impossible because only the basename is used,
                 # and only known outputs are served.
@@ -271,9 +310,11 @@ def create_converter_handler(state: ConverterState):
             # The receipt (inside state.convert) already records a redacted
             # filename and a hash; nothing else is logged, because the request
             # headers carry the bearer token.
+            ticket = state.download_token(output.name)
             self._json(200, {
                 "filename": output.name,
-                "download": f"/api/download/{output.name}",
+                "download": f"/api/download/{output.name}?t={ticket}",
+                "ticket_expires_seconds": 600,
                 "sha256": result["sha256"],
                 "report": result,
             })
