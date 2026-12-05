@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-05 — Owner approval delegation, governed promotion, .deb analysis
+
+- **Approval policy (owner decision, ADR 0009).** Merge, deploy, permission and
+  security-setting changes no longer require a fresh per-request approval.
+  Repository deletion is now `OWNER_RESERVED_ACTIONS`: it is excluded from
+  automatic actions in both the policy engine and the durable authorizer, and
+  `put_grant` refuses to exempt it.
+- **Governed promotion.** New `odp_core.promotion` + `tools/promote.py` decide
+  merges from an allowlist (`registry/policy/merge.json`, empty by default), a
+  held lease, all checks passing, known mergeability and an unchanged protected
+  base revision. "No checks configured" is rejected.
+- **Removed workflow bypasses.** All fleet workflows stopped calling
+  `gh pr merge --auto`; they open a PR and record why it was not merged. Bare
+  `git push --force` became `--force-with-lease`. `tools/check_workflow_safety.py`
+  fails CI if either returns.
+- **`.deb` analysis.** `tools/analyze_deb.py` reads a Debian package (control
+  fields, dependencies, launchers, maintainer scripts) without installing,
+  extracting or executing it. `docs/TLAUNCHER_ON_ARCH.md` is the owner walkthrough.
+- Tests: 204 -> 237.
+
 ## 2026-12-05 — Operational hardening
 
 Correctness and safety fixes plus cross-cutting primitives. See ADR 0008.

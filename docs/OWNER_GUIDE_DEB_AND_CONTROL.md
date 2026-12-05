@@ -67,6 +67,11 @@ work.
 - **Approval before anything irreversible.** Merge, delete, change permissions,
   deploy — always human-approved. This is a deliberate brake, not a missing feature.
 
+**Status of those steps after 2026-12-05:** step 1 (gatekeeper + receipts) and
+step 2's foundation are in place: merges now go through a allowlist + lease +
+checks gate, fleet workflows no longer auto-merge or blind force-push, and CI
+fails if they come back. Steps 3-5 are still open.
+
 **Ranked next steps (recommended order):**
 
 1. Make centrally-dispatched actions go through the repo's own permission and

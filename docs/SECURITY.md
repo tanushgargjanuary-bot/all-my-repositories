@@ -58,3 +58,18 @@ The new workflow APIs are secure only when called through PortfolioWorkflowServi
 Grants bind agent, resource, action set, data classes and expiry. Revocation is audited. Tasks bind exact target revisions. Proposal digests bind the exact task, agent, resource, revision and patch. Owner approval expires. Apply rechecks grant and revision. An uncertain adapter result enters reconciliation_required; never retry before provider reconciliation.
 
 Provider adapters must implement atomic compare-and-swap and idempotent recovery. No production GitHub write adapter is included. Workspace materialisation is not a hard sandbox. Never execute untrusted repository code in the hub process.
+
+## Approval matrix (owner decision 2026-12-05, ADR 0009)
+
+| Action | Needs fresh human approval? | Notes |
+|---|---|---|
+| Read metadata / source, local analysis | No | Low risk, grant-scoped. |
+| Create branch / draft pull request | No | Publisher can only create a new branch and a draft PR. |
+| Merge a pull request | No, but **governed** | Only via `tools/promote.py`: repo must be allowlisted in `registry/policy/merge.json`, a lease must be held, all checks must pass, and the protected base must not have moved. |
+| Deploy / change permissions / change security settings | No | Owner delegated these. A task grant must still name the action and resource. |
+| **Delete a repository or resource** | **Yes, always** | `OWNER_RESERVED_ACTIONS`. Excluded from automatic actions in the policy engine and durable authorizer; `put_grant` refuses to exempt it. |
+| Force-push to an existing branch | Prohibited in automation | Workflows use `--force-with-lease`; `tools/check_workflow_safety.py` enforces it in CI. |
+
+The approval set lives in `src/odp_core/models.py`
+(`AUTOMATIC_ACTIONS`, `OWNER_RESERVED_ACTIONS`). Changing it is a reviewed code
+change, never runtime configuration.

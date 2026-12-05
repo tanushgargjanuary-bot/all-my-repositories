@@ -93,3 +93,18 @@ Record what is supported, what is not, what evidence exists and what must happen
   without auth; it is still a read-only, single-host, local-use server.
 - Still absent: hard sandbox, production identity provider, distributed
   coordination, metrics/alerting, and a unified task store across modules.
+
+## Approval delegation after 2026-12-05
+
+- Merge, deploy, permission and security-setting changes can run without a fresh
+  per-request approval. This is the owner's decision (ADR 0009), not a bug.
+- The replacement controls are: grant-scoped actions and resources, a merge
+  allowlist that is empty by default, a required lease, required passing checks,
+  and a protected-base-revision guard.
+- **Residual risk:** an allowlisted repository with passing checks can be merged
+  without a human reading the change. The owner cannot review diffs, so tests
+  and the "no checks = reject" rule are now load-bearing.
+- Repository deletion always needs human approval and is never automated.
+- `.deb` analysis is static reading only. It does not prove a package is safe or
+  that it will run; it only reports what the file declares.
+

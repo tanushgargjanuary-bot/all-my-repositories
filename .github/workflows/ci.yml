@@ -36,3 +36,5 @@ jobs:
         run: python -m odp_core.cli --help >/dev/null
       - name: Reject committed secrets in tracked files
         run: python tools/check_secrets.py
+      - name: Workflow safety (no ungated merges or force-pushes)
+        run: python tools/check_workflow_safety.py

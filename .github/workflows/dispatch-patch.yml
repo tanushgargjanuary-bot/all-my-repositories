@@ -79,6 +79,7 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add .
           git commit -m "feat(ai): Autonomous patch ${{ github.event.inputs.request_id }}"
-          git push origin "bot/patch-${{ github.event.inputs.request_id }}" --force
-          PR_URL=$(gh pr create --title "Automated Patch: ${{ github.event.inputs.request_id }}" --body "Tests passed successfully via Arena Agent." --head "bot/patch-${{ github.event.inputs.request_id }}")
-          gh pr merge "$PR_URL" --auto --squash || true
+          git push origin "bot/patch-${{ github.event.inputs.request_id }}" --force-with-lease
+          PR_URL=$(gh pr create --title "Automated Patch: ${{ github.event.inputs.request_id }}" --body "Tests passed. Merge is governed by registry/policy/merge.json and a lease." --head "bot/patch-${{ github.event.inputs.request_id }}")
+          # No automatic merge (ADR 0009). tools/promote.py decides.
+          echo "PR opened: $PR_URL (merge is governed, not automatic)"

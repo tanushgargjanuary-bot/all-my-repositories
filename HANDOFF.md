@@ -6,15 +6,20 @@
 
 ## 0. Plain status for the owner (read this aloud)
 
-- What works: the control repo's own safety checks, test suite (204 tests), and
-  the GitHub workflows that can run commands and apply changes in other repos.
-- What must be fixed in those workflows: they trust the robot account fully and
-  skip the repo's own permission checks. That is the top risk (see
-  `docs/OWNER_GUIDE_DEB_AND_CONTROL.md`, part 2).
-- What is not built: a real sandbox for running other people's code, and one
-  shared task store. Both are honestly listed in `docs/LIMITATIONS.md`.
-- What the owner must do: choose whether to fund/approve the ranked next steps,
-  and keep merge/delete/deploy human-approved.
+- **Approval rule changed by the owner (2026-12-05).** Merge, deploy, permission
+  and security-setting changes no longer need a fresh approval each time.
+  **Deleting a repository still needs the owner.** See ADR 0009.
+- **Merges are still gated, not free.** A merge only happens through
+  `tools/promote.py`: the repo must be in `registry/policy/merge.json`, a lease
+  must be held, and all checks must pass. That list is **empty by default**, so
+  automation currently merges nothing.
+- **Two dangerous habits removed from the workflows:** automatic `gh pr merge`
+  and bare `git push --force`. CI now fails if either is added back.
+- **TLauncher on Arch:** `tools/analyze_deb.py <file.deb>` reads the package
+  safely; `docs/TLAUNCHER_ON_ARCH.md` is the step-by-step for the owner. The
+  install itself must be done by the owner on their own machine.
+- **Still not built:** a real sandbox for untrusted code, unified task store,
+  and live verification of any provider write.
 
 ## 1. Core Workspace (`tanushgargjanuary-bot/all-my-repositories`)
 - **Test Status:** `PYTHONPATH=src python3 -m unittest discover -s tests` → **159/159 passing**.

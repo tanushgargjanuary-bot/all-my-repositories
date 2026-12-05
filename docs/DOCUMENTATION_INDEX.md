@@ -8,6 +8,7 @@ Use this page to find the correct source of project context. The source code and
 |---|---|
 | [Owner communication rules](OWNER_COMMUNICATION.md) | **Always.** How to report to the owner: simple bullets, only what matters, no code. |
 | [Owner guide: .deb files, DistroBridge and stronger repo control](OWNER_GUIDE_DEB_AND_CONTROL.md) | The owner asks about installing a Debian package or making this repo control others. |
+| [TLauncher .deb on Arch](TLAUNCHER_ON_ARCH.md) | Running a downloaded Debian package (TLauncher) on an Arch machine. |
 | [Continuation context](CONTINUATION_CONTEXT.md) | Canonical project state, owner expectations, decisions, limitations and next milestone. |
 | [New agent readiness contract](AGENT_READINESS.md) | Readiness limits, startup checks, permissions and known gaps for a fresh agent. |
 | [New agent startup prompt](NEXT_AGENT_PROMPT.md) | Copy-ready instructions for a new AI coding agent. |
@@ -67,6 +68,7 @@ Use this page to find the correct source of project context. The source code and
 - [Decision 0006 — Agent tasks and controlled execution](decisions/0006-agent-task-and-controlled-execution.md)
 - [Decision 0007 — Code-defined approval exemptions](decisions/0007-code-defined-approval-exemptions.md)
 - [Decision 0008 — Operational hardening: state machine, deadlines, diagnostics](decisions/0008-operational-hardening-batch.md)
+- [Decision 0009 — Owner approval delegation and governed promotion](decisions/0009-owner-approval-delegation.md)
 
 ## Registry and external inventory
 

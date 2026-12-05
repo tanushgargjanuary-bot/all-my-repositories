@@ -70,10 +70,12 @@ jobs:
             done
             if [ "$CHANGED" -eq 1 ]; then
               git commit -m "chore: add AGENTS.md, dependabot, and pre-commit standards"
-              git push -u origin "$BRANCH" --force
-              PR_URL=$(gh pr create --repo "${{ matrix.repo }}" --head "$BRANCH" \
+              git push -u origin "$BRANCH" --force-with-lease
+              gh pr create --repo "${{ matrix.repo }}" --head "$BRANCH" \
                 --title "chore: add AGENTS.md, dependabot, and pre-commit standards" \
-                --body "Automated batch rollout from all-my-repositories.")
-              gh pr merge "$PR_URL" --auto --merge || true
+                --body "Automated batch rollout from all-my-repositories. Merge is governed by registry/policy/merge.json and a lease; see tools/promote.py." || true
+              # Merging is NOT automatic. See docs/OWNER_GUIDE_DEB_AND_CONTROL.md
+              # and ADR 0009: a PR is merged only by tools/promote.py when the
+              # policy allowlists the repo, a lease is held, and checks passed.
             fi
           fi
