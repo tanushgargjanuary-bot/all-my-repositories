@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-05 — Lean: no, and the exhaustive checker that answered it
+
+Asked whether the Lean proof assistant helps this project.
+
+- **Verdict: no, for now, with a stated trigger to revisit.** Lean earns its cost on
+  unbounded state (concurrency, protocols, cryptography, compilers). The rules that
+  must not be wrong here are finite tables, and a loop over all 576 combinations is
+  the same proof a Lean theorem would give, without a toolchain.
+- `tools/rule_prover.py`: 11 named properties over the merge gate
+  (`promotion.py`) and the task lifecycle (`state_machine.py`), exhaustively.
+- **It found a real ordering bug.** `decide_promotion` checked "mergeability unknown"
+  before "checks failed", so a failed check could be answered with `WAIT — retry
+  later`, for something that can never succeed. No hand-written test covered
+  `checks=failed AND mergeable=unknown`. Fixed, with the counterexample named in the
+  regression test.
+- The checker is tested by planting broken rules, because a check that cannot fail
+  is not a check.
+- `docs/FORMAL_METHODS.md`: what Lean is, why it is not the answer here, where it
+  would be, and what the exhaustive checker does **not** prove.
+- Tests: 421 -> 435.
+
 ## 2026-12-05 — Hybrid architecture: the pairs, found by evidence
 
 The owner asked why the two approaches were not combined. The honest answer is that
