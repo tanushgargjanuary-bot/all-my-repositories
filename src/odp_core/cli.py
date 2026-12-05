@@ -194,8 +194,6 @@ def build_parser() -> argparse.ArgumentParser:
         "convert-deb", help="convert a .deb into an Arch .pkg.tar.gz (read-only inspection first)")
     convert.add_argument("deb", help="path to the .deb file")
     convert.add_argument("--out", default="registry/converted", help="output directory")
-    convert.add_argument("--mode", choices=["payload", "wrapper"], default="payload",
-                         help="payload: copy files (default). wrapper: run the .deb via DistroBridge.")
     convert.add_argument("--name", default=None, help="override the Arch package name")
     convert.add_argument("--version", default=None, help="override the package version")
     convert.add_argument("--receipt-db", default="registry/converter.sqlite3")
@@ -767,7 +765,7 @@ def main(argv: list[str] | None = None) -> int:
             sys.modules[spec.name] = module
             spec.loader.exec_module(module)
             result = build_arch_package(
-                args.deb, args.out, mode=args.mode, package_name=args.name,
+                args.deb, args.out, package_name=args.name,
                 version=args.version, deb_analyze=module.analyze)
             record_receipt(args.receipt_db, result, actor=os.environ.get("ODP_ACTOR", "cli"))
             print(json.dumps(result.to_dict(), indent=2))

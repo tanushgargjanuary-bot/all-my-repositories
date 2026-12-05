@@ -86,11 +86,11 @@ class ConvertTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def convert(self, mode="payload", **kw):
+    def convert(self, **kw):
         return debconvert.build_arch_package(
-            self.deb, self.root / "out", mode=mode, deb_analyze=analyze_deb.analyze, **kw)
+            self.deb, self.root / "out", deb_analyze=analyze_deb.analyze, **kw)
 
-    def test_payload_mode_produces_installable_archive(self):
+    def test_conversion_produces_an_installable_archive(self):
         result = self.convert()
         output = pathlib.Path(result.output)
         self.assertTrue(output.name.endswith(".pkg.tar.gz"))
@@ -121,14 +121,19 @@ class ConvertTests(unittest.TestCase):
         self.assertNotIn("\ndepend = ", pkginfo)
         self.assertIn("dependency-hint:", pkginfo)
 
-    def test_wrapper_mode_copies_no_payload_and_writes_launcher(self):
-        result = self.convert(mode="wrapper")
-        self.assertEqual(result.files, 1)
-        with tarfile.open(result.output) as tar:
-            names = tar.getnames()
-            script = tar.extractfile("usr/bin/tlauncher").read().decode()
-        self.assertIn("distrobridge install", script)
-        self.assertNotIn("usr/share/applications/tlauncher.desktop", names)
+    def test_wrapper_mode_is_gone(self):
+        """The container-detour mode was dropped; it must not linger half-working.
+
+        The owner switches operating systems instead of running a Debian
+        container, so a package that silently needs DistroBridge would be a
+        broken promise rather than a feature.
+        """
+        with self.assertRaises(TypeError):
+            debconvert.build_arch_package(
+                self.deb, self.root / "out", mode="wrapper",
+                deb_analyze=analyze_deb.analyze)
+        source = pathlib.Path(debconvert.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("distrobridge install", source.lower())
 
     def test_unsafe_name_override_is_rejected(self):
         with self.assertRaises(debconvert.ConversionError):

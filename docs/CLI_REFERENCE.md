@@ -236,8 +236,8 @@ The publisher creates a commit whose parent is the approved base SHA, creates a 
 
 | Command | What it does | Notes |
 |---|---|---|
-| `odp convert-deb FILE [--out DIR] [--mode payload\|wrapper]` | Read a `.deb` and write an Arch `.pkg.tar.gz` | Read-only inspection first; nothing from the package is executed. |
-| `odp converter-serve [--port N]` | Start the drag-and-drop web UI | Needs `ODP_CONVERTER_ENABLED=1` and `ODP_CONVERTER_TOKEN`. |
+| `odp convert-deb FILE [--out DIR]` | Read a `.deb` and write an Arch `.pkg.tar.gz` | Read-only inspection first; nothing from the package is executed. |
+| `odp converter-serve [--port N] [--yes-i-want-this]` | Start the drag-and-drop web UI | Local use: prints a password for that run. A non-local address still needs `ODP_CONVERTER_TOKEN`. |
 
 Exit codes: `0` converted, `4` converted but some dependencies are unresolved
 (check the report), `2` the package could not be read.

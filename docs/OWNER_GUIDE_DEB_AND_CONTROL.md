@@ -1,46 +1,32 @@
-# Owner Guide: Your `.deb` File, DistroBridge, and Stronger Control
+# Owner Guide: Your `.deb` File, and Stronger Control
 
 Two plain answers the owner asked for, kept here so a new agent or chat can
 reuse them. Technical detail is deliberately left out.
 
-## 1. You downloaded a Debian `.deb` file. How does DistroBridge handle it?
+## 1. You downloaded a Debian `.deb` file. What now?
 
-**What DistroBridge is:** a helper on your own Linux machine that decides whether
-a package can run safely on your current system, or should run inside a small
-private "mini Linux" (a container) instead of changing your real system.
+**Decision taken (2026-12-05): no DistroBridge, no container.** The owner moves
+between Windows and Arch and switches systems when a program needs the other
+one. That removes the thing that created the complications below.
 
-**The safe order of steps:**
+**The honest order of steps:**
 
-- **Step 1 — Look, don't touch.** `detect`, `inspect` and `compatibility` only
-  read the package's label and requirements. They do not install, extract or run
-  anything. This gives you a report saying `native`, `container`, `blocked` or
-  `unknown`.
-- **Step 2 — Prepare a sandbox (only if needed).** If the report says
-  `container`, you create a private Debian environment once. It lives separately
-  from your real system.
-- **Step 3 — Install, with your approval.** The install step asks you before it
-  does anything serious (downloading an image, creating a container, updating
-  packages, installing). Your real system's packages and libraries are **not**
-  changed.
-- **Step 4 — Run it.** You start the app inside that private environment.
+- **Step 1 — Look, don't touch.** Run the read-only report. It reads the
+  package's label, requirements and install scripts without installing,
+  extracting or running anything. On Windows or Arch, same command.
+- **Step 2 — Decide.** If the report says it ships install scripts, or needs
+  libraries Arch does not have, converting it is still possible but you should
+  expect to fix things by hand. If it needs a full Debian system, run it on a
+  Debian or Ubuntu machine instead of forcing it onto Arch.
+- **Step 3 — Convert, or unpack.** Convert to an Arch package when you want it
+  installed properly and removable again in one command. Unpack it when you only
+  want to try it without anything touching your system.
+- **Step 4 — Remove it if it misbehaves.** An installed conversion is undone with
+  one command; an unpacked one is undone by deleting a folder.
 
-**Things you must know before trying it:**
-
-- You need Linux with Python 3.10+ and a rootless container tool (Podman for
-  Fedora-type packages; Podman or Docker for Debian). No sudo is used.
-- The app downloads big container images the first time, so it needs internet and
-  disk space.
-- Only terminal-style apps are supported for running inside the sandbox today.
-  Desktop apps, graphics acceleration, clipboard, sound beyond the opt-in
-  PipeWire option, and X11 are **not** supported.
-- A sandbox is a big safety improvement, not a perfect shield. Treat a package
-  from an untrusted place as untrusted even inside it.
-- The project calls itself a "preview". It has not passed full real-world
-  testing on Debian and Fedora hosts yet.
-
-**What not to do:** do not install the `.deb` directly on your real Debian
-system with `dpkg`/`apt` just to see if it works. That is the exact change
-DistroBridge exists to avoid.
+**What none of this gives you:** translated dependencies, install scripts, or a
+guarantee the program works. Those are the real limits, and no tool has removed
+them.
 
 ## 2. How can this control repository become more powerful over your other repos?
 
