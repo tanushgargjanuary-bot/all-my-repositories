@@ -190,6 +190,23 @@ def build_parser() -> argparse.ArgumentParser:
     audit_repo.add_argument("--path", default=".", help="local repository directory to audit")
     summary = commands.add_parser("portfolio-summary", help="summarize all indexed repositories in the registry")
     summary.add_argument("--db", required=True, help="path to registry SQLite database")
+    convert = commands.add_parser(
+        "convert-deb", help="convert a .deb into an Arch .pkg.tar.gz (read-only inspection first)")
+    convert.add_argument("deb", help="path to the .deb file")
+    convert.add_argument("--out", default="registry/converted", help="output directory")
+    convert.add_argument("--mode", choices=["payload", "wrapper"], default="payload",
+                         help="payload: copy files (default). wrapper: run the .deb via DistroBridge.")
+    convert.add_argument("--name", default=None, help="override the Arch package name")
+    convert.add_argument("--version", default=None, help="override the package version")
+    convert.add_argument("--receipt-db", default="registry/converter.sqlite3")
+
+    converter = commands.add_parser(
+        "converter-serve", help="start the self-hosted drag-and-drop converter UI (opt-in)")
+    converter.add_argument("--out", default="registry/converted")
+    converter.add_argument("--receipt-db", default="registry/converter.sqlite3")
+    converter.add_argument("--host", default="127.0.0.1")
+    converter.add_argument("--port", type=int, default=8090)
+
     serve = commands.add_parser("serve", help="start a read-only local HTTP API and portfolio dashboard")
     serve.add_argument("--db", default="registry/registry.sqlite3", help="path to registry SQLite database")
     serve.add_argument("--host", default="0.0.0.0")
@@ -738,6 +755,25 @@ def main(argv: list[str] | None = None) -> int:
             from odp_core.repo_analyzer import portfolio_summary
             print(json.dumps(portfolio_summary(args.db), indent=2))
             return 0
+        if args.command == "convert-deb":
+            import importlib.util
+            from odp_core.debconvert import build_arch_package, record_receipt
+            spec = importlib.util.spec_from_file_location(
+                "odp_analyze_deb", Path(__file__).resolve().parent.parent.parent / "tools" / "analyze_deb.py")
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = module
+            spec.loader.exec_module(module)
+            result = build_arch_package(
+                args.deb, args.out, mode=args.mode, package_name=args.name,
+                version=args.version, deb_analyze=module.analyze)
+            record_receipt(args.receipt_db, result, actor=os.environ.get("ODP_ACTOR", "cli"))
+            print(json.dumps(result.to_dict(), indent=2))
+            unresolved = result.dependencies.unresolved
+            return 4 if unresolved else 0
+        if args.command == "converter-serve":
+            from odp_core.converter_web import serve_converter
+            return serve_converter(out_dir=args.out, receipts_db=args.receipt_db,
+                                   host=args.host, port=args.port)
         if args.command == "serve":
             from odp_core.server import serve_portfolio
             return serve_portfolio(registry_db=args.db, host=args.host, port=args.port,

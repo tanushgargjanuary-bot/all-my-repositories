@@ -74,6 +74,18 @@ distrobridge run --environment debian-stable --command /usr/bin/tlauncher
 - For a game launcher, expect this to be rough. That is a known limit of the
   preview, not a fault in your setup.
 
+## Route 1b — build an Arch package from the .deb
+
+```bash
+PYTHONPATH=src python3 -m odp_core.cli convert-deb ~/Downloads/TLauncher*.deb --out ~/arch-pkgs
+sudo pacman -U ~/arch-pkgs/tlauncher-*.pkg.tar.gz
+```
+
+- Fast and no container. Read the report: Arch dependency names are **suggestions
+  to check**, not automatic translations.
+- Tell pacman it is a foreign package if it asks; it is not an official package.
+- This is a converted package, so a broken update cannot be blamed on Arch.
+
 ## Route 2 — unpack only, no container (simplest, least isolated)
 
 ```bash

@@ -18,6 +18,11 @@
 - **TLauncher on Arch:** `tools/analyze_deb.py <file.deb>` reads the package
   safely; `docs/TLAUNCHER_ON_ARCH.md` is the step-by-step for the owner. The
   install itself must be done by the owner on their own machine.
+- **Converter website exists but is off by default.** `odp converter-serve`
+  gives a drag-and-drop page that turns a `.deb` into an Arch package. It needs
+  an explicit switch and a password, and there is no free hosting that is also
+  permanent and safe. The owner must choose local / temporary link / paid host —
+  see `docs/CONVERTER_WEB_APP.md`.
 - **Still not built:** a real sandbox for untrusted code, unified task store,
   and live verification of any provider write.
 

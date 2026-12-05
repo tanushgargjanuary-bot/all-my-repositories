@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-05 — Debian-to-Arch converter and self-hosted web UI
+
+- `odp_core.debconvert`: converts a `.deb` into a real Arch package
+  (`.pkg.tar.gz` with `.PKGINFO`). Two modes: `payload` (copy files, no depend
+  lines invented) and `wrapper` (a one-script package that runs the original
+  `.deb` through DistroBridge). Reproducible output, path-traversal and
+  absolute-link rejection, Debian maintainer scripts never copied.
+- `odp_core.converter_web`: self-hosted drag-and-drop UI, opt-in behind
+  `ODP_CONVERTER_ENABLED` + a mandatory bearer token, origin guard, 512 MiB cap,
+  content sniffing before parsing, CSP and no-token logging.
+- CLI: `odp convert-deb` and `odp converter-serve`.
+- `docs/CONVERTER_WEB_APP.md`: honest free-hosting comparison and what the site
+  cannot do.
+- Tests: 237 -> 259.
+
 ## 2026-12-05 — Owner approval delegation, governed promotion, .deb analysis
 
 - **Approval policy (owner decision, ADR 0009).** Merge, deploy, permission and
