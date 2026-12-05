@@ -1,5 +1,92 @@
 # Changelog
 
+## 2026-12-05 — Fix: maintainer scripts in modern .deb files were missed
+
+- Current Debian and Ubuntu packages are compressed with zstd. The read-only
+  analyzer could not decode those members, so it reported "no maintainer
+  scripts" — a false all-clear. It now asks dpkg to read them, and where dpkg is
+  missing it says so instead of guessing.
+- Tests: 261 -> 263.
+
+## 2026-12-05 — Converter: personal-use quick start
+
+- `odp converter-serve --yes-i-want-this` starts the local UI in one command and
+  prints a fresh single-use password; no environment variables needed.
+- Non-loopback binds still require an explicit `ODP_CONVERTER_TOKEN`.
+- Start-up lines are flushed so the password appears before serving begins.
+- Owner decision recorded: converter is for personal, local use only.
+- Tests: 259 -> 261.
+
+## 2026-12-05 — Debian-to-Arch converter and self-hosted web UI
+
+- `odp_core.debconvert`: converts a `.deb` into a real Arch package
+  (`.pkg.tar.gz` with `.PKGINFO`). Two modes: `payload` (copy files, no depend
+  lines invented) and `wrapper` (a one-script package that runs the original
+  `.deb` through DistroBridge). Reproducible output, path-traversal and
+  absolute-link rejection, Debian maintainer scripts never copied.
+- `odp_core.converter_web`: self-hosted drag-and-drop UI, opt-in behind
+  `ODP_CONVERTER_ENABLED` + a mandatory bearer token, origin guard, 512 MiB cap,
+  content sniffing before parsing, CSP and no-token logging.
+- CLI: `odp convert-deb` and `odp converter-serve`.
+- `docs/CONVERTER_WEB_APP.md`: honest free-hosting comparison and what the site
+  cannot do.
+- Tests: 237 -> 259.
+
+## 2026-12-05 — Owner approval delegation, governed promotion, .deb analysis
+
+- **Approval policy (owner decision, ADR 0009).** Merge, deploy, permission and
+  security-setting changes no longer require a fresh per-request approval.
+  Repository deletion is now `OWNER_RESERVED_ACTIONS`: it is excluded from
+  automatic actions in both the policy engine and the durable authorizer, and
+  `put_grant` refuses to exempt it.
+- **Governed promotion.** New `odp_core.promotion` + `tools/promote.py` decide
+  merges from an allowlist (`registry/policy/merge.json`, empty by default), a
+  held lease, all checks passing, known mergeability and an unchanged protected
+  base revision. "No checks configured" is rejected.
+- **Removed workflow bypasses.** All fleet workflows stopped calling
+  `gh pr merge --auto`; they open a PR and record why it was not merged. Bare
+  `git push --force` became `--force-with-lease`. `tools/check_workflow_safety.py`
+  fails CI if either returns.
+- **`.deb` analysis.** `tools/analyze_deb.py` reads a Debian package (control
+  fields, dependencies, launchers, maintainer scripts) without installing,
+  extracting or executing it. `docs/TLAUNCHER_ON_ARCH.md` is the owner walkthrough.
+- Tests: 204 -> 237.
+
+## 2026-12-05 — Operational hardening
+
+Correctness and safety fixes plus cross-cutting primitives. See ADR 0008.
+
+- **Lease isolation fix (security/correctness).** `fleet_ops` compared lease
+  expiry as caller-local ISO text, so a live lease queried from a non-UTC clock
+  could be treated as expired and stolen by a second holder. All lease
+  timestamps are now normalised to UTC before storage and comparison.
+- **Declared task lifecycle.** Added `state_machine.py` with one transition
+  table. Terminal tasks can no longer be revived; caller `allowed` sets only
+  narrow the graph. Optimistic-concurrency conflicts still surface as
+  `TaskConflict`.
+- **Deadline enforcement.** `ExecutionService` now runs adapters through
+  `run_with_deadline`, so a hung adapter no longer blocks the worker past the
+  task deadline. Cooperative cancellation is honoured.
+- **Structured diagnostics.** Added `diagnostics.py`: JSON-per-line events with
+  stable `event`/`outcome`/`reason_code`, every string redacted. Not an audit
+  ledger.
+- **Error taxonomy.** Added `ODPError` subclasses used by one CLI boundary;
+  provider, storage, operations and workflow errors now map to a clean exit 2.
+- **Configuration wiring.** `Settings.from_env()` is applied by the CLI, so
+  `ODP_ENV`/`ODP_LOG_LEVEL` take effect. `odp serve` now passes
+  `ODP_SERVER_TOKEN` to the server and reports when it serves without auth.
+- **`odp consistency` fix.** The command crashed against the real registry
+  schema (it queried a non-existent `resources` table). It now reads the real
+  store schemas and raises an actionable error naming missing tables.
+- **Portfolio visibility fix.** Local projects were discoverable but invisible
+  to `repos-list`/`repos-show`/`context`; lookups now support local display
+  names and provider-qualified names, and ambiguous names fail closed with
+  candidates.
+- **Terminal fix.** `show` and `context` passed a non-existent `--repo` flag
+  (and omitted `context --output`), so both commands always failed.
+- **Quality gates.** Added ruff static analysis and `tools/check_secrets.py` to
+  CI, with a high-confidence redaction label split, and 44 new tests.
+
 ## 2026-11-11 — Agent continuity operations
 
 - Added an operating protocol for source-of-truth precedence, session startup and closure, evidence levels, failure investigations, decisions, recovery and stop conditions.

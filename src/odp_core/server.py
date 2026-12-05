@@ -39,6 +39,7 @@ def create_handler(registry_db: str | Path, *, auth_token: str | None = None):
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             if parsed.path == "/health":
+                # Liveness only: no portfolio data leaves the process here.
                 self._send_json(200, {"status": "ok"})
                 return
             if expected_token:
@@ -55,10 +56,14 @@ def create_handler(registry_db: str | Path, *, auth_token: str | None = None):
                 query = (params.get("query") or [""])[0].strip().lower()
                 resources = ProviderRegistry(db_path).list_resources()
                 if query:
+                    # Match the CLI ``repos-list`` semantics: name, provider and
+                    # description. Keeping the two surfaces identical avoids an
+                    # operator seeing different results for the same query.
                     resources = [
                         r for r in resources
                         if query in str(r.get("display_name", "")).lower()
                         or query in str(r.get("provider", "")).lower()
+                        or query in str((r.get("metadata") or {}).get("description") or "").lower()
                     ]
                 self._send_json(200, {"count": len(resources), "repositories": resources})
                 return
@@ -101,10 +106,23 @@ def serve_portfolio(
     registry_db: str | Path,
     host: str = "0.0.0.0",
     port: int = 8080,
+    auth_token: str | None = None,
 ) -> int:
-    """Start the read-only portfolio HTTP server."""
-    server = ThreadingHTTPServer((host, port), create_handler(registry_db))
-    print(f"odp: serving read-only portfolio on http://{host}:{port}")
+    """Start the read-only portfolio HTTP server.
+
+    ``auth_token`` is passed explicitly. Previously the CLI built the handler
+    without it, so ``ODP_SERVER_TOKEN`` was silently ignored and every endpoint
+    was public even when the operator had configured a token. The environment
+    variable is still honoured by :func:`create_handler`, but this function no
+    longer hides the decision from its caller.
+    """
+    if auth_token is None:
+        auth_token = os.environ.get("ODP_SERVER_TOKEN")
+    if auth_token is not None and (not isinstance(auth_token, str) or not auth_token.strip()):
+        raise ValueError("ODP_SERVER_TOKEN must be a non-empty string when set")
+    server = ThreadingHTTPServer((host, port), create_handler(registry_db, auth_token=auth_token))
+    scheme = "with bearer auth" if auth_token else "WITHOUT auth (local use only)"
+    print(f"odp: serving read-only portfolio on http://{host}:{port} {scheme}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

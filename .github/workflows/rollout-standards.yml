@@ -51,8 +51,10 @@ jobs:
             exit 0
           fi
           git commit -m "chore: add AGENTS.md, dependabot, and pre-commit standards"
-          git push -u origin "$BRANCH" --force
+          git push -u origin "$BRANCH" --force-with-lease
           PR_URL=$(gh pr create --repo "${{ inputs.repo }}" --head "$BRANCH" \
             --title "chore: add AGENTS.md, dependabot, and pre-commit standards" \
             --body "Automated standards rollout from all-my-repositories.")
-          gh pr merge "$PR_URL" --auto --merge || true
+          # No automatic merge. Promotion is decided by tools/promote.py using
+          # registry/policy/merge.json + a lease + passing checks (ADR 0009).
+          echo "Draft PR opened: $PR_URL (merge is governed, not automatic)"

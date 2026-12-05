@@ -1,5 +1,31 @@
 # Agent Handoff — `all-my-repositories`
 
+> **Read `docs/OWNER_COMMUNICATION.md` first.** The owner is not a programmer:
+> reply in simple bullets, only what they must know or decide, no code or file
+> lists unless asked.
+
+## 0. Plain status for the owner (read this aloud)
+
+- **Approval rule changed by the owner (2026-12-05).** Merge, deploy, permission
+  and security-setting changes no longer need a fresh approval each time.
+  **Deleting a repository still needs the owner.** See ADR 0009.
+- **Merges are still gated, not free.** A merge only happens through
+  `tools/promote.py`: the repo must be in `registry/policy/merge.json`, a lease
+  must be held, and all checks must pass. That list is **empty by default**, so
+  automation currently merges nothing.
+- **Two dangerous habits removed from the workflows:** automatic `gh pr merge`
+  and bare `git push --force`. CI now fails if either is added back.
+- **TLauncher on Arch:** `tools/analyze_deb.py <file.deb>` reads the package
+  safely; `docs/TLAUNCHER_ON_ARCH.md` is the step-by-step for the owner. The
+  install itself must be done by the owner on their own machine.
+- **Converter website: DECIDED — personal use only (2026-12-05).** Start it with
+  one command: `odp converter-serve --yes-i-want-this`. It prints a local address
+  and a fresh password. No hosting, no cost, no internet exposure. Do not publish
+  it; if the owner later wants friends to use it, revisit
+  `docs/CONVERTER_WEB_APP.md` together with them.
+- **Still not built:** a real sandbox for untrusted code, unified task store,
+  and live verification of any provider write.
+
 ## 1. Core Workspace (`tanushgargjanuary-bot/all-my-repositories`)
 - **Test Status:** `PYTHONPATH=src python3 -m unittest discover -s tests` → **159/159 passing**.
 - **Recent Optimizations:** `build_dependency_graph` and `cleanup_suggestions` in `src/odp_core/vision_ops.py` are parallelized with `ThreadPoolExecutor` (up to 8 workers).

@@ -9,13 +9,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
+from .errors import StorageError
 from .provider_contracts import (DiscoveryAdapter, DiscoveryBatch, ResourceObservation,
                                  utc_iso, validate_adapter_batch)
 
 SCHEMA_VERSION = 1
 
 
-class RegistryError(RuntimeError):
+class RegistryError(StorageError):
     pass
 
 

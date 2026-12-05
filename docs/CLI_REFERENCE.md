@@ -231,3 +231,14 @@ unset ODP_GITHUB_WRITE_TOKEN
 The publisher creates a commit whose parent is the approved base SHA, creates a new unique branch, and opens a draft PR. It does not write to the default branch, force-update an existing branch or merge a PR. A changed base revision blocks publication. If an external request has an uncertain outcome, the proposal enters `reconciliation_required`; do not retry blindly.
 
 **Trust boundary:** the CLI's `--owner-id` is a local label, not cryptographic authentication. This workflow is for a trusted single-user local environment only. Do not expose it as a multi-user service. Production deployment still requires trusted host authentication, protected secret storage, isolated execution, provider-operation recovery and stronger audit protection. The SQLite audit chain is not immutable against a privileged database administrator.
+
+## Package conversion
+
+| Command | What it does | Notes |
+|---|---|---|
+| `odp convert-deb FILE [--out DIR] [--mode payload\|wrapper]` | Read a `.deb` and write an Arch `.pkg.tar.gz` | Read-only inspection first; nothing from the package is executed. |
+| `odp converter-serve [--port N]` | Start the drag-and-drop web UI | Needs `ODP_CONVERTER_ENABLED=1` and `ODP_CONVERTER_TOKEN`. |
+
+Exit codes: `0` converted, `4` converted but some dependencies are unresolved
+(check the report), `2` the package could not be read.
+

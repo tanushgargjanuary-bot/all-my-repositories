@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .errors import PolicyDenied
-from .models import AUTOMATIC_ACTIONS
+from .models import AUTOMATIC_ACTIONS, OWNER_RESERVED_ACTIONS
 from .security_store import SecurityStore, request_digest
 
 
@@ -58,6 +58,11 @@ class SecureAuthorizer:
                 for candidate in grant.get("automatic_actions", [])
                 if str(candidate) in AUTOMATIC_ACTIONS
             }
+            # Owner-reserved actions (repository deletion) can never be exempted,
+            # even by a grant that names a now-delegated action. This keeps the
+            # "deletion is mine" decision true regardless of grant content.
+            if action in {str(owner) for owner in OWNER_RESERVED_ACTIONS}:
+                automatic.discard(action)
             if action not in automatic:
                 if not approval:
                     raise PolicyDenied("approval_required")

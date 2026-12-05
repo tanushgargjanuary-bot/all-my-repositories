@@ -52,5 +52,8 @@ class KnowledgeStoreTests(unittest.TestCase):
     def test_self_and_duplicate_relationship_rejected(self):
         with self.assertRaises(ValueError): self.store.add_relationship("res_a","res_a","related_to",created_by="operator")
         self.store.add_relationship("res_a","res_b","related_to",created_by="operator")
-        with self.assertRaises(Exception): self.store.add_relationship("res_a","res_b","related_to",created_by="operator")
+        import sqlite3
+        # The UNIQUE(source, target, kind) constraint is the enforcing control.
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.store.add_relationship("res_a","res_b","related_to",created_by="operator")
 if __name__=="__main__": unittest.main()

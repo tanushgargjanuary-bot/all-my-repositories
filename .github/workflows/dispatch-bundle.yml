@@ -104,9 +104,11 @@ jobs:
             exit 0
           fi
           git commit -m "feat(ai): Autonomous bundle ${{ github.event.inputs.request_id }}"
-          git push origin "bot/patch-${{ github.event.inputs.request_id }}" --force
+          # --force-with-lease refuses to clobber work pushed by someone else.
+          git push origin "bot/patch-${{ github.event.inputs.request_id }}" --force-with-lease
           PR_URL=$(gh pr create \
             --title "Automated Bundle: ${{ github.event.inputs.request_id }}" \
-            --body "Tests passed (${{ github.event.inputs.test_cmd }}) via Arena Agent." \
+            --body "Tests passed (${{ github.event.inputs.test_cmd }}). Merge is governed by registry/policy/merge.json and a lease." \
             --head "bot/patch-${{ github.event.inputs.request_id }}")
-          gh pr merge "$PR_URL" --auto --squash || true
+          # No automatic merge (ADR 0009). tools/promote.py decides.
+          echo "PR opened: $PR_URL (merge is governed, not automatic)"

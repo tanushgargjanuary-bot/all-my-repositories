@@ -15,11 +15,13 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
+from .errors import ProviderError
+
 
 API_ROOT = "https://api.github.com"
 
 
-class DiscoveryError(Exception):
+class DiscoveryError(ProviderError):
     pass
 
 
