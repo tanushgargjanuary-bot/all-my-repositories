@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-05 — Independent-review prompt for the monorepo decision
+
+The owner asked for a second opinion from a fresh model with no context. Rather
+than summarise the argument (which would hand over the conclusion), the brief
+states the situation, the measurements, the three candidate options, the evidence
+on both sides, and the conclusion already reached — then asks that model to score
+it, attack the reasoning on both sides, and name the conditions that would flip
+the verdict.
+
+- `docs/DECISION_PROMPT_MONOREPO.md`: self-contained, copy-paste prompt. Includes
+  the 30 repos / ~225 MB inventory, the public/private split, the eight decomposed
+  "more control" wants, the three options (full merge, workspace model, hybrid),
+  and a required answer format with a confidence number and explicit assumptions.
+  It instructs the reviewer not to be agreeable — including about the perspective
+  this repository's owner and agent already hold.
+
 ## 2026-12-05 — The workspace model: monorepo control without the merge
 
 The owner pushed back on "a merge is a downgrade", and was right that the want

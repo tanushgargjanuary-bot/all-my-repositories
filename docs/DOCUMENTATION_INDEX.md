@@ -14,6 +14,7 @@ Use this page to find the correct source of project context. The source code and
 | [Automated channel](AUTO_CHANNEL.md) | Making Ultron advertise itself from facts, not marketing. |
 | [Workspace upgrade](WORKSPACE_UPGRADE.md) | How to get monorepo control without merging: layout, manifest, one view. |
 | [Monorepo decision](MONOREPO_DECISION.md) | Should every repo move into this one? Measured answer. |
+| [Independent review prompt: monorepo](DECISION_PROMPT_MONOREPO.md) | You want a second model (no prior context) to judge the monorepo call. Self-contained brief, copy-paste ready. |
 | [Rust port plan](RUST_PORT_PLAN.md) | Moving a measured hot spot to Rust, without rewriting the program. |
 | [Ultron review and Roamies](ULTRON_REVIEW.md) | Ultron's true state, harder testing, and what can safely be taken from Roamies. |
 | [Running it on Windows](WINDOWS.md) | Working on a Windows machine and using the converter there. |
