@@ -41,7 +41,9 @@ odp:   password  47BGPk_BhHIWQXzG4YUp2vSCfJtvdjX1  (generated for this run)
 odp:   saves to  /home/you/all-my-repositories/registry/converted
 ```
 
-Open the address, paste the password, drop the file, download the result.
+Open the address, paste the password, drop the file, then click the download
+link it shows. That link is a signed ticket valid for 10 minutes and for that one
+file only, because a browser cannot attach a password to a plain link click.
 
 - The password is fresh each run and only usable from this computer.
 - It does **not** open a firewall port or reach the internet.

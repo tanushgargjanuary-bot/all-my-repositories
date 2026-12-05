@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-05 — Fix: the download link in the converter page did not work
+
+- Clicking the download link returned "unauthorized": a browser cannot attach
+  the access token to a plain link.
+- The page now receives a signed ticket, valid 10 minutes and bound to one
+  file. The token is still required to convert.
+- The conversion report no longer shows the server's temporary folder path.
+- Tests: 263 -> 266.
+
 ## 2026-12-05 — Fix: maintainer scripts in modern .deb files were missed
 
 - Current Debian and Ubuntu packages are compressed with zstd. The read-only

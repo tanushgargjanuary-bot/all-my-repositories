@@ -1,5 +1,6 @@
 """Tests for the Debian -> Arch converter and its self-hosted web UI."""
 
+import hashlib
 import json
 import pathlib
 import shutil
@@ -188,6 +189,46 @@ class ConverterWebTests(unittest.TestCase):
                           headers={"Authorization": f"Bearer {token}",
                                    "Content-Type": f"multipart/form-data; boundary={boundary}"})
         return urlopen(request, timeout=30)
+
+    def test_download_link_works_without_an_authorization_header(self):
+        """A browser cannot send a bearer token when you click a link.
+
+        The response must therefore carry a signed, expiring ticket that the
+        link itself uses. Without one, the download stays refused.
+        """
+        response = self.upload(self.deb.read_bytes())
+        data = json.loads(response.read())
+        self.assertIn("t=", data["download"])
+
+        # Exactly what clicking the link does: a plain GET, no headers.
+        with urlopen(self.base + data["download"], timeout=10) as dl:
+            body = dl.read()
+        self.assertEqual(hashlib.sha256(body).hexdigest(), data["sha256"])
+
+        # No ticket, no token: still refused.
+        with self.assertRaises(HTTPError) as caught:
+            urlopen(self.base + "/api/download/" + data["filename"], timeout=10)
+        self.assertEqual(caught.exception.code, 401)
+
+    def test_a_ticket_is_bound_to_one_file_and_expires(self):
+        response = self.upload(self.deb.read_bytes())
+        data = json.loads(response.read())
+        ticket = data["download"].split("t=", 1)[1]
+
+        # The same ticket must not unlock a different file.
+        self.assertFalse(self.state.download_token_ok("other.pkg.tar.gz", ticket))
+        self.assertTrue(self.state.download_token_ok(data["filename"], ticket))
+
+        # A forged or stale ticket must not unlock anything.
+        self.assertFalse(self.state.download_token_ok(data["filename"], "1.deadbeef"))
+        self.assertFalse(self.state.download_token_ok(
+            data["filename"], ticket, max_age=-1))
+
+    def test_response_does_not_reveal_server_temp_paths(self):
+        response = self.upload(self.deb.read_bytes())
+        report = json.loads(response.read())["report"]
+        self.assertNotIn("odp-convert-", json.dumps(report))
+        self.assertEqual(report["source"], "t.deb")
 
     def test_health_is_public(self):
         self.assertEqual(json.loads(self.get("/health").read())["status"], "ok")
