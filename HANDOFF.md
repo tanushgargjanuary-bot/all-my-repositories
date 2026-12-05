@@ -15,20 +15,24 @@
   - `gh run view <id> --log` is blocked by sandbox network allowlist; always read workflow outputs from `registry/exec_logs/` or `registry/reports/` via `gh api`.
   - Direct `gh pr merge` against *other* repos fails with 403; use `remote-exec.yml` with `GH_TOKEN="$PAT_TOKEN"` instead.
 
-## 2. Immediate Pending Deliveries (Staged Locally)
-Both are committed on `arena/51b225c0-all-my-repositories` (`6646c53`), but `git push` was rejected because `origin/arena/51b225c0-all-my-repositories` diverged and untracked files in the working tree blocked `git rebase`.
+## 2. Deployment Payloads & Current Delivery State
+- PR **#29** (`https://github.com/tanushgargjanuary-bot/all-my-repositories/pull/29`) is merged to `main` (merge commit `66ff7dff`). It includes this handoff, both payloads below, and the parallel `vision_ops.py` cleanup/dependency scans.
+- CI passed for Python 3.11 and 3.12. A stale `setup-python` pip cache setting was removed after GitHub Actions showed it was the sole cause of the prior false-red status. Local core tests: **159/159 passed**.
+- **SLM deployment attempt:** workflow run `47493368570` applied the bundle but its 2 new trainer tests found an integration mismatch with `SLM-Training`'s checkpoint API. The fix is in progress on this branch; do not redeploy until the follow-up PR is merged and the payload reflects the corrected checkpoint signature.
+
 1. **`registry/payloads/slm-upgrade/`** → Target: **`SLM-Training`**
-   - `src/loop_slm/trainer.py`: `TrainConfig`, `train_loop` (AMP `bf16`/`fp16`, `GradScaler`, `grad_accum_steps`, `torch.compile`, `latest.pt` checkpointing/resume), `evaluate_epoch` (`torch.inference_mode()`), and `iterative_train_until_plateau` (held-out validation + automatic early stopping saving `best.pt`).
+   - `src/loop_slm/trainer.py`: `TrainConfig`, `train_loop` (AMP `bf16`/`fp16`, `GradScaler`, `grad_accum_steps`, `torch.compile`, resumable checkpointing), `evaluate_epoch` (`torch.inference_mode()`), and validation-based `iterative_train_until_plateau` with early stopping and best-weight restoration.
    - `configs/qwen_two_stage.yaml`: Stage 1 (`Qwen/Qwen2.5-0.5B` full weights + looping `[1,2,3,4]`) & Stage 2 (`Qwen/Qwen2.5-1.5B` LoRA + gradient checkpointing) for Kaggle 16 GB GPU.
    - `tools/fast_dedup/`: Rust FNV-1a dataset deduplication CLI (`Cargo.toml`, `src/main.rs`).
-   - `tests/test_trainer.py`: Unit tests for `train_loop` resume, `evaluate_epoch`, and `iterative_train_until_plateau`.
+   - `tests/test_trainer.py`: Unit tests for checkpoint resume, `evaluate_epoch`, and plateau early stopping.
 2. **`registry/payloads/fix-distro-omarchy/`** → Target: **`DistroBridge`**
    - `tests/test_apps.py`: Isolates `XDG_CONFIG_HOME` with `tmp_path` in `test_container_registration_detects_fedora_from_owned_environment`.
 
-**Next action for the next agent:**
-1. Sync/clean the branch, push to `main` via PR, and run:
-   - `gh workflow run dispatch-bundle.yml --ref main -f target_repo="SLM-Training" -f request_id="slm-upgrade" -f test_command="pip install -q -e '.[dev]' && pytest -q"`
-   - `gh workflow run dispatch-bundle.yml --ref main -f target_repo="DistroBridge" -f request_id="fix-distro-omarchy" -f test_command="PYTHONPATH=src pytest -q"`
+**Dispatch details (run after the corrected SLM payload is merged):**
+- SLM-Training inputs: `target_repo="SLM-Training"`, `payload_dir="registry/payloads/slm-upgrade"`, `test_cmd="pip install -q -e '.[dev]' && pytest -q"`, `request_id` must be unique for each retry (the first attempt used `slm-upgrade` and failed, so use a fresh ID).
+- DistroBridge inputs: `target_repo="DistroBridge"`, `payload_dir="registry/payloads/fix-distro-omarchy"`, `test_cmd="PYTHONPATH=src pytest -q"`, `request_id="fix-distro-omarchy"`.
+- The actual workflow input is named `test_cmd` (not `test_command`). Check results in `registry/results/<request_id>_exit_<code>.log` on `main`; passing tests create a PR in the target repository.
+- Local workspace draft intentionally left uncommitted: `src/meta_tools/bridge.py` has a `gpu` mapping, but `local-gpu-exec.yml` does not exist yet; do not use the mapping until the workflow is implemented and reviewed. Preserve the local untracked `registry/context.db`.
 
 ## 3. SLM-Training Roadmap (Agreed with User)
 - **Language Split:** Rust for fast dataset cleaning/deduplication (`tools/fast_dedup`); Python + PyTorch/CUDA for GPU training.

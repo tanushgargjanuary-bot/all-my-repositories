@@ -79,13 +79,14 @@ def train_loop(
     config: TrainConfig,
     checkpoint_dir: str | Path | None = None,
     device: torch.device | None = None,
+    optimizer: torch.optim.Optimizer | None = None,
 ) -> dict[str, Any]:
     """Run a resumable, AMP-capable training loop with gradient accumulation."""
     target_device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = maybe_compile(model.to(target_device), config.compile_model)
     model.train()
 
-    optimizer = torch.optim.AdamW(model.parameters(), lr=config.learning_rate)
+    optimizer = optimizer or torch.optim.AdamW(model.parameters(), lr=config.learning_rate)
     amp_dtype = resolve_amp_dtype(config.amp_dtype, target_device) if config.use_amp else None
     use_scaler = amp_dtype == torch.float16
     scaler = torch.amp.GradScaler("cuda", enabled=use_scaler) if target_device.type == "cuda" else None
@@ -93,8 +94,8 @@ def train_loop(
     start_step = 0
     ckpt_path = Path(checkpoint_dir) / "latest.pt" if checkpoint_dir else None
     if ckpt_path and ckpt_path.exists():
-        state = load_checkpoint(ckpt_path, model=model, optimizer=optimizer, map_location=target_device)
-        start_step = int(state.get("step", 0))
+        state = load_checkpoint(ckpt_path, model=model, optimizer=optimizer)
+        start_step = int(state.get("global_step", 0))
 
     step = start_step
     last_loss = 0.0
@@ -132,10 +133,10 @@ def train_loop(
             step += 1
 
             if ckpt_path and config.checkpoint_every > 0 and step % config.checkpoint_every == 0:
-                save_checkpoint(ckpt_path, model=model, optimizer=optimizer, step=step)
+                save_checkpoint(ckpt_path, model=model, optimizer=optimizer, global_step=step)
 
     if ckpt_path and step > start_step:
-        save_checkpoint(ckpt_path, model=model, optimizer=optimizer, step=step)
+        save_checkpoint(ckpt_path, model=model, optimizer=optimizer, global_step=step)
 
     return {"steps_completed": step, "resumed_from": start_step, "last_loss": last_loss}
 
@@ -156,6 +157,8 @@ def iterative_train_until_plateau(
     best_val_loss = float("inf")
     stale_rounds = 0
     history: list[dict[str, float]] = []
+    best_model_state: dict[str, torch.Tensor] | None = None
+    optimizer = torch.optim.AdamW(model.parameters(), lr=config.learning_rate)
 
     for round_idx in range(1, max_rounds + 1):
         round_cfg = TrainConfig(
@@ -168,13 +171,14 @@ def iterative_train_until_plateau(
             compile_model=config.compile_model,
             checkpoint_every=config.checkpoint_every,
         )
-        train_loop(
+        train_result = train_loop(
             model,
             train_batches,
             loss_fn,
             round_cfg,
             checkpoint_dir=checkpoint_dir,
             device=target_device,
+            optimizer=optimizer,
         )
         val_metrics = evaluate_epoch(model, val_batches, loss_fn, device=target_device)
         val_loss = val_metrics["eval_loss"]
@@ -183,12 +187,21 @@ def iterative_train_until_plateau(
         if val_loss < best_val_loss:
             best_val_loss = val_loss
             stale_rounds = 0
+            best_model_state = {name: tensor.detach().clone() for name, tensor in model.state_dict().items()}
             if checkpoint_dir:
-                save_checkpoint(Path(checkpoint_dir) / "best.pt", model=model, step=round_cfg.max_steps)
+                save_checkpoint(
+                    Path(checkpoint_dir) / "best.pt",
+                    model=model,
+                    optimizer=optimizer,
+                    global_step=int(train_result["steps_completed"]),
+                )
         else:
             stale_rounds += 1
             if stale_rounds >= patience:
                 break
+
+    if best_model_state is not None:
+        model.load_state_dict(best_model_state)
 
     return {
         "rounds_run": len(history),
