@@ -1,0 +1,201 @@
+EXIT_CODE: 1
+
+...................F.F                                                   [100%]
+=================================== FAILURES ===================================
+__________________________ test_train_loop_and_resume __________________________
+
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_train_loop_and_resume0')
+
+    def test_train_loop_and_resume(tmp_path: Path) -> None:
+        model = _TinyModel()
+        batches = _make_batches(6)
+        cfg1 = TrainConfig(max_steps=2, grad_accum_steps=1, checkpoint_every=1, use_amp=False)
+>       res1 = train_loop(model, batches, _loss_fn, cfg1, checkpoint_dir=tmp_path, device=torch.device("cpu"))
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_trainer.py:35: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+model = _TinyModel(
+  (linear): Linear(in_features=4, out_features=2, bias=True)
+)
+batches = [{'x': tensor([[ 1.5410, -0.2934, -2.1788,  0.5684],
+        [-1.0845, -1.3986,  0.4033,  0.8380]]), 'y': tensor([[-0.....1110],
+        [-0.4584, -0.3360, -1.5700,  1.2315]]), 'y': tensor([[ 1.3946,  1.1711],
+        [ 0.4335, -1.7343]])}]
+loss_fn = <function _loss_fn at 0x780f0fbd96f0>
+config = TrainConfig(max_steps=2, grad_accum_steps=1, max_grad_norm=1.0, learning_rate=0.0003, use_amp=False, amp_dtype='bf16', compile_model=False, checkpoint_every=1)
+checkpoint_dir = PosixPath('/tmp/pytest-of-runner/pytest-0/test_train_loop_and_resume0')
+device = device(type='cpu')
+
+    def train_loop(
+        model: nn.Module,
+        batches: Iterable[dict[str, torch.Tensor]],
+        loss_fn: Callable[[Any, dict[str, torch.Tensor]], torch.Tensor],
+        config: TrainConfig,
+        checkpoint_dir: str | Path | None = None,
+        device: torch.device | None = None,
+    ) -> dict[str, Any]:
+        """Run a resumable, AMP-capable training loop with gradient accumulation."""
+        target_device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        model = maybe_compile(model.to(target_device), config.compile_model)
+        model.train()
+    
+        optimizer = torch.optim.AdamW(model.parameters(), lr=config.learning_rate)
+        amp_dtype = resolve_amp_dtype(config.amp_dtype, target_device) if config.use_amp else None
+        use_scaler = amp_dtype == torch.float16
+        scaler = torch.amp.GradScaler("cuda", enabled=use_scaler) if target_device.type == "cuda" else None
+    
+        start_step = 0
+        ckpt_path = Path(checkpoint_dir) / "latest.pt" if checkpoint_dir else None
+        if ckpt_path and ckpt_path.exists():
+            state = load_checkpoint(ckpt_path, model=model, optimizer=optimizer, map_location=target_device)
+            start_step = int(state.get("step", 0))
+    
+        step = start_step
+        last_loss = 0.0
+        optimizer.zero_grad(set_to_none=True)
+    
+        for idx, batch in enumerate(batches):
+            if step >= config.max_steps:
+                break
+            moved = {k: v.to(target_device, non_blocking=True) for k, v in batch.items()}
+            with torch.amp.autocast(
+                device_type=target_device.type,
+                dtype=amp_dtype,
+                enabled=amp_dtype is not None,
+            ):
+                outputs = model(**moved) if "input_ids" in moved else model(moved["x"])
+                loss = loss_fn(outputs, moved) / max(1, config.grad_accum_steps)
+    
+            if scaler is not None and use_scaler:
+                scaler.scale(loss).backward()
+            else:
+                loss.backward()
+    
+            last_loss = float(loss.detach().item()) * max(1, config.grad_accum_steps)
+    
+            if (idx + 1) % max(1, config.grad_accum_steps) == 0:
+                if scaler is not None and use_scaler:
+                    scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), config.max_grad_norm)
+                if scaler is not None and use_scaler:
+                    scaler.step(optimizer)
+                    scaler.update()
+                else:
+                    optimizer.step()
+                optimizer.zero_grad(set_to_none=True)
+                step += 1
+    
+                if ckpt_path and config.checkpoint_every > 0 and step % config.checkpoint_every == 0:
+>                   save_checkpoint(ckpt_path, model=model, optimizer=optimizer, step=step)
+E                   TypeError: save_checkpoint() got an unexpected keyword argument 'step'
+
+src/loop_slm/trainer.py:135: TypeError
+________________ test_iterative_train_until_plateau_saves_best _________________
+
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_iterative_train_until_pla0')
+
+    def test_iterative_train_until_plateau_saves_best(tmp_path: Path) -> None:
+        model = _TinyModel()
+        train_batches = _make_batches(4)
+        val_batches = _make_batches(2)
+        cfg = TrainConfig(max_steps=2, grad_accum_steps=1, checkpoint_every=2, use_amp=False)
+>       res = iterative_train_until_plateau(
+            model,
+            train_batches,
+            val_batches,
+            _loss_fn,
+            cfg,
+            max_rounds=3,
+            patience=2,
+            checkpoint_dir=tmp_path,
+            device=torch.device("cpu"),
+        )
+
+tests/test_trainer.py:59: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/loop_slm/trainer.py:171: in iterative_train_until_plateau
+    train_loop(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+model = _TinyModel(
+  (linear): Linear(in_features=4, out_features=2, bias=True)
+)
+batches = [{'x': tensor([[ 1.5410, -0.2934, -2.1788,  0.5684],
+        [-1.0845, -1.3986,  0.4033,  0.8380]]), 'y': tensor([[-0.....9181],
+        [-0.0404,  0.2881, -0.0075, -0.9145]]), 'y': tensor([[-1.0886, -0.2666],
+        [ 0.1894, -0.2190]])}]
+loss_fn = <function _loss_fn at 0x780f0fbd96f0>
+config = TrainConfig(max_steps=2, grad_accum_steps=1, max_grad_norm=1.0, learning_rate=0.0003, use_amp=False, amp_dtype='bf16', compile_model=False, checkpoint_every=2)
+checkpoint_dir = PosixPath('/tmp/pytest-of-runner/pytest-0/test_iterative_train_until_pla0')
+device = device(type='cpu')
+
+    def train_loop(
+        model: nn.Module,
+        batches: Iterable[dict[str, torch.Tensor]],
+        loss_fn: Callable[[Any, dict[str, torch.Tensor]], torch.Tensor],
+        config: TrainConfig,
+        checkpoint_dir: str | Path | None = None,
+        device: torch.device | None = None,
+    ) -> dict[str, Any]:
+        """Run a resumable, AMP-capable training loop with gradient accumulation."""
+        target_device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        model = maybe_compile(model.to(target_device), config.compile_model)
+        model.train()
+    
+        optimizer = torch.optim.AdamW(model.parameters(), lr=config.learning_rate)
+        amp_dtype = resolve_amp_dtype(config.amp_dtype, target_device) if config.use_amp else None
+        use_scaler = amp_dtype == torch.float16
+        scaler = torch.amp.GradScaler("cuda", enabled=use_scaler) if target_device.type == "cuda" else None
+    
+        start_step = 0
+        ckpt_path = Path(checkpoint_dir) / "latest.pt" if checkpoint_dir else None
+        if ckpt_path and ckpt_path.exists():
+            state = load_checkpoint(ckpt_path, model=model, optimizer=optimizer, map_location=target_device)
+            start_step = int(state.get("step", 0))
+    
+        step = start_step
+        last_loss = 0.0
+        optimizer.zero_grad(set_to_none=True)
+    
+        for idx, batch in enumerate(batches):
+            if step >= config.max_steps:
+                break
+            moved = {k: v.to(target_device, non_blocking=True) for k, v in batch.items()}
+            with torch.amp.autocast(
+                device_type=target_device.type,
+                dtype=amp_dtype,
+                enabled=amp_dtype is not None,
+            ):
+                outputs = model(**moved) if "input_ids" in moved else model(moved["x"])
+                loss = loss_fn(outputs, moved) / max(1, config.grad_accum_steps)
+    
+            if scaler is not None and use_scaler:
+                scaler.scale(loss).backward()
+            else:
+                loss.backward()
+    
+            last_loss = float(loss.detach().item()) * max(1, config.grad_accum_steps)
+    
+            if (idx + 1) % max(1, config.grad_accum_steps) == 0:
+                if scaler is not None and use_scaler:
+                    scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), config.max_grad_norm)
+                if scaler is not None and use_scaler:
+                    scaler.step(optimizer)
+                    scaler.update()
+                else:
+                    optimizer.step()
+                optimizer.zero_grad(set_to_none=True)
+                step += 1
+    
+                if ckpt_path and config.checkpoint_every > 0 and step % config.checkpoint_every == 0:
+>                   save_checkpoint(ckpt_path, model=model, optimizer=optimizer, step=step)
+E                   TypeError: save_checkpoint() got an unexpected keyword argument 'step'
+
+src/loop_slm/trainer.py:135: TypeError
+=========================== short test summary info ============================
+FAILED tests/test_trainer.py::test_train_loop_and_resume - TypeError: save_checkpoint() got an unexpected keyword argument 'step'
+FAILED tests/test_trainer.py::test_iterative_train_until_plateau_saves_best - TypeError: save_checkpoint() got an unexpected keyword argument 'step'
+2 failed, 20 passed in 2.76s
