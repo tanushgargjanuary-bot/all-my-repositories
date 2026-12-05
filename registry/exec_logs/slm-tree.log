@@ -1,0 +1,7 @@
+src/loop_slm/__init__.py
+src/loop_slm/checkpointing.py
+src/loop_slm/llama.py
+src/loop_slm/recurrent.py
+tests/test_checkpointing.py
+tests/test_recurrent.py
+tests/test_recurrent_llama.py

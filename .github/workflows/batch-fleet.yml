@@ -1,0 +1,79 @@
+name: Batch Fleet Runner (Parallel)
+
+on:
+  workflow_dispatch:
+    inputs:
+      repos:
+        description: "Comma-separated list of OWNER/REPO"
+        required: true
+        type: string
+      action:
+        description: "Action to run: inspect or rollout"
+        required: true
+        default: "inspect"
+        type: choice
+        options:
+          - inspect
+          - rollout
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - id: set-matrix
+        run: |
+          JSON=$(python3 -c 'import json,sys; print(json.dumps([r.strip() for r in sys.argv[1].split(",") if r.strip()]))' "${{ inputs.repos }}")
+          echo "matrix=$JSON" >> "$GITHUB_OUTPUT"
+
+  run-fleet:
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        repo: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: control-plane
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repo }}
+          token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+          path: target-repo
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run batch action
+        env:
+          GH_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+        run: |
+          if [ "${{ inputs.action }}" = "inspect" ]; then
+            PYTHONPATH=control-plane/src python -m odp_core.cli analyze --path target-repo
+            PYTHONPATH=control-plane/src python -m odp_core.cli audit-repo --path target-repo
+          else
+            cd target-repo
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            BRANCH="chore/odp-repo-standards"
+            git checkout -b "$BRANCH"
+            CHANGED=0
+            for f in AGENTS.md .github/dependabot.yml .pre-commit-config.yaml; do
+              if [ ! -f "$f" ] && [ -f "../control-plane/templates/repo-template/$f" ]; then
+                mkdir -p "$(dirname "$f")"
+                cp "../control-plane/templates/repo-template/$f" "$f"
+                git add "$f"
+                CHANGED=1
+              fi
+            done
+            if [ "$CHANGED" -eq 1 ]; then
+              git commit -m "chore: add AGENTS.md, dependabot, and pre-commit standards"
+              git push -u origin "$BRANCH" --force
+              PR_URL=$(gh pr create --repo "${{ matrix.repo }}" --head "$BRANCH" \
+                --title "chore: add AGENTS.md, dependabot, and pre-commit standards" \
+                --body "Automated batch rollout from all-my-repositories.")
+              gh pr merge "$PR_URL" --auto --merge || true
+            fi
+          fi

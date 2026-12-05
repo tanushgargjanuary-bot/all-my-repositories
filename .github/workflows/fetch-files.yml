@@ -1,0 +1,47 @@
+name: Fetch Target Files
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_repo:
+        description: "Target repository name (e.g., MinoCraft)"
+        required: true
+      file_paths:
+        description: "Space-separated paths to fetch (e.g., src/main/ pom.xml)"
+        required: true
+      request_id:
+        description: "Unique ID for this request (e.g., req-551)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Central Repo
+        uses: actions/checkout@v4
+        with:
+          path: central-repo
+
+      - name: Checkout Target Repo
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/${{ github.event.inputs.target_repo }}
+          token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+          path: target-repo
+
+      - name: Copy Files to Central Registry
+        run: |
+          mkdir -p "central-repo/registry/fetched/${{ github.event.inputs.request_id }}"
+          cd target-repo
+          tar -cf - ${{ github.event.inputs.file_paths }} | (cd "../central-repo/registry/fetched/${{ github.event.inputs.request_id }}" && tar -xf -)
+
+      - name: Commit and Push
+        working-directory: central-repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add "registry/fetched/${{ github.event.inputs.request_id }}"
+          git diff --cached --quiet || (git commit -m "chore(fetch): Retrieve files for ${{ github.event.inputs.request_id }}" && git pull --rebase origin main && git push origin main)

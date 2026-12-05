@@ -1,0 +1,1322 @@
+  DEPRECATION: Building 'pygetwindow' using the legacy setup.py bdist_wheel mechanism, which will be removed in a future version. pip 25.3 will enforce this behaviour change. A possible replacement is to use the standardized build interface by setting the `--use-pep517` option, (possibly combined with `--no-build-isolation`), or adding a `pyproject.toml` file to the source tree of 'pygetwindow'. Discussion can be found at https://github.com/pypa/pip/issues/6334
+  DEPRECATION: Building 'pytweening' using the legacy setup.py bdist_wheel mechanism, which will be removed in a future version. pip 25.3 will enforce this behaviour change. A possible replacement is to use the standardized build interface by setting the `--use-pep517` option, (possibly combined with `--no-build-isolation`), or adding a `pyproject.toml` file to the source tree of 'pytweening'. Discussion can be found at https://github.com/pypa/pip/issues/6334
+  DEPRECATION: Building 'mouseinfo' using the legacy setup.py bdist_wheel mechanism, which will be removed in a future version. pip 25.3 will enforce this behaviour change. A possible replacement is to use the standardized build interface by setting the `--use-pep517` option, (possibly combined with `--no-build-isolation`), or adding a `pyproject.toml` file to the source tree of 'mouseinfo'. Discussion can be found at https://github.com/pypa/pip/issues/6334
+  DEPRECATION: Building 'pyrect' using the legacy setup.py bdist_wheel mechanism, which will be removed in a future version. pip 25.3 will enforce this behaviour change. A possible replacement is to use the standardized build interface by setting the `--use-pep517` option, (possibly combined with `--no-build-isolation`), or adding a `pyproject.toml` file to the source tree of 'pyrect'. Discussion can be found at https://github.com/pypa/pip/issues/6334
+  DEPRECATION: Building 'python3-Xlib' using the legacy setup.py bdist_wheel mechanism, which will be removed in a future version. pip 25.3 will enforce this behaviour change. A possible replacement is to use the standardized build interface by setting the `--use-pep517` option, (possibly combined with `--no-build-isolation`), or adding a `pyproject.toml` file to the source tree of 'python3-Xlib'. Discussion can be found at https://github.com/pypa/pip/issues/6334
+bringing up nodes...
+bringing up nodes...
+
+........uuuuuuuuuuuuuu...uuuuuuuuuuuuu......uuuuuuuuuuuuuuu...u.uuuuu.uu [  0%]
+uuuuuuuuu.uuuuuuuuuuu.uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu..uuuu [  0%]
+uuuu.uuuuuuuuu.uuuuuuuuuuu.........................uuuuuuuuu............ [  2%]
+...uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu. [  2%]
+uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu..uu [  2%]
+uuuuuuuuuuuuuuuuuuuuuuuuuuuu.uuuuuuu.uuuuuuuuuuuuuu..................... [  3%]
+........................................................................ [  5%]
+.....................uuu........uuu..................uuu...uu..uuuuu.uuu [  7%]
+uuuuuu..............................F...............uuuuuu.uuu.......... [  9%]
+..................................uuuuuuu...........uuu................. [ 11%]
+........................................................................ [ 13%]
+.........uuuuuuuu.uuuuuuuu.uuuuuuuu......uuuuuuuu.....uuuuuuuu.......... [ 14%]
+uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu......................................uu [ 15%]
+u......uuuuuuuuuuuuuuuuuuuuuu.uu.uu.uu..uuu.uuuuuuu...uu......uuuuuuuuuu [ 16%]
+uuuuuu.uuu.uuuuu...u.....uuuuuuuuuuuuuuu...........................uuuuu [ 17%]
+...uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu [ 18%]
+uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu [ 18%]
+uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu............uuuuu....................uu [ 19%]
+uu................................EEEEEEEEuuuuuuuuu.uuuuuuuu............ [ 20%]
+uuuuuuu..........uuu.uuuu..uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu.uu [ 21%]
+uuuuuu..uuuuuuuuuuuu.uuuuuu..uuuuuuuuuuuuu.uuuuuuu..uuuuuuuuuuuuuu...... [ 21%]
+...uuuuuu.......uu.....................................uuuuu.........uuu [ 23%]
+u..uuu................uuuuuuuuuuuuuuuuuuuuuuuuu.uuuu.uuuuuuuuu......uuuu [ 24%]
+u................uuuuuu.uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu..uu [ 25%]
+u.uuuuuu.uuuu.uuuuu..uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu [ 25%]
+uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu [ 25%]
+uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu [ 25%]
+uuuuuuuuuuuuuu.uuu............ssss...................................... [ 27%]
+.......................uuuu.uu.uu.uu.uu.uu..uu.......................... [ 28%]
+...............sssssssssss..uuu..uu..................................... [ 31%]
+........................................................................ [ 33%]
+...s.............................s...................................... [ 35%]
+........................................................................ [ 38%]
+.................................................uuuuu........uuuuu..... [ 40%]
+.......................................................uuu.uuu.uuu.uuu.u [ 42%]
+uu.uuu.uuuuuu.uuu.uuuuuu..uuu...uuu..uuuuuuuuuuuu.uuuuuuuuuuuuuuuuuuuuuu [ 42%]
+uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu....uuuuu......uu...uuu.....uuuuu..... [ 43%]
+.uuuuuuu..........uuuuuuuuu........................uuu..uuuuuuuuuuuuu... [ 44%]
+..............sssssssssuuuuuuu..uuu.....sssssssssss.......uuuuuuu.uuuuuu [ 46%]
+u.uuuuuuu..uuuuuuuuuu............................uuuuuuuuuuuuuuuuuu..... [ 47%]
+uuuu.................................................................... [ 49%]
+........................................................................ [ 52%]
+.......................................................uuuuu..uuuuuuuuuu [ 54%]
+u...uuuuuu...............uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu.uuuuuuuuu [ 54%]
+...........................sssssssss..........uuuu..uu..uuuuuuu....uuuuu [ 56%]
+uuuuuu....uuuu.uuu...................................................... [ 58%]
+s...................................................F................... [ 61%]
+.....................................uuuu.uu.uu.uu..........uuuuuuuuu... [ 62%]
+..................................uuuuuuuuuuuuuuuuuuuuuuuuu............. [ 64%]
+............................................uuuuuuuu.uuuuuuuuuuuuu...... [ 66%]
+.....uuuuu.............uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu [ 66%]
+uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu..................uuu [ 67%]
+uu.uuuuuuuuuuuuuuuuuuuuuuuuuuu...u...................................... [ 68%]
+..........................................................ss............ [ 71%]
+................................................uuuuuuuuuuuuuuuuuuuuuuuu [ 72%]
+uuuuuuuuuuuuuuuu..uuuuuuuuuuuuuuuuuuuuuuuuuuuuuu........................ [ 73%]
+...........uuuuu..uuuu.uuuuuuu..uuuuuuuuuuuuuuuuuuuu.....uuuuuu.uuuuuu.u [ 74%]
+uuuu.................................................................... [ 76%]
+..................................................................EEEEEE [ 78%]
+E.F.....................................................uuu............. [ 81%]
+................................uuuu.................................... [ 83%]
+........................................................................ [ 85%]
+........................................................................ [ 88%]
+.........................................ss...........................uu [ 90%]
+uuu.......................................uuuu.......................... [ 92%]
+..............................uu.uu.uu..........uuuuuuuuuuuuuuuuuuuu.... [ 94%]
+....................uuuuuu....................uuuuuuuuu..uuu............ [ 96%]
+............uuuuuu...................................uuu.uuuuuuuuuuuuuuu [ 97%]
+uuuu..uuu.......uuu....................................................u [ 99%]
+uuuu.........                                                            [100%]
+==================================== ERRORS ====================================
+_ ERROR at setup of AvatarIntegrationTests.test_a_smile_reaches_the_paint_state _
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class 'test_expression.AvatarIntegrationTests'>
+
+    @classmethod
+    def setUpClass(cls):
+>       from core.avatar import HoloAvatar
+
+tests/test_expression.py:142: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    """
+    Holographic AI head for the HUD centre — the thing that used to be a ring stack
+    with the assistant's name in the middle.
+    
+    Design notes
+    ------------
+    * **The face is real human geometry.** `core.avatar_mesh` builds the head around
+      MediaPipe's canonical face model, so eyelids, nostrils, lips and cheekbones
+      are measured anatomy rather than fitted curves. This renderer's whole job is
+      to light it, pose it and animate it.
+    * **Software rendered, on purpose.** Everything is QPainter, so there is no
+      OpenGL context, no shader compile, no GPU driver to disagree with us and no
+      new pip dependency. It looks the same on a gaming rig, a 2013 laptop, a VM
+      and a remote desktop session.
+    * **Lip-sync comes from the audio pipeline, not from the avatar.** `main.py`
+      already computes a real RMS level off the PCM (`_pcm_level`) for both the mic
+      and JARVIS's own output. The avatar just consumes that number, so there is no
+      second audio path to fall out of sync. The mouth only tracks the level while
+      JARVIS is *speaking* — during listening the same level drives the aura, so the
+      head never lip-syncs to the user's voice.
+    
+    The renderer is theme-agnostic: `paint()` takes its colours as arguments, which
+    is what lets the HueWheel accent picker retint the avatar for free.
+    """
+    
+    from __future__ import annotations
+    
+    import math
+    import random
+    
+    import numpy as np
+    from PyQt6.QtCore import QLineF, QPointF, QRectF, Qt
+>   from PyQt6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF, QRadialGradient
+E   ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+
+core/avatar.py:33: ImportError
+____ ERROR at setup of AvatarIntegrationTests.test_concern_furrows_the_brow ____
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class 'test_expression.AvatarIntegrationTests'>
+
+    @classmethod
+    def setUpClass(cls):
+>       from core.avatar import HoloAvatar
+
+tests/test_expression.py:142: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    """
+    Holographic AI head for the HUD centre — the thing that used to be a ring stack
+    with the assistant's name in the middle.
+    
+    Design notes
+    ------------
+    * **The face is real human geometry.** `core.avatar_mesh` builds the head around
+      MediaPipe's canonical face model, so eyelids, nostrils, lips and cheekbones
+      are measured anatomy rather than fitted curves. This renderer's whole job is
+      to light it, pose it and animate it.
+    * **Software rendered, on purpose.** Everything is QPainter, so there is no
+      OpenGL context, no shader compile, no GPU driver to disagree with us and no
+      new pip dependency. It looks the same on a gaming rig, a 2013 laptop, a VM
+      and a remote desktop session.
+    * **Lip-sync comes from the audio pipeline, not from the avatar.** `main.py`
+      already computes a real RMS level off the PCM (`_pcm_level`) for both the mic
+      and JARVIS's own output. The avatar just consumes that number, so there is no
+      second audio path to fall out of sync. The mouth only tracks the level while
+      JARVIS is *speaking* — during listening the same level drives the aura, so the
+      head never lip-syncs to the user's voice.
+    
+    The renderer is theme-agnostic: `paint()` takes its colours as arguments, which
+    is what lets the HueWheel accent picker retint the avatar for free.
+    """
+    
+    from __future__ import annotations
+    
+    import math
+    import random
+    
+    import numpy as np
+    from PyQt6.QtCore import QLineF, QPointF, QRectF, Qt
+>   from PyQt6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF, QRadialGradient
+E   ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+
+core/avatar.py:33: ImportError
+_ ERROR at setup of AvatarIntegrationTests.test_it_returns_to_neutral_when_the_tag_is_dropped _
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class 'test_expression.AvatarIntegrationTests'>
+
+    @classmethod
+    def setUpClass(cls):
+>       from core.avatar import HoloAvatar
+
+tests/test_expression.py:142: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    """
+    Holographic AI head for the HUD centre — the thing that used to be a ring stack
+    with the assistant's name in the middle.
+    
+    Design notes
+    ------------
+    * **The face is real human geometry.** `core.avatar_mesh` builds the head around
+      MediaPipe's canonical face model, so eyelids, nostrils, lips and cheekbones
+      are measured anatomy rather than fitted curves. This renderer's whole job is
+      to light it, pose it and animate it.
+    * **Software rendered, on purpose.** Everything is QPainter, so there is no
+      OpenGL context, no shader compile, no GPU driver to disagree with us and no
+      new pip dependency. It looks the same on a gaming rig, a 2013 laptop, a VM
+      and a remote desktop session.
+    * **Lip-sync comes from the audio pipeline, not from the avatar.** `main.py`
+      already computes a real RMS level off the PCM (`_pcm_level`) for both the mic
+      and JARVIS's own output. The avatar just consumes that number, so there is no
+      second audio path to fall out of sync. The mouth only tracks the level while
+      JARVIS is *speaking* — during listening the same level drives the aura, so the
+      head never lip-syncs to the user's voice.
+    
+    The renderer is theme-agnostic: `paint()` takes its colours as arguments, which
+    is what lets the HueWheel accent picker retint the avatar for free.
+    """
+    
+    from __future__ import annotations
+    
+    import math
+    import random
+    
+    import numpy as np
+    from PyQt6.QtCore import QLineF, QPointF, QRectF, Qt
+>   from PyQt6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF, QRadialGradient
+E   ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+
+core/avatar.py:33: ImportError
+_ ERROR at setup of AvatarIntegrationTests.test_junk_input_cannot_break_the_render_loop _
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class 'test_expression.AvatarIntegrationTests'>
+
+    @classmethod
+    def setUpClass(cls):
+>       from core.avatar import HoloAvatar
+
+tests/test_expression.py:142: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    """
+    Holographic AI head for the HUD centre — the thing that used to be a ring stack
+    with the assistant's name in the middle.
+    
+    Design notes
+    ------------
+    * **The face is real human geometry.** `core.avatar_mesh` builds the head around
+      MediaPipe's canonical face model, so eyelids, nostrils, lips and cheekbones
+      are measured anatomy rather than fitted curves. This renderer's whole job is
+      to light it, pose it and animate it.
+    * **Software rendered, on purpose.** Everything is QPainter, so there is no
+      OpenGL context, no shader compile, no GPU driver to disagree with us and no
+      new pip dependency. It looks the same on a gaming rig, a 2013 laptop, a VM
+      and a remote desktop session.
+    * **Lip-sync comes from the audio pipeline, not from the avatar.** `main.py`
+      already computes a real RMS level off the PCM (`_pcm_level`) for both the mic
+      and JARVIS's own output. The avatar just consumes that number, so there is no
+      second audio path to fall out of sync. The mouth only tracks the level while
+      JARVIS is *speaking* — during listening the same level drives the aura, so the
+      head never lip-syncs to the user's voice.
+    
+    The renderer is theme-agnostic: `paint()` takes its colours as arguments, which
+    is what lets the HueWheel accent picker retint the avatar for free.
+    """
+    
+    from __future__ import annotations
+    
+    import math
+    import random
+    
+    import numpy as np
+    from PyQt6.QtCore import QLineF, QPointF, QRectF, Qt
+>   from PyQt6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF, QRadialGradient
+E   ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+
+core/avatar.py:33: ImportError
+_ ERROR at setup of AvatarIntegrationTests.test_no_expression_keeps_the_old_behaviour _
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class 'test_expression.AvatarIntegrationTests'>
+
+    @classmethod
+    def setUpClass(cls):
+>       from core.avatar import HoloAvatar
+
+tests/test_expression.py:142: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    """
+    Holographic AI head for the HUD centre — the thing that used to be a ring stack
+    with the assistant's name in the middle.
+    
+    Design notes
+    ------------
+    * **The face is real human geometry.** `core.avatar_mesh` builds the head around
+      MediaPipe's canonical face model, so eyelids, nostrils, lips and cheekbones
+      are measured anatomy rather than fitted curves. This renderer's whole job is
+      to light it, pose it and animate it.
+    * **Software rendered, on purpose.** Everything is QPainter, so there is no
+      OpenGL context, no shader compile, no GPU driver to disagree with us and no
+      new pip dependency. It looks the same on a gaming rig, a 2013 laptop, a VM
+      and a remote desktop session.
+    * **Lip-sync comes from the audio pipeline, not from the avatar.** `main.py`
+      already computes a real RMS level off the PCM (`_pcm_level`) for both the mic
+      and JARVIS's own output. The avatar just consumes that number, so there is no
+      second audio path to fall out of sync. The mouth only tracks the level while
+      JARVIS is *speaking* — during listening the same level drives the aura, so the
+      head never lip-syncs to the user's voice.
+    
+    The renderer is theme-agnostic: `paint()` takes its colours as arguments, which
+    is what lets the HueWheel accent picker retint the avatar for free.
+    """
+    
+    from __future__ import annotations
+    
+    import math
+    import random
+    
+    import numpy as np
+    from PyQt6.QtCore import QLineF, QPointF, QRectF, Qt
+>   from PyQt6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF, QRadialGradient
+E   ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+
+core/avatar.py:33: ImportError
+_ ERROR at setup of AvatarIntegrationTests.test_speech_still_closes_the_mouth_with_an_expression_on _
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class 'test_expression.AvatarIntegrationTests'>
+
+    @classmethod
+    def setUpClass(cls):
+>       from core.avatar import HoloAvatar
+
+tests/test_expression.py:142: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    """
+    Holographic AI head for the HUD centre — the thing that used to be a ring stack
+    with the assistant's name in the middle.
+    
+    Design notes
+    ------------
+    * **The face is real human geometry.** `core.avatar_mesh` builds the head around
+      MediaPipe's canonical face model, so eyelids, nostrils, lips and cheekbones
+      are measured anatomy rather than fitted curves. This renderer's whole job is
+      to light it, pose it and animate it.
+    * **Software rendered, on purpose.** Everything is QPainter, so there is no
+      OpenGL context, no shader compile, no GPU driver to disagree with us and no
+      new pip dependency. It looks the same on a gaming rig, a 2013 laptop, a VM
+      and a remote desktop session.
+    * **Lip-sync comes from the audio pipeline, not from the avatar.** `main.py`
+      already computes a real RMS level off the PCM (`_pcm_level`) for both the mic
+      and JARVIS's own output. The avatar just consumes that number, so there is no
+      second audio path to fall out of sync. The mouth only tracks the level while
+      JARVIS is *speaking* — during listening the same level drives the aura, so the
+      head never lip-syncs to the user's voice.
+    
+    The renderer is theme-agnostic: `paint()` takes its colours as arguments, which
+    is what lets the HueWheel accent picker retint the avatar for free.
+    """
+    
+    from __future__ import annotations
+    
+    import math
+    import random
+    
+    import numpy as np
+    from PyQt6.QtCore import QLineF, QPointF, QRectF, Qt
+>   from PyQt6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF, QRadialGradient
+E   ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+
+core/avatar.py:33: ImportError
+____ ERROR at setup of AvatarIntegrationTests.test_surprise_opens_the_lids _____
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class 'test_expression.AvatarIntegrationTests'>
+
+    @classmethod
+    def setUpClass(cls):
+>       from core.avatar import HoloAvatar
+
+tests/test_expression.py:142: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    """
+    Holographic AI head for the HUD centre — the thing that used to be a ring stack
+    with the assistant's name in the middle.
+    
+    Design notes
+    ------------
+    * **The face is real human geometry.** `core.avatar_mesh` builds the head around
+      MediaPipe's canonical face model, so eyelids, nostrils, lips and cheekbones
+      are measured anatomy rather than fitted curves. This renderer's whole job is
+      to light it, pose it and animate it.
+    * **Software rendered, on purpose.** Everything is QPainter, so there is no
+      OpenGL context, no shader compile, no GPU driver to disagree with us and no
+      new pip dependency. It looks the same on a gaming rig, a 2013 laptop, a VM
+      and a remote desktop session.
+    * **Lip-sync comes from the audio pipeline, not from the avatar.** `main.py`
+      already computes a real RMS level off the PCM (`_pcm_level`) for both the mic
+      and JARVIS's own output. The avatar just consumes that number, so there is no
+      second audio path to fall out of sync. The mouth only tracks the level while
+      JARVIS is *speaking* — during listening the same level drives the aura, so the
+      head never lip-syncs to the user's voice.
+    
+    The renderer is theme-agnostic: `paint()` takes its colours as arguments, which
+    is what lets the HueWheel accent picker retint the avatar for free.
+    """
+    
+    from __future__ import annotations
+    
+    import math
+    import random
+    
+    import numpy as np
+    from PyQt6.QtCore import QLineF, QPointF, QRectF, Qt
+>   from PyQt6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF, QRadialGradient
+E   ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+
+core/avatar.py:33: ImportError
+_ ERROR at setup of AvatarIntegrationTests.test_the_animation_does_not_depend_on_the_frame_rate _
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class 'test_expression.AvatarIntegrationTests'>
+
+    @classmethod
+    def setUpClass(cls):
+>       from core.avatar import HoloAvatar
+
+tests/test_expression.py:142: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    """
+    Holographic AI head for the HUD centre — the thing that used to be a ring stack
+    with the assistant's name in the middle.
+    
+    Design notes
+    ------------
+    * **The face is real human geometry.** `core.avatar_mesh` builds the head around
+      MediaPipe's canonical face model, so eyelids, nostrils, lips and cheekbones
+      are measured anatomy rather than fitted curves. This renderer's whole job is
+      to light it, pose it and animate it.
+    * **Software rendered, on purpose.** Everything is QPainter, so there is no
+      OpenGL context, no shader compile, no GPU driver to disagree with us and no
+      new pip dependency. It looks the same on a gaming rig, a 2013 laptop, a VM
+      and a remote desktop session.
+    * **Lip-sync comes from the audio pipeline, not from the avatar.** `main.py`
+      already computes a real RMS level off the PCM (`_pcm_level`) for both the mic
+      and JARVIS's own output. The avatar just consumes that number, so there is no
+      second audio path to fall out of sync. The mouth only tracks the level while
+      JARVIS is *speaking* — during listening the same level drives the aura, so the
+      head never lip-syncs to the user's voice.
+    
+    The renderer is theme-agnostic: `paint()` takes its colours as arguments, which
+    is what lets the HueWheel accent picker retint the avatar for free.
+    """
+    
+    from __future__ import annotations
+    
+    import math
+    import random
+    
+    import numpy as np
+    from PyQt6.QtCore import QLineF, QPointF, QRectF, Qt
+>   from PyQt6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF, QRadialGradient
+E   ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+
+core/avatar.py:33: ImportError
+_______ ERROR at setup of TurnBudget.test_describing_every_tool_is_cheap _______
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class 'test_suite_assistant.TurnBudget'>
+
+    @classmethod
+    def setUpClass(cls):
+>       cls.main = load_main()
+                   ^^^^^^^^^^^
+
+tests/test_suite_assistant.py:1072: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_suite_assistant.py:1052: in load_main
+    import main
+main.py:58: in <module>
+    launch_guard.stop_early()
+core/launch_guard.py:114: in stop_early
+    _hand_over_or_refuse(version_message(version))
+core/launch_guard.py:130: in _hand_over_or_refuse
+    refuse(message)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+message = 'Ultron needs Python 3.11, 3.12 or 3.13. This interpreter is 3.14.\n\nTwo ways that work:\n  1. double-click run.bat  ...run.bat uses)\n\nrun.bat installs the right Python itself if none is present. Nothing outside\nthis folder is changed.'
+
+    def refuse(message: str) -> None:
+        """Stop, with the message as the reason.
+    
+        ``SystemExit`` given a string prints that string and exits without a traceback, which is
+        exactly what a person needs. Nothing is printed from this module: it is a library, and a
+        library that prints is a library that is heard in places it was never meant to speak.
+        """
+>       raise SystemExit(message)
+E       SystemExit: Ultron needs Python 3.11, 3.12 or 3.13. This interpreter is 3.14.
+E       
+E       Two ways that work:
+E         1. double-click run.bat                 (builds .venv, installs, starts)
+E         2. .venv\Scripts\python.exe main.py     (the same Python run.bat uses)
+E       
+E       run.bat installs the right Python itself if none is present. Nothing outside
+E       this folder is changed.
+
+core/launch_guard.py:103: SystemExit
+_ ERROR at setup of TurnBudget.test_policy_classification_of_every_tool_is_cheap _
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class '_pytest.runner.CallInfo'>
+func = <function call_and_report.<locals>.<lambda> at 0x720ba566eae0>
+when = 'setup'
+reraise = (<class '_pytest.outcomes.Exit'>, <class 'KeyboardInterrupt'>)
+
+    @classmethod
+    def from_call(
+        cls,
+        func: Callable[[], TResult],
+        when: Literal["collect", "setup", "call", "teardown"],
+        reraise: type[BaseException] | tuple[type[BaseException], ...] | None = None,
+    ) -> CallInfo[TResult]:
+        """Call func, wrapping the result in a CallInfo.
+    
+        :param func:
+            The function to call. Called without arguments.
+        :type func: Callable[[], _pytest.runner.TResult]
+        :param when:
+            The phase in which the function is called.
+        :param reraise:
+            Exception or exceptions that shall propagate if raised by the
+            function, instead of being wrapped in the CallInfo.
+        """
+        excinfo = None
+        instant = timing.Instant()
+        try:
+>           result: TResult | None = func()
+                                     ^^^^^^
+
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:361: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:250: in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/pluggy/_caller.py:197: in __call__
+    return self._hookexec(
+../../../../.local/lib/python3.14/site-packages/pluggy/_manager.py:183: in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/logging.py:871: in pytest_runtest_setup
+    yield
+../../../../.local/lib/python3.14/site-packages/_pytest/capture.py:901: in pytest_runtest_setup
+    return (yield)
+            ^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:170: in pytest_runtest_setup
+    item.session._setupstate.setup(item)
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:536: in setup
+    col.setup()
+../../../../.local/lib/python3.14/site-packages/_pytest/unittest.py:246: in setup
+    super().setup()
+../../../../.local/lib/python3.14/site-packages/_pytest/python.py:1801: in setup
+    self._request._fillfixtures()
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:877: in _fillfixtures
+    item.funcargs[argname] = self.getfixturevalue(argname)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:701: in getfixturevalue
+    fixturedef = self._get_active_fixturedef(argname)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:797: in _get_active_fixturedef
+    fixturedef.execute(request=subrequest)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <FixtureDef argname='_unittest_setUpClass_fixture_TurnBudget' scope='class' baseid='tests/test_suite_assistant.py::TurnBudget'>
+request = <SubRequest '_unittest_setUpClass_fixture_TurnBudget' for <TestCaseFunction test_policy_classification_of_every_tool_is_cheap>>
+
+    def execute(self, request: SubRequest) -> FixtureValue:
+        """Return the value of this fixture, executing it if not cached."""
+        # Ensure that the dependent fixtures requested by this fixture are loaded.
+        # This needs to be done before checking if we have a cached value, since
+        # if a dependent fixture has their cache invalidated, e.g. due to
+        # parametrization, they finalize themselves and fixtures depending on it
+        # (which will likely include this fixture) setting `self.cached_result = None`.
+        # See #4871
+        requested_fixtures_that_should_finalize_us = []
+        for argname in self.argnames:
+            fixturedef = request._get_active_fixturedef(argname)
+            # Saves requested fixtures in a list so we later can add our finalizer
+            # to them, ensuring that if a requested fixture gets torn down we get torn
+            # down first. This is generally handled by SetupState, but still currently
+            # needed when this fixture is not parametrized but depends on a parametrized
+            # fixture.
+            requested_fixtures_that_should_finalize_us.append(fixturedef)
+    
+        # Check for (and return) cached value/exception.
+        if self.cached_result is not None:
+            request_cache_key = self.cache_key(request)
+            cache_key = self.cached_result[1]
+            try:
+                # Attempt to make a normal == check: this might fail for objects
+                # which do not implement the standard comparison (like numpy arrays -- #6497).
+                cache_hit = bool(request_cache_key == cache_key)
+            except (ValueError, RuntimeError):
+                # If the comparison raises, use 'is' as fallback.
+                cache_hit = request_cache_key is cache_key
+    
+            if cache_hit:
+                if self.cached_result[2] is not None:
+                    exc, exc_tb = self.cached_result[2]
+                    raise exc.with_traceback(exc_tb)
+                else:
+                    return self.cached_result[0]
+            # We have a previous but differently parametrized fixture instance
+            # so we need to tear it down before creating a new one.
+            self.finish(request)
+            assert self.cached_result is None
+    
+        # Add finalizer to requested fixtures we saved previously.
+        # We make sure to do this after checking for cached value to avoid
+        # adding our finalizer multiple times. (#12135)
+        finalizer = functools.partial(self.finish, request=request)
+        for parent_fixture in requested_fixtures_that_should_finalize_us:
+            parent_fixture.addfinalizer(finalizer)
+    
+        # Register the pytest_fixture_post_finalizer as the first finalizer,
+        # which is executed last.
+>       assert not self._finalizers
+               ^^^^^^^^^^^^^^^^^^^^
+E       AssertionError
+
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:1290: AssertionError
+__________ ERROR at setup of TurnBudget.test_reading_memory_is_cheap ___________
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class '_pytest.runner.CallInfo'>
+func = <function call_and_report.<locals>.<lambda> at 0x720ba566d380>
+when = 'setup'
+reraise = (<class '_pytest.outcomes.Exit'>, <class 'KeyboardInterrupt'>)
+
+    @classmethod
+    def from_call(
+        cls,
+        func: Callable[[], TResult],
+        when: Literal["collect", "setup", "call", "teardown"],
+        reraise: type[BaseException] | tuple[type[BaseException], ...] | None = None,
+    ) -> CallInfo[TResult]:
+        """Call func, wrapping the result in a CallInfo.
+    
+        :param func:
+            The function to call. Called without arguments.
+        :type func: Callable[[], _pytest.runner.TResult]
+        :param when:
+            The phase in which the function is called.
+        :param reraise:
+            Exception or exceptions that shall propagate if raised by the
+            function, instead of being wrapped in the CallInfo.
+        """
+        excinfo = None
+        instant = timing.Instant()
+        try:
+>           result: TResult | None = func()
+                                     ^^^^^^
+
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:361: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:250: in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/pluggy/_caller.py:197: in __call__
+    return self._hookexec(
+../../../../.local/lib/python3.14/site-packages/pluggy/_manager.py:183: in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/logging.py:871: in pytest_runtest_setup
+    yield
+../../../../.local/lib/python3.14/site-packages/_pytest/capture.py:901: in pytest_runtest_setup
+    return (yield)
+            ^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:170: in pytest_runtest_setup
+    item.session._setupstate.setup(item)
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:536: in setup
+    col.setup()
+../../../../.local/lib/python3.14/site-packages/_pytest/unittest.py:246: in setup
+    super().setup()
+../../../../.local/lib/python3.14/site-packages/_pytest/python.py:1801: in setup
+    self._request._fillfixtures()
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:877: in _fillfixtures
+    item.funcargs[argname] = self.getfixturevalue(argname)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:701: in getfixturevalue
+    fixturedef = self._get_active_fixturedef(argname)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:797: in _get_active_fixturedef
+    fixturedef.execute(request=subrequest)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <FixtureDef argname='_unittest_setUpClass_fixture_TurnBudget' scope='class' baseid='tests/test_suite_assistant.py::TurnBudget'>
+request = <SubRequest '_unittest_setUpClass_fixture_TurnBudget' for <TestCaseFunction test_reading_memory_is_cheap>>
+
+    def execute(self, request: SubRequest) -> FixtureValue:
+        """Return the value of this fixture, executing it if not cached."""
+        # Ensure that the dependent fixtures requested by this fixture are loaded.
+        # This needs to be done before checking if we have a cached value, since
+        # if a dependent fixture has their cache invalidated, e.g. due to
+        # parametrization, they finalize themselves and fixtures depending on it
+        # (which will likely include this fixture) setting `self.cached_result = None`.
+        # See #4871
+        requested_fixtures_that_should_finalize_us = []
+        for argname in self.argnames:
+            fixturedef = request._get_active_fixturedef(argname)
+            # Saves requested fixtures in a list so we later can add our finalizer
+            # to them, ensuring that if a requested fixture gets torn down we get torn
+            # down first. This is generally handled by SetupState, but still currently
+            # needed when this fixture is not parametrized but depends on a parametrized
+            # fixture.
+            requested_fixtures_that_should_finalize_us.append(fixturedef)
+    
+        # Check for (and return) cached value/exception.
+        if self.cached_result is not None:
+            request_cache_key = self.cache_key(request)
+            cache_key = self.cached_result[1]
+            try:
+                # Attempt to make a normal == check: this might fail for objects
+                # which do not implement the standard comparison (like numpy arrays -- #6497).
+                cache_hit = bool(request_cache_key == cache_key)
+            except (ValueError, RuntimeError):
+                # If the comparison raises, use 'is' as fallback.
+                cache_hit = request_cache_key is cache_key
+    
+            if cache_hit:
+                if self.cached_result[2] is not None:
+                    exc, exc_tb = self.cached_result[2]
+                    raise exc.with_traceback(exc_tb)
+                else:
+                    return self.cached_result[0]
+            # We have a previous but differently parametrized fixture instance
+            # so we need to tear it down before creating a new one.
+            self.finish(request)
+            assert self.cached_result is None
+    
+        # Add finalizer to requested fixtures we saved previously.
+        # We make sure to do this after checking for cached value to avoid
+        # adding our finalizer multiple times. (#12135)
+        finalizer = functools.partial(self.finish, request=request)
+        for parent_fixture in requested_fixtures_that_should_finalize_us:
+            parent_fixture.addfinalizer(finalizer)
+    
+        # Register the pytest_fixture_post_finalizer as the first finalizer,
+        # which is executed last.
+>       assert not self._finalizers
+               ^^^^^^^^^^^^^^^^^^^^
+E       AssertionError
+
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:1290: AssertionError
+_______ ERROR at setup of TurnBudget.test_rendering_the_prompt_is_cheap ________
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class '_pytest.runner.CallInfo'>
+func = <function call_and_report.<locals>.<lambda> at 0x720ba566c510>
+when = 'setup'
+reraise = (<class '_pytest.outcomes.Exit'>, <class 'KeyboardInterrupt'>)
+
+    @classmethod
+    def from_call(
+        cls,
+        func: Callable[[], TResult],
+        when: Literal["collect", "setup", "call", "teardown"],
+        reraise: type[BaseException] | tuple[type[BaseException], ...] | None = None,
+    ) -> CallInfo[TResult]:
+        """Call func, wrapping the result in a CallInfo.
+    
+        :param func:
+            The function to call. Called without arguments.
+        :type func: Callable[[], _pytest.runner.TResult]
+        :param when:
+            The phase in which the function is called.
+        :param reraise:
+            Exception or exceptions that shall propagate if raised by the
+            function, instead of being wrapped in the CallInfo.
+        """
+        excinfo = None
+        instant = timing.Instant()
+        try:
+>           result: TResult | None = func()
+                                     ^^^^^^
+
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:361: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:250: in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/pluggy/_caller.py:197: in __call__
+    return self._hookexec(
+../../../../.local/lib/python3.14/site-packages/pluggy/_manager.py:183: in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/logging.py:871: in pytest_runtest_setup
+    yield
+../../../../.local/lib/python3.14/site-packages/_pytest/capture.py:901: in pytest_runtest_setup
+    return (yield)
+            ^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:170: in pytest_runtest_setup
+    item.session._setupstate.setup(item)
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:536: in setup
+    col.setup()
+../../../../.local/lib/python3.14/site-packages/_pytest/unittest.py:246: in setup
+    super().setup()
+../../../../.local/lib/python3.14/site-packages/_pytest/python.py:1801: in setup
+    self._request._fillfixtures()
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:877: in _fillfixtures
+    item.funcargs[argname] = self.getfixturevalue(argname)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:701: in getfixturevalue
+    fixturedef = self._get_active_fixturedef(argname)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:797: in _get_active_fixturedef
+    fixturedef.execute(request=subrequest)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <FixtureDef argname='_unittest_setUpClass_fixture_TurnBudget' scope='class' baseid='tests/test_suite_assistant.py::TurnBudget'>
+request = <SubRequest '_unittest_setUpClass_fixture_TurnBudget' for <TestCaseFunction test_rendering_the_prompt_is_cheap>>
+
+    def execute(self, request: SubRequest) -> FixtureValue:
+        """Return the value of this fixture, executing it if not cached."""
+        # Ensure that the dependent fixtures requested by this fixture are loaded.
+        # This needs to be done before checking if we have a cached value, since
+        # if a dependent fixture has their cache invalidated, e.g. due to
+        # parametrization, they finalize themselves and fixtures depending on it
+        # (which will likely include this fixture) setting `self.cached_result = None`.
+        # See #4871
+        requested_fixtures_that_should_finalize_us = []
+        for argname in self.argnames:
+            fixturedef = request._get_active_fixturedef(argname)
+            # Saves requested fixtures in a list so we later can add our finalizer
+            # to them, ensuring that if a requested fixture gets torn down we get torn
+            # down first. This is generally handled by SetupState, but still currently
+            # needed when this fixture is not parametrized but depends on a parametrized
+            # fixture.
+            requested_fixtures_that_should_finalize_us.append(fixturedef)
+    
+        # Check for (and return) cached value/exception.
+        if self.cached_result is not None:
+            request_cache_key = self.cache_key(request)
+            cache_key = self.cached_result[1]
+            try:
+                # Attempt to make a normal == check: this might fail for objects
+                # which do not implement the standard comparison (like numpy arrays -- #6497).
+                cache_hit = bool(request_cache_key == cache_key)
+            except (ValueError, RuntimeError):
+                # If the comparison raises, use 'is' as fallback.
+                cache_hit = request_cache_key is cache_key
+    
+            if cache_hit:
+                if self.cached_result[2] is not None:
+                    exc, exc_tb = self.cached_result[2]
+                    raise exc.with_traceback(exc_tb)
+                else:
+                    return self.cached_result[0]
+            # We have a previous but differently parametrized fixture instance
+            # so we need to tear it down before creating a new one.
+            self.finish(request)
+            assert self.cached_result is None
+    
+        # Add finalizer to requested fixtures we saved previously.
+        # We make sure to do this after checking for cached value to avoid
+        # adding our finalizer multiple times. (#12135)
+        finalizer = functools.partial(self.finish, request=request)
+        for parent_fixture in requested_fixtures_that_should_finalize_us:
+            parent_fixture.addfinalizer(finalizer)
+    
+        # Register the pytest_fixture_post_finalizer as the first finalizer,
+        # which is executed last.
+>       assert not self._finalizers
+               ^^^^^^^^^^^^^^^^^^^^
+E       AssertionError
+
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:1290: AssertionError
+_____ ERROR at setup of PromptBudget.test_every_tool_appears_exactly_once ______
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class 'test_suite_assistant.PromptBudget'>
+
+    @classmethod
+    def setUpClass(cls):
+>       cls.main = load_main()
+                   ^^^^^^^^^^^
+
+tests/test_suite_assistant.py:1126: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_suite_assistant.py:1052: in load_main
+    import main
+main.py:58: in <module>
+    launch_guard.stop_early()
+core/launch_guard.py:114: in stop_early
+    _hand_over_or_refuse(version_message(version))
+core/launch_guard.py:130: in _hand_over_or_refuse
+    refuse(message)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+message = 'Ultron needs Python 3.11, 3.12 or 3.13. This interpreter is 3.14.\n\nTwo ways that work:\n  1. double-click run.bat  ...run.bat uses)\n\nrun.bat installs the right Python itself if none is present. Nothing outside\nthis folder is changed.'
+
+    def refuse(message: str) -> None:
+        """Stop, with the message as the reason.
+    
+        ``SystemExit`` given a string prints that string and exits without a traceback, which is
+        exactly what a person needs. Nothing is printed from this module: it is a library, and a
+        library that prints is a library that is heard in places it was never meant to speak.
+        """
+>       raise SystemExit(message)
+E       SystemExit: Ultron needs Python 3.11, 3.12 or 3.13. This interpreter is 3.14.
+E       
+E       Two ways that work:
+E         1. double-click run.bat                 (builds .venv, installs, starts)
+E         2. .venv\Scripts\python.exe main.py     (the same Python run.bat uses)
+E       
+E       run.bat installs the right Python itself if none is present. Nothing outside
+E       this folder is changed.
+
+core/launch_guard.py:103: SystemExit
+_____ ERROR at setup of PromptBudget.test_no_placeholder_is_left_unfilled ______
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class '_pytest.runner.CallInfo'>
+func = <function call_and_report.<locals>.<lambda> at 0x720ba566d6f0>
+when = 'setup'
+reraise = (<class '_pytest.outcomes.Exit'>, <class 'KeyboardInterrupt'>)
+
+    @classmethod
+    def from_call(
+        cls,
+        func: Callable[[], TResult],
+        when: Literal["collect", "setup", "call", "teardown"],
+        reraise: type[BaseException] | tuple[type[BaseException], ...] | None = None,
+    ) -> CallInfo[TResult]:
+        """Call func, wrapping the result in a CallInfo.
+    
+        :param func:
+            The function to call. Called without arguments.
+        :type func: Callable[[], _pytest.runner.TResult]
+        :param when:
+            The phase in which the function is called.
+        :param reraise:
+            Exception or exceptions that shall propagate if raised by the
+            function, instead of being wrapped in the CallInfo.
+        """
+        excinfo = None
+        instant = timing.Instant()
+        try:
+>           result: TResult | None = func()
+                                     ^^^^^^
+
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:361: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:250: in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/pluggy/_caller.py:197: in __call__
+    return self._hookexec(
+../../../../.local/lib/python3.14/site-packages/pluggy/_manager.py:183: in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/logging.py:871: in pytest_runtest_setup
+    yield
+../../../../.local/lib/python3.14/site-packages/_pytest/capture.py:901: in pytest_runtest_setup
+    return (yield)
+            ^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:170: in pytest_runtest_setup
+    item.session._setupstate.setup(item)
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:536: in setup
+    col.setup()
+../../../../.local/lib/python3.14/site-packages/_pytest/unittest.py:246: in setup
+    super().setup()
+../../../../.local/lib/python3.14/site-packages/_pytest/python.py:1801: in setup
+    self._request._fillfixtures()
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:877: in _fillfixtures
+    item.funcargs[argname] = self.getfixturevalue(argname)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:701: in getfixturevalue
+    fixturedef = self._get_active_fixturedef(argname)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:797: in _get_active_fixturedef
+    fixturedef.execute(request=subrequest)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <FixtureDef argname='_unittest_setUpClass_fixture_PromptBudget' scope='class' baseid='tests/test_suite_assistant.py::PromptBudget'>
+request = <SubRequest '_unittest_setUpClass_fixture_PromptBudget' for <TestCaseFunction test_no_placeholder_is_left_unfilled>>
+
+    def execute(self, request: SubRequest) -> FixtureValue:
+        """Return the value of this fixture, executing it if not cached."""
+        # Ensure that the dependent fixtures requested by this fixture are loaded.
+        # This needs to be done before checking if we have a cached value, since
+        # if a dependent fixture has their cache invalidated, e.g. due to
+        # parametrization, they finalize themselves and fixtures depending on it
+        # (which will likely include this fixture) setting `self.cached_result = None`.
+        # See #4871
+        requested_fixtures_that_should_finalize_us = []
+        for argname in self.argnames:
+            fixturedef = request._get_active_fixturedef(argname)
+            # Saves requested fixtures in a list so we later can add our finalizer
+            # to them, ensuring that if a requested fixture gets torn down we get torn
+            # down first. This is generally handled by SetupState, but still currently
+            # needed when this fixture is not parametrized but depends on a parametrized
+            # fixture.
+            requested_fixtures_that_should_finalize_us.append(fixturedef)
+    
+        # Check for (and return) cached value/exception.
+        if self.cached_result is not None:
+            request_cache_key = self.cache_key(request)
+            cache_key = self.cached_result[1]
+            try:
+                # Attempt to make a normal == check: this might fail for objects
+                # which do not implement the standard comparison (like numpy arrays -- #6497).
+                cache_hit = bool(request_cache_key == cache_key)
+            except (ValueError, RuntimeError):
+                # If the comparison raises, use 'is' as fallback.
+                cache_hit = request_cache_key is cache_key
+    
+            if cache_hit:
+                if self.cached_result[2] is not None:
+                    exc, exc_tb = self.cached_result[2]
+                    raise exc.with_traceback(exc_tb)
+                else:
+                    return self.cached_result[0]
+            # We have a previous but differently parametrized fixture instance
+            # so we need to tear it down before creating a new one.
+            self.finish(request)
+            assert self.cached_result is None
+    
+        # Add finalizer to requested fixtures we saved previously.
+        # We make sure to do this after checking for cached value to avoid
+        # adding our finalizer multiple times. (#12135)
+        finalizer = functools.partial(self.finish, request=request)
+        for parent_fixture in requested_fixtures_that_should_finalize_us:
+            parent_fixture.addfinalizer(finalizer)
+    
+        # Register the pytest_fixture_post_finalizer as the first finalizer,
+        # which is executed last.
+>       assert not self._finalizers
+               ^^^^^^^^^^^^^^^^^^^^
+E       AssertionError
+
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:1290: AssertionError
+_ ERROR at setup of PromptBudget.test_the_assembled_prompt_stays_inside_its_budget _
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+cls = <class '_pytest.runner.CallInfo'>
+func = <function call_and_report.<locals>.<lambda> at 0x720ba4478250>
+when = 'setup'
+reraise = (<class '_pytest.outcomes.Exit'>, <class 'KeyboardInterrupt'>)
+
+    @classmethod
+    def from_call(
+        cls,
+        func: Callable[[], TResult],
+        when: Literal["collect", "setup", "call", "teardown"],
+        reraise: type[BaseException] | tuple[type[BaseException], ...] | None = None,
+    ) -> CallInfo[TResult]:
+        """Call func, wrapping the result in a CallInfo.
+    
+        :param func:
+            The function to call. Called without arguments.
+        :type func: Callable[[], _pytest.runner.TResult]
+        :param when:
+            The phase in which the function is called.
+        :param reraise:
+            Exception or exceptions that shall propagate if raised by the
+            function, instead of being wrapped in the CallInfo.
+        """
+        excinfo = None
+        instant = timing.Instant()
+        try:
+>           result: TResult | None = func()
+                                     ^^^^^^
+
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:361: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:250: in <lambda>
+    lambda: runtest_hook(item=item, **kwds),
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/pluggy/_caller.py:197: in __call__
+    return self._hookexec(
+../../../../.local/lib/python3.14/site-packages/pluggy/_manager.py:183: in _hookexec
+    return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/logging.py:871: in pytest_runtest_setup
+    yield
+../../../../.local/lib/python3.14/site-packages/_pytest/capture.py:901: in pytest_runtest_setup
+    return (yield)
+            ^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:170: in pytest_runtest_setup
+    item.session._setupstate.setup(item)
+../../../../.local/lib/python3.14/site-packages/_pytest/runner.py:536: in setup
+    col.setup()
+../../../../.local/lib/python3.14/site-packages/_pytest/unittest.py:246: in setup
+    super().setup()
+../../../../.local/lib/python3.14/site-packages/_pytest/python.py:1801: in setup
+    self._request._fillfixtures()
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:877: in _fillfixtures
+    item.funcargs[argname] = self.getfixturevalue(argname)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:701: in getfixturevalue
+    fixturedef = self._get_active_fixturedef(argname)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:797: in _get_active_fixturedef
+    fixturedef.execute(request=subrequest)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <FixtureDef argname='_unittest_setUpClass_fixture_PromptBudget' scope='class' baseid='tests/test_suite_assistant.py::PromptBudget'>
+request = <SubRequest '_unittest_setUpClass_fixture_PromptBudget' for <TestCaseFunction test_the_assembled_prompt_stays_inside_its_budget>>
+
+    def execute(self, request: SubRequest) -> FixtureValue:
+        """Return the value of this fixture, executing it if not cached."""
+        # Ensure that the dependent fixtures requested by this fixture are loaded.
+        # This needs to be done before checking if we have a cached value, since
+        # if a dependent fixture has their cache invalidated, e.g. due to
+        # parametrization, they finalize themselves and fixtures depending on it
+        # (which will likely include this fixture) setting `self.cached_result = None`.
+        # See #4871
+        requested_fixtures_that_should_finalize_us = []
+        for argname in self.argnames:
+            fixturedef = request._get_active_fixturedef(argname)
+            # Saves requested fixtures in a list so we later can add our finalizer
+            # to them, ensuring that if a requested fixture gets torn down we get torn
+            # down first. This is generally handled by SetupState, but still currently
+            # needed when this fixture is not parametrized but depends on a parametrized
+            # fixture.
+            requested_fixtures_that_should_finalize_us.append(fixturedef)
+    
+        # Check for (and return) cached value/exception.
+        if self.cached_result is not None:
+            request_cache_key = self.cache_key(request)
+            cache_key = self.cached_result[1]
+            try:
+                # Attempt to make a normal == check: this might fail for objects
+                # which do not implement the standard comparison (like numpy arrays -- #6497).
+                cache_hit = bool(request_cache_key == cache_key)
+            except (ValueError, RuntimeError):
+                # If the comparison raises, use 'is' as fallback.
+                cache_hit = request_cache_key is cache_key
+    
+            if cache_hit:
+                if self.cached_result[2] is not None:
+                    exc, exc_tb = self.cached_result[2]
+                    raise exc.with_traceback(exc_tb)
+                else:
+                    return self.cached_result[0]
+            # We have a previous but differently parametrized fixture instance
+            # so we need to tear it down before creating a new one.
+            self.finish(request)
+            assert self.cached_result is None
+    
+        # Add finalizer to requested fixtures we saved previously.
+        # We make sure to do this after checking for cached value to avoid
+        # adding our finalizer multiple times. (#12135)
+        finalizer = functools.partial(self.finish, request=request)
+        for parent_fixture in requested_fixtures_that_should_finalize_us:
+            parent_fixture.addfinalizer(finalizer)
+    
+        # Register the pytest_fixture_post_finalizer as the first finalizer,
+        # which is executed last.
+>       assert not self._finalizers
+               ^^^^^^^^^^^^^^^^^^^^
+E       AssertionError
+
+../../../../.local/lib/python3.14/site-packages/_pytest/fixtures.py:1290: AssertionError
+=================================== FAILURES ===================================
+_ TheLauncherAsksFirst.test_the_check_runs_before_the_fast_path_that_returns_early _
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+self = <test_boot_guard.TheLauncherAsksFirst testMethod=test_the_check_runs_before_the_fast_path_that_returns_early>
+
+    def test_the_check_runs_before_the_fast_path_that_returns_early(self):
+        prefix = Path(self._temp.name) / "venv"
+        prefix.mkdir()
+        requirements = self.project / "requirements.txt"
+        requirements.write_text("requests\n", encoding="utf-8")
+        with mock.patch.object(bootstrap, "ROOT", self.project):
+            (prefix / bootstrap.MARKER_NAME).write_text(bootstrap.ready_marker(requirements),
+                                                        encoding="ascii")
+            with mock.patch.object(sys, "prefix", str(prefix)), \
+                 mock.patch.object(bootstrap, "check_the_last_self_change") as check:
+                code = bootstrap.main([])
+>       self.assertEqual(code, 0, "this is the launch that skips the install")
+E       AssertionError: 1 != 0 : this is the launch that skips the install
+
+tests/test_boot_guard.py:678: AssertionError
+----------------------------- Captured stdout call -----------------------------
+This launcher supports Python 3.11 to 3.13; this environment is 3.14.
+Delete the .venv folder, install 64-bit Python 3.12, run run.bat again.
+_ RoutingRuntimeTests.test_gemini_live_records_priced_usage_and_announces_the_cap _
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+self = <test_routing_runtime.RoutingRuntimeTests testMethod=test_gemini_live_records_priced_usage_and_announces_the_cap>
+
+    def test_gemini_live_records_priced_usage_and_announces_the_cap(self):
+        # Importing sounddevice initialises PortAudio. The usage callback does not
+        # use audio hardware, so keep this host integration test headless.
+        with mock.patch.dict(sys.modules, {"sounddevice": ModuleType("sounddevice")}):
+>           from main import JarvisLive
+
+tests/test_routing_runtime.py:122: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+main.py:58: in <module>
+    launch_guard.stop_early()
+core/launch_guard.py:114: in stop_early
+    _hand_over_or_refuse(version_message(version))
+core/launch_guard.py:130: in _hand_over_or_refuse
+    refuse(message)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+message = 'Ultron needs Python 3.11, 3.12 or 3.13. This interpreter is 3.14.\n\nTwo ways that work:\n  1. double-click run.bat  ...run.bat uses)\n\nrun.bat installs the right Python itself if none is present. Nothing outside\nthis folder is changed.'
+
+    def refuse(message: str) -> None:
+        """Stop, with the message as the reason.
+    
+        ``SystemExit`` given a string prints that string and exits without a traceback, which is
+        exactly what a person needs. Nothing is printed from this module: it is a library, and a
+        library that prints is a library that is heard in places it was never meant to speak.
+        """
+>       raise SystemExit(message)
+E       SystemExit: Ultron needs Python 3.11, 3.12 or 3.13. This interpreter is 3.14.
+E       
+E       Two ways that work:
+E         1. double-click run.bat                 (builds .venv, installs, starts)
+E         2. .venv\Scripts\python.exe main.py     (the same Python run.bat uses)
+E       
+E       run.bat installs the right Python itself if none is present. Nothing outside
+E       this folder is changed.
+
+core/launch_guard.py:103: SystemExit
+___________ NoWorkPerCall.test_the_transcript_regex_is_compiled_once ___________
+[gw0] linux -- Python 3.14.4 /usr/bin/python3
+
+self = <test_suite_assistant.NoWorkPerCall testMethod=test_the_transcript_regex_is_compiled_once>
+
+    def test_the_transcript_regex_is_compiled_once(self):
+>       main = load_main()
+               ^^^^^^^^^^^
+
+tests/test_suite_assistant.py:1176: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_suite_assistant.py:1052: in load_main
+    import main
+main.py:58: in <module>
+    launch_guard.stop_early()
+core/launch_guard.py:114: in stop_early
+    _hand_over_or_refuse(version_message(version))
+core/launch_guard.py:130: in _hand_over_or_refuse
+    refuse(message)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+message = 'Ultron needs Python 3.11, 3.12 or 3.13. This interpreter is 3.14.\n\nTwo ways that work:\n  1. double-click run.bat  ...run.bat uses)\n\nrun.bat installs the right Python itself if none is present. Nothing outside\nthis folder is changed.'
+
+    def refuse(message: str) -> None:
+        """Stop, with the message as the reason.
+    
+        ``SystemExit`` given a string prints that string and exits without a traceback, which is
+        exactly what a person needs. Nothing is printed from this module: it is a library, and a
+        library that prints is a library that is heard in places it was never meant to speak.
+        """
+>       raise SystemExit(message)
+E       SystemExit: Ultron needs Python 3.11, 3.12 or 3.13. This interpreter is 3.14.
+E       
+E       Two ways that work:
+E         1. double-click run.bat                 (builds .venv, installs, starts)
+E         2. .venv\Scripts\python.exe main.py     (the same Python run.bat uses)
+E       
+E       run.bat installs the right Python itself if none is present. Nothing outside
+E       this folder is changed.
+
+core/launch_guard.py:103: SystemExit
+=============================== warnings summary ===============================
+../../../../../../usr/lib/python3/dist-packages/gi/overrides/__init__.py:159
+  /usr/lib/python3/dist-packages/gi/overrides/__init__.py:159: PyGIDeprecationWarning: GLib.unix_signal_add_full is deprecated; use GLibUnix.signal_add_full instead
+    value = getattr(proxy, attr)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_boot_guard.py::TheLauncherAsksFirst::test_the_check_runs_before_the_fast_path_that_returns_early - AssertionError: 1 != 0 : this is the launch that skips the install
+FAILED tests/test_routing_runtime.py::RoutingRuntimeTests::test_gemini_live_records_priced_usage_and_announces_the_cap - SystemExit: Ultron needs Python 3.11, 3.12 or 3.13. This interpreter is 3.14.
+
+Two ways that work:
+  1. double-click run.bat                 (builds .venv, installs, starts)
+  2. .venv\Scripts\python.exe main.py     (the same Python run.bat uses)
+
+run.bat installs the right Python itself if none is present. Nothing outside
+this folder is changed.
+FAILED tests/test_suite_assistant.py::NoWorkPerCall::test_the_transcript_regex_is_compiled_once - SystemExit: Ultron needs Python 3.11, 3.12 or 3.13. This interpreter is 3.14.
+
+Two ways that work:
+  1. double-click run.bat                 (builds .venv, installs, starts)
+  2. .venv\Scripts\python.exe main.py     (the same Python run.bat uses)
+
+run.bat installs the right Python itself if none is present. Nothing outside
+this folder is changed.
+ERROR tests/test_expression.py::AvatarIntegrationTests::test_a_smile_reaches_the_paint_state - ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+ERROR tests/test_expression.py::AvatarIntegrationTests::test_concern_furrows_the_brow - ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+ERROR tests/test_expression.py::AvatarIntegrationTests::test_it_returns_to_neutral_when_the_tag_is_dropped - ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+ERROR tests/test_expression.py::AvatarIntegrationTests::test_junk_input_cannot_break_the_render_loop - ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+ERROR tests/test_expression.py::AvatarIntegrationTests::test_no_expression_keeps_the_old_behaviour - ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+ERROR tests/test_expression.py::AvatarIntegrationTests::test_speech_still_closes_the_mouth_with_an_expression_on - ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+ERROR tests/test_expression.py::AvatarIntegrationTests::test_surprise_opens_the_lids - ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+ERROR tests/test_expression.py::AvatarIntegrationTests::test_the_animation_does_not_depend_on_the_frame_rate - ImportError: libEGL.so.1: cannot open shared object file: No such file or directory
+ERROR tests/test_suite_assistant.py::TurnBudget::test_describing_every_tool_is_cheap - SystemExit: Ultron needs Python 3.11, 3.12 or 3.13. This interpreter is 3.14.
+
+Two ways that work:
+  1. double-click run.bat                 (builds .venv, installs, starts)
+  2. .venv\Scripts\python.exe main.py     (the same Python run.bat uses)
+
+run.bat installs the right Python itself if none is present. Nothing outside
+this folder is changed.
+ERROR tests/test_suite_assistant.py::TurnBudget::test_policy_classification_of_every_tool_is_cheap - AssertionError
+ERROR tests/test_suite_assistant.py::TurnBudget::test_reading_memory_is_cheap - AssertionError
+ERROR tests/test_suite_assistant.py::TurnBudget::test_rendering_the_prompt_is_cheap - AssertionError
+ERROR tests/test_suite_assistant.py::PromptBudget::test_every_tool_appears_exactly_once - SystemExit: Ultron needs Python 3.11, 3.12 or 3.13. This interpreter is 3.14.
+
+Two ways that work:
+  1. double-click run.bat                 (builds .venv, installs, starts)
+  2. .venv\Scripts\python.exe main.py     (the same Python run.bat uses)
+
+run.bat installs the right Python itself if none is present. Nothing outside
+this folder is changed.
+ERROR tests/test_suite_assistant.py::PromptBudget::test_no_placeholder_is_left_unfilled - AssertionError
+ERROR tests/test_suite_assistant.py::PromptBudget::test_the_assembled_prompt_stays_inside_its_budget - AssertionError
+3 failed, 2939 passed, 55 skipped, 1 warning, 15 errors, 1973 subtests passed in 128.56s (0:02:08)

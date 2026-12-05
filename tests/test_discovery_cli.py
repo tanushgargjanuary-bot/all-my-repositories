@@ -4,7 +4,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, redirect_stderr
 from unittest.mock import patch
 
 from odp_core.cli import main
@@ -205,8 +205,8 @@ class DiscoveryCliTests(unittest.TestCase):
             ]
             with patch.dict(os.environ, {"ODP_GITHUB_WRITE_TOKEN": "write-secret"}):
                 with patch("odp_core.cli.GitHubPullRequestAdapter") as publisher:
-                    with self.assertRaises(ValueError):
-                        main(args + ["--confirm", "yes"])
+                    with redirect_stderr(io.StringIO()):
+                        self.assertEqual(main(args + ["--confirm", "yes"]), 2)
                     publisher.assert_not_called()
                     publisher.return_value.publish_approved_proposal.return_value = {
                         "repository": "owner/demo", "branch": "odp/test",

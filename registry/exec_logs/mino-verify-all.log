@@ -1,0 +1,16 @@
+SLF4J(W): No SLF4J providers were found.
+SLF4J(W): Defaulting to no-operation (NOP) logger implementation
+SLF4J(W): See https://www.slf4j.org/codes.html#noProviders for further details.
+schematics/:
+total 12
+drwxr-xr-x  2 runner runner 4096 Dec  4 17:11 .
+drwxr-xr-x 10 runner runner 4096 Dec  4 17:11 ..
+-rw-r--r--  1 runner runner  380 Dec  4 17:11 README.md
+
+scripts/:
+total 24
+drwxr-xr-x  2 runner runner 4096 Dec  4 17:11 .
+drwxr-xr-x 10 runner runner 4096 Dec  4 17:11 ..
+-rw-r--r--  1 runner runner 1051 Dec  4 17:11 check-staging-logs.ps1
+-rw-r--r--  1 runner runner 6592 Dec  4 17:11 ci-server-smoke.sh
+-rw-r--r--  1 runner runner  853 Dec  4 17:11 cleanup.sh

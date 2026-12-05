@@ -1,0 +1,22 @@
+?? raw_exec.log
+total 100
+drwxr-xr-x 9 runner runner  4096 Dec  4 15:45 .
+drwxr-xr-x 4 runner runner  4096 Dec  4 15:45 ..
+drwxr-xr-x 7 runner runner  4096 Dec  4 15:45 .git
+drwxr-xr-x 3 runner runner  4096 Dec  4 15:45 .github
+-rw-r--r-- 1 runner runner   118 Dec  4 15:45 .gitignore
+-rw-r--r-- 1 runner runner  3893 Dec  4 15:45 AGENTS.md
+-rw-r--r-- 1 runner runner  5754 Dec  4 15:45 CHANGELOG.md
+-rw-r--r-- 1 runner runner   823 Dec  4 15:45 LICENSE
+-rw-r--r-- 1 runner runner 19327 Dec  4 15:45 README.md
+-rw-r--r-- 1 runner runner  2822 Dec  4 15:45 RELEASING.md
+-rw-r--r-- 1 runner runner  3467 Dec  4 15:45 SECURITY.md
+drwxr-xr-x 2 runner runner  4096 Dec  4 15:45 bin
+drwxr-xr-x 2 runner runner  4096 Dec  4 15:45 docs
+-rwxr-xr-x 1 runner runner  2194 Dec  4 15:45 install.sh
+-rw-r--r-- 1 runner runner   684 Dec  4 15:45 pyproject.toml
+-rw-r--r-- 1 runner runner    16 Dec  4 15:45 raw_exec.log
+drwxr-xr-x 2 runner runner  4096 Dec  4 15:45 scripts
+drwxr-xr-x 3 runner runner  4096 Dec  4 15:45 src
+drwxr-xr-x 2 runner runner  4096 Dec  4 15:45 tests
+-rwxr-xr-x 1 runner runner   901 Dec  4 15:45 uninstall.sh
