@@ -79,7 +79,19 @@ If the goal is genuinely fewer repositories to maintain, do it in this order:
 5. **Do one repository first, and live with it for a week** before doing the
    second. Merges are the one change here that is expensive to undo.
 
-## 5. Recommendation
+## 5. There is a version that is a genuine upgrade
+
+See `docs/WORKSPACE_UPGRADE.md`. Almost all the control you get from a monorepo
+comes from layout and tooling, not from shared history: one place to grep, one
+view of every project's state, one standard enforced everywhere, cross-project
+answers. The workspace tool provides that while each project keeps its own
+identity, visibility and history — and it makes the public/private split explicit
+in a reviewable file instead of impossible.
+
+Only *atomic cross-project commits* need a real merge, and only for tightly
+coupled pairs. That is one feature, not the package.
+
+## 6. Recommendation
 
 - **Keep the hub model.** It already exists and it is the right shape.
 - **Do not merge the code.** The visibility split makes it a downgrade.

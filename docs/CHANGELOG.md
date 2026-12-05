@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-05 — The workspace model: monorepo control without the merge
+
+The owner pushed back on "a merge is a downgrade", and was right that the want
+behind it — control over everything in one place — is real. The answer was
+incomplete, not wrong: most of that control comes from layout and tooling, not
+from shared history.
+
+- `tools/workspace.py`: `manifest` records every project (visibility, owner,
+  notes) in a reviewable file; `status` gives one table of branch, uncommitted
+  files, drift against the remote, CI, `AGENTS.md` and visibility, with
+  `--strict` as a gate; `grep` searches every project at once and says which one
+  each hit belongs to. Degrades safely: a non-repo folder, a broken `.git` and a
+  corrupt manifest are reported, never fatal.
+- `docs/WORKSPACE_UPGRADE.md`: the eight things "more control" means, which one of
+  them actually needs a merge, and the path to the dashboard and cross-project
+  answers that a merged repo could not do at all.
+- `docs/MONOREPO_DECISION.md`: corrected to point at the upgrade version rather
+  than implying the idea had no good form.
+- Tests: 320 -> 338.
+
 ## 2026-12-05 — Capability tracker, channel design, monorepo decision
 
 - `tools/capability_tracker.py`: derives a program's capabilities from its files
