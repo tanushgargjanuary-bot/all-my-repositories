@@ -17,6 +17,7 @@ Use this page to find the correct source of project context. The source code and
 | [Independent review prompt: monorepo](DECISION_PROMPT_MONOREPO.md) | You want a second model (no prior context) to judge the monorepo call. Self-contained brief, copy-paste ready. |
 | [What the independent review changed](MONOREPO_REVIEW_GEMINI.md) | The verdict received, the two gaps it exposed (auto-discovery, maintenance), and where the review itself was wrong. |
 | [Checking tools: what was run, what it found](CHECKING_TOOLS.md) | Eleven tools measured on this repo, with findings, rejections and the priority order. |
+| [ULTRON blueprint v1.1 readiness review](ULTRON_BLUEPRINT_V1_1_REVIEW.md) | Before writing any code from the frozen blueprint: 7 contradictions that block Phase 1, the corrected SQL, and the amended gate wording. |
 | [Publishing the modpack as one download](MODPACK_RELEASE.md) | "Why is there no release for the modpack, and how do people download the whole pack?" Explains the prerelease flag and the two honest pack shapes (link vs bundle). |
 | [Workflow hardening: the full ledger](WORKFLOW_HARDENING.md) | Every scanner run, what each round found, and the one manual step left (create the `fleet` environment). |
 | [GitHub security findings in plain words](SECURITY_FINDINGS_EXPLAINED.md) | What `template-injection`, `unpinned-uses` and `artipacked` mean, and why a private repo still needs them fixed. |
