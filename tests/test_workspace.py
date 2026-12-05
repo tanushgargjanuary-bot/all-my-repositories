@@ -211,5 +211,137 @@ class OutputTests(unittest.TestCase):
                                                                      pathlib.Path("/tmp")))
 
 
+class FakeRun:
+    """Stand-in for a finished `gh` call: the tests never touch the network."""
+
+    def __init__(self, returncode=0, stdout="", stderr=""):
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+
+def gh_reply(payload: list[dict]):
+    import json as _json
+    body = _json.dumps(payload)
+    return lambda args: FakeRun(0, body, "")
+
+
+def no_gh(args):
+    raise FileNotFoundError("gh is not installed")
+
+
+@unittest.skipUnless(HAS_GIT, "git is required")
+class SyncTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+
+    def make_remote_repo(self, name: str) -> None:
+        make_repo(self.root / name)
+        git(self.root / name, "remote", "add", "origin",
+            f"https://github.com/someowner/{name}.git")
+
+    def test_github_is_the_source_of_visibility_and_size(self):
+        self.make_remote_repo("alpha")
+        run = gh_reply([
+            {"name": "alpha", "isPrivate": True, "diskUsage": 2048,
+             "pushedAt": "2026-12-01T00:00:00Z", "description": "a tool"},
+            {"name": "unrelated", "isPrivate": False, "diskUsage": 1,
+             "pushedAt": "2026-12-01T00:00:00Z", "description": ""},
+        ])
+        manifest, summary = workspace.sync(self.root, run=run)
+        entry = manifest["projects"][0]
+        self.assertEqual(manifest["source"], "github")
+        self.assertEqual(entry["visibility"], "private")
+        self.assertEqual(entry["size_kb"], 2048)
+        self.assertEqual(entry["notes"], "a tool")
+        self.assertIn("matched a GitHub repository", summary)
+
+    def test_an_empty_repository_list_is_unknown_not_none(self):
+        """`gh` with no usable auth answers [] and exit 0. That must not be a fact."""
+        self.make_remote_repo("alpha")
+        manifest, summary = workspace.sync(self.root, run=gh_reply([]))
+        entry = manifest["projects"][0]
+        self.assertEqual(manifest["source"], "local")
+        self.assertEqual(entry["visibility"], "undeclared")
+        self.assertIn("treated as unknown", summary)
+
+    def test_missing_gh_still_writes_a_usable_manifest(self):
+        self.make_remote_repo("alpha")
+        manifest, _ = workspace.sync(self.root, run=no_gh)
+        self.assertEqual(len(manifest["projects"]), 1)
+        self.assertEqual(manifest["projects"][0]["visibility"], "undeclared")
+
+    def test_a_failing_gh_is_reported_not_hidden(self):
+        self.make_remote_repo("alpha")
+        run = lambda args: FakeRun(1, "", "gh: not logged in")   # noqa: E731
+        manifest, summary = workspace.sync(self.root, run=run)
+        self.assertIn("not logged in", summary)
+        self.assertEqual(manifest["source"], "local")
+
+    def test_the_owner_is_read_from_the_remotes(self):
+        self.make_remote_repo("alpha")
+        self.make_remote_repo("beta")
+        self.assertEqual(workspace.owner_from_remotes(self.root), "someowner")
+
+    def test_human_fields_and_a_rename_are_preserved(self):
+        self.make_remote_repo("alpha")
+        (self.root / "manifest.json").write_text(json.dumps({"projects": [
+            {"path": "alpha", "owner": "me", "notes": "keep me",
+             "visibility": "private"}]}), encoding="utf-8")
+        manifest, _ = workspace.sync(self.root, run=gh_reply([]))
+        entry = manifest["projects"][0]
+        self.assertEqual(entry["owner"], "me")
+        self.assertEqual(entry["notes"], "keep me")
+        self.assertEqual(entry["visibility"], "private")
+
+    def test_stale_is_computed_from_the_last_push(self):
+        self.make_remote_repo("alpha")
+        run = gh_reply([{"name": "alpha", "isPrivate": False, "diskUsage": 1,
+                         "pushedAt": "2020-01-01T00:00:00Z", "description": ""}])
+        workspace.sync(self.root, run=run)
+        project = workspace.discover(self.root,
+                                     json.loads((self.root / "manifest.json").read_text()))[0]
+        self.assertTrue(project.stale)
+        self.assertTrue(any("no push in" in note for note in project.notes))
+
+    def test_a_recent_push_is_not_stale(self):
+        self.make_remote_repo("alpha")
+        run = gh_reply([{"name": "alpha", "isPrivate": False, "diskUsage": 1,
+                         "pushedAt": "2026-12-01T00:00:00Z", "description": ""}])
+        workspace.sync(self.root, run=run)
+        project = workspace.discover(self.root,
+                                     json.loads((self.root / "manifest.json").read_text()))[0]
+        self.assertFalse(project.stale)
+
+
+
+class RepoKeyTests(unittest.TestCase):
+    def test_urls_and_names_reduce_to_one_key(self):
+        for url in ("https://github.com/someowner/Alpha.git",
+                    "git@github.com:someowner/Alpha.git",
+                    "https://github.com/someowner/Alpha",
+                    "Alpha"):
+            self.assertEqual(workspace.repo_key(url), "alpha")
+
+    def test_an_empty_remote_has_no_key(self):
+        self.assertEqual(workspace.repo_key(""), "")
+
+
+class AgeTests(unittest.TestCase):
+    def test_a_missing_timestamp_has_no_age(self):
+        self.assertIsNone(workspace._days_since(""))
+
+    def test_an_unreadable_timestamp_has_no_age(self):
+        self.assertIsNone(workspace._days_since("not a date"))
+
+    def test_a_naive_timestamp_is_read_as_utc_not_dropped(self):
+        self.assertIsNotNone(workspace._days_since("2020-01-01T00:00:00"))
+
+    def test_a_future_timestamp_is_not_negative(self):
+        self.assertEqual(workspace._days_since("2999-01-01T00:00:00Z"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
