@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-05 — Rust port triage tool and plan
+
+- `tools/rust_port_candidates.py`: `scan` classifies every Python function as a
+  Rust candidate or not (loops, nesting, arithmetic, call frequency) and marks
+  hard blockers (`!`) that cannot be ported around — GUI calls, dynamic lookups,
+  async, generators — separately from costs. `time` measures a function for real,
+  because static triage must never be the final word on performance.
+- Scanning 885 functions in Ultron's `core/` takes ~1 s; the first version took
+  118 s because call-site counting was quadratic.
+- `docs/RUST_PORT_PLAN.md`: the five-step procedure with a real, measured example,
+  including its honest conclusion (the best candidate is not a bottleneck, so do
+  not port it), the PyO3 pattern, and why the Python body must stay.
+- No Rust was compiled: the sandbox has no toolchain. The Rust shown is marked
+  untested rather than presented as working.
+- Tests: 293 -> 306.
+
 ## 2026-12-05 — Mistake catalogue, repo vetting, Roamies drawing brief
 
 - `docs/MISTAKE_CATALOGUE.md`: 28 mistakes in six classes (instruction handling,

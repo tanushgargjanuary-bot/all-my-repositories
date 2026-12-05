@@ -253,3 +253,21 @@ Ultron is a different repository, and this is a plan, not an implementation.
 The next step is a feature brief in Ultron, measured against what it already has
 (`custom_jarvis/` already contains ink/pen drawing code, and `core/avatar_mesh.py`
 handles the avatar, so some of this may exist in a different form).
+
+
+---
+
+## 11. The "rewrite it in Rust" question
+
+See `docs/RUST_PORT_PLAN.md` for the full procedure and a measured example.
+Short version:
+
+- A general Python → Rust translator does not work and cannot be made to work
+  cheaply: Rust needs ownership and types that Python never records.
+- What works is moving **one measured hot spot** to a small Rust library called
+  from Python, keeping the Python version as the reference and fallback.
+- Run over Ultron's `core/`: 885 functions, 68 triage as portable, and the best
+  pure candidate turned out to be **0.57 ms per call** — not a bottleneck.
+  The correct outcome of that measurement is "do not port it".
+- No Rust was compiled for this repository: the sandbox has no toolchain and
+  cannot download one. The Rust in `RUST_PORT_PLAN.md` is marked as untested.

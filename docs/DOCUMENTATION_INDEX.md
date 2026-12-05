@@ -11,6 +11,7 @@ Use this page to find the correct source of project context. The source code and
 | [Mistake catalogue](MISTAKE_CATALOGUE.md) | Common and less common mistakes, the trap behind each, and the action that avoids it. Read before any risky change. |
 | [Vetting a repository](REPO_VETTING.md) | "This repo looks amazing" — the four questions that decide it. |
 | [Agent mistake log](AGENT_MISTAKE_LOG.md) | **Before removing or replacing anything the owner did not explicitly name.** Root causes and general rules from real mistakes. |
+| [Rust port plan](RUST_PORT_PLAN.md) | Moving a measured hot spot to Rust, without rewriting the program. |
 | [Ultron review and Roamies](ULTRON_REVIEW.md) | Ultron's true state, harder testing, and what can safely be taken from Roamies. |
 | [Running it on Windows](WINDOWS.md) | Working on a Windows machine and using the converter there. |
 | [Converter web app and free hosting](CONVERTER_WEB_APP.md) | Running or publishing the drag-and-drop `.deb` → Arch converter. |
