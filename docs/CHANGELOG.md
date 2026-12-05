@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-05 — Eleven checking tools, measured rather than recommended
+
+Every candidate was run against this checkout. The full ledger, with findings and
+rejections, is `docs/CHECKING_TOOLS.md`.
+
+- **Best find: `zizmor` (GitHub Actions).** 35 `template-injection`, 24
+  `unpinned-uses`, 20 `artipacked`, 5 `excessive-permissions`. Concrete case:
+  `batch-fleet.yml:27` interpolates `inputs.repos` straight into a shell command;
+  `code-review.yml:43` writes a user-controlled value into a *path*. Not fixed in
+  this change — 10 of 11 workflows are owner-dispatched and each fix is separate —
+  but recorded as the next task with severity order.
+- **Two real fixes from `bandit`:** `odp serve` and `serve_portfolio` bound to
+  `0.0.0.0` by default (a single-user tool reachable from every device on the
+  network) — now loopback, with tests; and an `assert` in a transition invariant
+  that vanishes under `python -O` — now an `ODPError`.
+- `coverage`: 83% of 4,211 statements; `terminal.py` is the real gap at 67%, so it
+  becomes a target list rather than a CI percentage gate.
+- `radon`: `cli.py:main` is rank **F (49)** — the largest single complexity win and a
+  mechanical split.
+- **Rejected on evidence:** `interrogate` (39% docstrings — the metric does not fit
+  this project), `mypy` as a global gate (44 errors, 39 of them inference noise;
+  adopt per module instead), `vulture`'s two hits (both are `http.server` overrides
+  whose signatures are fixed).
+- **Free and clean:** `codespell` 0, `yamllint` 0.
+- Tests: 435 -> 440.
+
 ## 2026-12-05 — Lean: no, and the exhaustive checker that answered it
 
 Asked whether the Lean proof assistant helps this project.

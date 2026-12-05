@@ -212,7 +212,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     serve = commands.add_parser("serve", help="start a read-only local HTTP API and portfolio dashboard")
     serve.add_argument("--db", default="registry/registry.sqlite3", help="path to registry SQLite database")
-    serve.add_argument("--host", default="0.0.0.0")
+    # Loopback by default: this is a single-user tool on one machine, and a
+    # server bound to 0.0.0.0 is reachable from every device on the network.
+    serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8080)
     lease_acq = commands.add_parser("lease-acquire", help="acquire a time-bounded lease on a repository")
     lease_acq.add_argument("--workflow-db", required=True)

@@ -282,7 +282,9 @@ class OrchestrationStore:
         log_event("task.transition", task_id=task_id, source=source.value,
                   target=target.value, version=expected_version + 1)
         updated=self.get_task(task_id)
-        assert updated is not None
+        if updated is None:
+            # An assert would vanish under `python -O`; this is a real invariant.
+            raise ODPError(f"task {task_id} disappeared immediately after its transition")
         return updated
 
     def reserve_action(self, *, action_id: str, task_id: str, resource_id: str, action: str,
