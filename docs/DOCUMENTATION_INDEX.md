@@ -63,6 +63,8 @@ Use this page to find the correct source of project context. The source code and
 - [Decision 0004 — Durable local security store](decisions/0004-durable-local-security-store.md)
 - [Decision 0005 — Evidence-backed project intelligence](decisions/0005-evidence-backed-project-intelligence.md)
 - [Decision 0006 — Agent tasks and controlled execution](decisions/0006-agent-task-and-controlled-execution.md)
+- [Decision 0007 — Code-defined approval exemptions](decisions/0007-code-defined-approval-exemptions.md)
+- [Decision 0008 — Operational hardening: state machine, deadlines, diagnostics](decisions/0008-operational-hardening-batch.md)
 
 ## Registry and external inventory
 

@@ -16,10 +16,11 @@ from pathlib import PurePosixPath
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from .errors import WorkflowFailure
 from .redaction import redact
 
 
-class WorkflowError(RuntimeError):
+class WorkflowError(WorkflowFailure):
     pass
 
 

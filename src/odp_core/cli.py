@@ -9,13 +9,16 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from .config import Settings
+from .diagnostics import configure_logging, log_event
 from .discovery_adapters import GitHubDiscoveryAdapter, LocalFilesystemDiscoveryAdapter
-from .github_discovery import DiscoveryError, GitHubReadOnlyClient
-from .operations import (OperationsError, create_backup, health_check, restore_backup,
-                         verify_backup, consistency_check, resolve_interrupted_action)
-from .provider_registry import ProviderRegistry
-from .portfolio_workflows import PortfolioWorkflowStore, WorkflowError, build_context_packet
+from .errors import ODPError, ProviderError
+from .github_discovery import GitHubReadOnlyClient
 from .github_writes import GitHubPullRequestAdapter
+from .operations import (create_backup, health_check, restore_backup,
+                         verify_backup, consistency_check, resolve_interrupted_action)
+from .portfolio_workflows import PortfolioWorkflowStore, build_context_packet
+from .provider_registry import ProviderRegistry
 
 
 def _databases(values: list[str]) -> dict[str, Path]:
@@ -285,7 +288,7 @@ def _discover_github(args) -> int:
         }
         print(json.dumps(report, indent=2))
         return 3 if batch.partial else 0
-    except DiscoveryError as exc:
+    except ProviderError as exc:
         # Preserve a durable failure record; do not touch existing inventory.
         scan = workflow.finish_scan(
             scan_id, items=(), pages=getattr(client, "last_pages", None) or 0,
@@ -415,7 +418,8 @@ def _task_create(args) -> int:
     if registry_path.resolve() == workflow_path.resolve():
         raise ValueError("registry and workflow databases must be separate files")
     store = PortfolioWorkflowStore(workflow_path)
-    targets = {}
+    targets: dict[str, str] = {}
+    native_of: dict[str, str] = {}
     names = set()
     for name in args.target:
         if name.casefold() in names:
@@ -427,14 +431,22 @@ def _task_create(args) -> int:
         if snapshot is None:
             raise ValueError(f"inspect {name} first; no immutable source snapshot exists")
         targets[native_id] = str(snapshot["revision"])
+        native_of[name] = native_id
     task_id = store.create_task(
         owner_id=args.owner_id, agent_id=args.agent_id, objective=args.objective,
         targets=targets, acceptance_criteria=args.criteria,
         budget=args.budget, deadline=_aware_datetime(args.deadline, "--deadline"),
     )
+    # Pair each requested name with the revision captured for its native ID.
+    # Zipping ``args.target`` against ``targets.values()`` relied on dict order
+    # rather than the actual key, which could report the wrong revision for a
+    # repository. Build the fan-out by explicit key lookup and fail closed.
+    resolved = []
+    for name in args.target:
+        native_id = native_of[name]
+        resolved.append({"repository": name, "revision": targets[native_id]})
     print(json.dumps({"task_id": task_id, "status": "queued", "agent_id": args.agent_id,
-                      "targets": [{"repository": name, "revision": revision}
-                                  for name, revision in zip(args.target, targets.values())],
+                      "targets": resolved,
                       "acceptance_criteria": args.criteria, "budget": args.budget,
                       "deadline": args.deadline}, indent=2))
     return 0
@@ -504,18 +516,53 @@ def _proposal_publish(args) -> int:
     return 0
 
 
+# Resource types the portfolio views treat as a manageable repository. A local
+# scan produces one `directory_root` for the selected project plus per-entry
+# observations; only the root is a portfolio level entity. Filtering on GitHub
+# alone hid every locally discovered project from `repos-list`, `context` and
+# `repos-show`.
+_REPOSITORY_RESOURCE_TYPES = {"repository", "directory_root"}
+
+
 def _repository_rows(db_path: str) -> list[dict[str, object]]:
     return [row for row in ProviderRegistry(db_path).list_resources()
-            if row["provider"] == "github" and row["resource_type"] == "repository"]
+            if row["resource_type"] in _REPOSITORY_RESOURCE_TYPES]
 
 
-def _find_repository(db_path: str, full_name: str) -> dict[str, object]:
+def _repository_aliases(row: dict[str, object]) -> set[str]:
+    """Return the case-folded identifiers a user may type for this resource.
+
+    GitHub resources are addressed as ``OWNER/REPO`` (stored in
+    ``metadata.full_name``); local resources are addressed by their display
+    name, optionally qualified as ``localfs/NAME``. Supporting both keeps the
+    same commands usable across providers without guessing.
+    """
+    aliases = {str(row.get("display_name") or "").casefold()}
+    metadata = row.get("metadata") or {}
+    if isinstance(metadata, dict) and metadata.get("full_name"):
+        aliases.add(str(metadata["full_name"]).casefold())
+    provider = str(row.get("provider") or "")
+    if provider:
+        aliases.add(f"{provider}/{str(row.get('display_name') or '').casefold()}")
+    aliases.discard("")
+    return aliases
+
+
+def _find_repository(db_path: str, name: str) -> dict[str, object]:
+    target = name.casefold().strip()
+    if not target:
+        raise ValueError("repository name is required")
     matches = [row for row in _repository_rows(db_path)
-               if str(row["metadata"].get("full_name", "")).casefold() == full_name.casefold()]
+               if target in _repository_aliases(row)]
     if not matches:
-        raise ValueError(f"repository is not present in the local inventory: {full_name}")
+        raise ValueError(f"repository is not present in the local inventory: {name}")
     if len(matches) != 1:
-        raise ValueError(f"repository identity is ambiguous: {full_name}")
+        # Never guess between two providers that reuse a display name.
+        candidates = sorted(f"{m['provider']}/{m['display_name']}" for m in matches)
+        raise ValueError(
+            f"repository identity is ambiguous: {name}; qualify one of "
+            + ", ".join(candidates)
+        )
     return matches[0]
 
 
@@ -578,6 +625,15 @@ def _context(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    try:
+        # Settings.from_env() was previously defined and tested but never used,
+        # so ODP_LOG_LEVEL and ODP_ENV had no effect at runtime. Apply them here:
+        # logging is configured once, before any command runs.
+        settings = Settings.from_env()
+        configure_logging(settings.log_level)
+    except ODPError as exc:
+        print(f"odp: {exc}", file=sys.stderr)
+        return 2
     try:
         if args.command == "health":
             result = health_check(_databases(args.db))
@@ -684,7 +740,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "serve":
             from odp_core.server import serve_portfolio
-            return serve_portfolio(registry_db=args.db, host=args.host, port=args.port)
+            return serve_portfolio(registry_db=args.db, host=args.host, port=args.port,
+                                   auth_token=os.environ.get("ODP_SERVER_TOKEN"))
         if args.command == "lease-acquire":
             from odp_core.fleet_ops import LeaseManager
             res = LeaseManager(args.workflow_db).acquire_lease(
@@ -736,7 +793,14 @@ def main(argv: list[str] | None = None) -> int:
             from odp_core.repo_analyzer import export_portfolio_snapshot
             print(json.dumps(export_portfolio_snapshot(args.db, args.out), indent=2))
             return 0
-    except (ValueError, FileExistsError, OperationsError, DiscoveryError, WorkflowError, OSError) as exc:
+    except (ODPError, ValueError, FileExistsError, OSError) as exc:
+        # Single CLI boundary. ValueError covers caller-input validation across
+        # modules; ODPError covers every expected platform failure (policy,
+        # provider, storage, operations, workflow). Unexpected exceptions keep
+        # propagating so defects stay visible instead of being masked as exit 2.
+        log_event("cli.command_failed", level="ERROR", outcome="failed",
+                  reason_code=type(exc).__name__, command=getattr(args, "command", None),
+                  detail=str(exc))
         print(f"odp: {exc}", file=sys.stderr)
         return 2
     return 2

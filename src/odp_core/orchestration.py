@@ -17,9 +17,12 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
+from .diagnostics import log_event
 from .errors import ODPError, PolicyDenied
 from .security_store import SecurityStore, canonical_json
 from .secure_authorizer import SecureAuthorizer
+from .state_machine import IllegalTransition, TaskState, require_transition
+from .timeouts import run_with_deadline
 
 
 class AuthenticationError(ODPError):
@@ -248,15 +251,36 @@ class OrchestrationStore:
 
     def transition_task(self, task_id: str, expected_version: int, allowed: set[TaskStatus],
                         target: TaskStatus, now: datetime) -> Task:
+        """Atomically advance a task, enforcing the declared lifecycle graph.
+
+        ``allowed`` remains a caller-declared narrowing (an owner may only cancel
+        queued/running work), but it can no longer smuggle in a transition the
+        aggregate graph forbids, such as reviving a succeeded task.
+        """
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             row=db.execute("SELECT * FROM tasks WHERE task_id=?",(task_id,)).fetchone()
             if row is None: db.rollback(); raise KeyError("task not found")
-            if row["version"] != expected_version or TaskStatus(row["status"]) not in allowed:
+            source = TaskStatus(row["status"])
+            # Optimistic-concurrency and caller-scope checks come first: a stale
+            # version must be reported as a conflict, not masked by a lifecycle
+            # error, so operators can distinguish "retry with fresh state" from
+            # "this transition is forbidden".
+            if row["version"] != expected_version or source not in allowed:
                 db.rollback(); raise TaskConflict("task state or version changed")
+            try:
+                require_transition(TaskState(source), TaskState(target))
+            except IllegalTransition:
+                db.rollback()
+                log_event("task.transition_denied", level="WARNING", outcome="denied",
+                          reason_code="illegal_transition", task_id=task_id,
+                          source=source.value, target=target.value)
+                raise
             db.execute("UPDATE tasks SET status=?,version=version+1,updated_at=? WHERE task_id=?",
                        (target.value,_time(now),task_id))
             db.commit()
+        log_event("task.transition", task_id=task_id, source=source.value,
+                  target=target.value, version=expected_version + 1)
         updated=self.get_task(task_id)
         assert updated is not None
         return updated
@@ -429,22 +453,32 @@ class ExecutionService:
         context=ExecutionContext(task_id,action_id,resource_id,action,idempotency_key,
                                  expected_revision,deadline,threading.Event())
         try:
-            if datetime.now(timezone.utc) >= deadline: raise TimeoutError("task deadline reached")
-            result=adapter.execute(context,payload)
-            if context.cancellation.is_set() or datetime.now(timezone.utc) >= deadline:
-                raise TimeoutError("adapter exceeded task deadline or was cancelled")
+            remaining=(deadline-datetime.now(timezone.utc)).total_seconds()
+            if remaining <= 0: raise TimeoutError("task deadline reached")
+            # Enforce the deadline on the calling thread. Checking the clock only
+            # before and after left a hung adapter able to block the worker
+            # indefinitely; run_with_deadline returns control at the deadline.
+            result=run_with_deadline(lambda: adapter.execute(context,payload),
+                                     timeout_seconds=remaining,
+                                     cancellation=context.cancellation)
             if adapter.current_revision(resource_id) == expected_revision:
                 raise TaskConflict("adapter reported success without changing the resource revision")
             if not adapter.verify(context,result):
                 raise PolicyDenied("independent_result_verification_failed")
             evidence_hash="sha256:"+hashlib.sha256(canonical_json(result)).hexdigest()
             self.store.finish_action(action_id,"succeeded",result,evidence_hash,datetime.now(timezone.utc))
+            log_event("action.executed", action_id=action_id, task_id=task_id,
+                      resource_id=resource_id, action=action, outcome="succeeded")
             self.security.append_audit({"actor_id":principal.subject,"task_id":task_id,
                 "resource_id":resource_id,"action":action,"action_id":action_id,
                 "decision":"executed","outcome":"succeeded","evidence_hash":evidence_hash,
                 "occurred_at":_time(datetime.now(timezone.utc))})
             return ActionResult(action_id,"succeeded",result,True,evidence_hash)
         except Exception as exc:
+            log_event("action.execution_failed", level="ERROR", outcome="failed",
+                      reason_code=type(exc).__name__, action_id=action_id,
+                      task_id=task_id, resource_id=resource_id, action=action,
+                      detail=str(exc))
             digest="sha256:"+hashlib.sha256(str(exc).encode()).hexdigest()
             try:
                 self.store.finish_action(action_id,"reconciliation_required",
