@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-05 — The three GitHub findings explained without jargon
+
+The owner asked what `template-injection`, `unpinned-uses` and `artipacked` mean, and
+why a private repository still needs them fixed.
+
+- `docs/SECURITY_FINDINGS_EXPLAINED.md`: label vs exact copy, typed text pasted into
+  a command, and a password left in the folder. Includes the March 2025
+  `tj-actions/changed-files` incident (23,000 projects, CVE-2025-30066) as the
+  one-minute explanation of why a label is dangerous.
+- Measured, not asserted: **no workflow uploads artifacts today**, so `artipacked` is
+  currently harmless and is a warning about a future change; all 35 injections are in
+  owner-only workflows, so the risk is a mistyped value rather than a stranger; the
+  only workflow anyone can trigger, `ci.yml`, is also the only one already pinned and
+  read-only.
+- Honest ranking: `permissions` first (a token that cannot write cannot be abused),
+  then pinning (24 lines, `dependabot.yml` already watches `github-actions`), then
+  `env:` passing, then `persist-credentials: false`.
+
 ## 2026-12-05 — Eleven checking tools, measured rather than recommended
 
 Every candidate was run against this checkout. The full ledger, with findings and
