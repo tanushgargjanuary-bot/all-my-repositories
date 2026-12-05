@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-12-05 — The frozen blueprint, checked against the machine
+
+The ULTRON blueprint v1.1 declares itself frozen and tells agents to stop and ask when the
+contract and reality disagree. So the contract was executed rather than admired, and seven
+places disagree with it in ways that stop Phase 1:
+
+- **`beliefs.proposition_hash UNIQUE`** vs §2.6 "both rows retained" on supersession — the
+  second insert fails, so Phase 3 gate 7 is unreachable through the documented schema.
+- **`events.dag_node_id NOT NULL`** vs §3.1's `dag_node_id: null` transcript — the first
+  thing the system does writes a row the schema forbids.
+- **Landlock "kernel ≥ 5.15"** vs per-port TCP rules — those are ABI 4 / Linux 6.7, and on
+  older kernels the rights are *silently dropped*, so the sandbox reports success with
+  unrestricted network. Also: Landlock filters by **port, not address**, so
+  `127.0.0.1:9222..9300` permits any host on those ports; and it covers no UDP/raw/netlink.
+- **`deny_syscalls(SYS_ptrace)`** vs the T1–T3 tiers, which all need ptrace, in a topology
+  where every worker is sandboxed.
+- **`a11y` may exec only python** vs Phase 2 gate 1 "`ui.launch` launches Slack".
+- **Crypto-shred** tombstones a row that was plaintext; the WAL keeps it until a truncating
+  checkpoint (reproduced), so "cryptographically unrecoverable" needs encryption at rest
+  plus `secure_delete` plus checkpoint — specified, not assumed.
+- **`synchronous=NORMAL`** for a log whose purpose is evidence.
+
+Plus ten "passes review, fails in practice" items (tensor slab lifetime across two rings,
+`SUPPORTS` arithmetic that can exceed 1.0, a HUD key that is secretly a kill, a Lean Gate 1
+that is vacuously true for a deny-everything harness, and the fact that
+`cedar-policy/cedar-spec` already *is* the Lean model the blueprint proposes to hand-write).
+
+`tests/test_blueprint_contracts.py` keeps it honest: 4 tests assert the v1.1 schema breaks,
+11 assert the proposed amendment works (one active version per proposition, transcripts
+without a DAG node, gaps in `causal_seq` being normal, monotone confidence).
+
 ## 2026-12-05 — The modpack release that was never a release
 
 The owner looked at the modpack repository, saw "1 tag" and no release, and asked why the
