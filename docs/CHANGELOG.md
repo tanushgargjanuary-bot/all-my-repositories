@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-12-05 — Bug hotline and manifest auto-discovery
+
+Two requests in one round: "can I tell Ultron what the bugs are and have the fix
+reach the running app?", and the independent review's demand that the manifest
+maintain itself.
+
+- `tools/bugfix.py` + `docs/BUG_HOTLINE.md`: `intake` numbers and redacts a report,
+  `brief` writes a self-contained task for an agent with no history, `classify`
+  answers "will this need a restart?" using Ultron's own leaf/core rule and runs the
+  same parse check Ultron runs on a pull, `close`/`list` keep the record. 44 tests,
+  no network, no third-party dependencies.
+- `tools/workspace.py sync`: the manifest is now written from evidence — GitHub
+  facts keyed to local remotes, staleness at 180 days, human fields preserved.
+- Two defects found by running the tools rather than reading them: `gh` answering
+  `[]` with exit 0 was about to be recorded as "this account has no repositories"
+  (an empty list is now *unknown*, and the owner is read from the remotes); and a
+  stripped git porcelain line renamed `actions/x.py` to `ctions/x.py`, which would
+  have told the owner every hot fix needed a restart.
+- `docs/MONOREPO_REVIEW_GEMINI.md`: the review, what it changed, and where it
+  overstated its case (a merge is worse, not impossible).
+- Tests: 338 -> 396.
+
 ## 2026-12-05 — Independent-review prompt for the monorepo decision
 
 The owner asked for a second opinion from a fresh model with no context. Rather
