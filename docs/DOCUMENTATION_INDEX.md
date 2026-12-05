@@ -16,6 +16,7 @@ Use this page to find the correct source of project context. The source code and
 | [Monorepo decision](MONOREPO_DECISION.md) | Should every repo move into this one? Measured answer. |
 | [Independent review prompt: monorepo](DECISION_PROMPT_MONOREPO.md) | You want a second model (no prior context) to judge the monorepo call. Self-contained brief, copy-paste ready. |
 | [What the independent review changed](MONOREPO_REVIEW_GEMINI.md) | The verdict received, the two gaps it exposed (auto-discovery, maintenance), and where the review itself was wrong. |
+| [Hybrid architecture: which pairs to vendor](HYBRID_ARCHITECTURE.md) | Whether to combine the merge and the workspace, which pairs qualify, and which are refused. |
 | [Bug hotline: spoken bug to running fix](BUG_HOTLINE.md) | Reporting a bug in Ultron and getting the fix into the running app — including what cannot be automatic. |
 | [Rust port plan](RUST_PORT_PLAN.md) | Moving a measured hot spot to Rust, without rewriting the program. |
 | [Ultron review and Roamies](ULTRON_REVIEW.md) | Ultron's true state, harder testing, and what can safely be taken from Roamies. |
