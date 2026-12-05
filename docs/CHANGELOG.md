@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-05 — Mistake log, guards, and an honest Ultron review
+
+- New `docs/AGENT_MISTAKE_LOG.md`: a real mistake (a parked integration deleted
+  because "let's forget X" was read as "remove X"), its root cause, the general
+  failure class and the rules that follow. Required reading in `AGENTS.md`.
+- `tests/test_agent_rules.py` makes the specific class of mistake fail the build:
+  the protected integration must exist, be offered on the command line, be
+  documented, and still produce a working package. Verified that it fails when
+  the integration is removed.
+- New `docs/ULTRON_REVIEW.md`: Ultron's measured state, why harder tests should
+  target hardware and failure modes, the AGPL constraint on taking Roamies code,
+  and why automatic upstream code import is refused while an upstream *notice*
+  is the right pattern.
+- Tests: 282 -> 290.
+
 ## 2026-12-05 — Windows support for the converter
 
 The owner works on Windows too, so nothing may depend on Linux-only commands.

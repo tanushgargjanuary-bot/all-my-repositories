@@ -9,6 +9,29 @@ answering them. In short: simple English, short bullet points, only what they
 must know or decide, no code, diffs or file lists unless they ask, and put
 technical detail in repository documents instead of the chat.
 
+## Mistakes already made (mandatory)
+
+Read `docs/AGENT_MISTAKE_LOG.md` **before any change that removes, replaces,
+disables or rewrites something the owner did not explicitly name.** It records
+the root cause of real mistakes and the general rule each one produced. The
+first entry is the important one: a working integration was deleted because
+"let's forget X" was read as "remove X".
+
+The short version, which applies to everything:
+
+- **Ambiguity is a signal to ask, not a licence to guess.**
+- **If you cannot ask, take the reversible branch** (park it, do not delete it)
+  and say which interpretation you chose.
+- **Silence is not instruction.** The owner not mentioning something says
+  nothing about the artifact.
+- **Never write a test or a document that certifies a guess.** That turns a
+  mistake into something that looks verified.
+- **Do destructive work in its own small change, described before it happens**,
+  never folded into a feature.
+
+`tests/test_agent_rules.py` enforces the protected-integration part; a deletion
+there fails the build on purpose.
+
 ## Required reading
 
 Before any repository change, read:
