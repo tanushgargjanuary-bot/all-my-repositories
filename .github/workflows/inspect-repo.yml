@@ -9,13 +9,19 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read          # the report is pushed with ODP_PORTFOLIO_TOKEN, not GITHUB_TOKEN
 
 jobs:
   inspect:
+    name: inspect target repository
+    # One run at a time: these workflows write to the same registry
+    # paths, so a second concurrent run would race the first.
+    concurrency:
+      group: inspect-repo
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           path: control-plane
           persist-credentials: false
@@ -27,13 +33,13 @@ jobs:
             echo "ODP_PORTFOLIO_TOKEN secret is not configured" >&2
             exit 1
           fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: ${{ inputs.repo }}
           token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
           path: target-repo
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.11"
       - name: Analyze and audit target repository

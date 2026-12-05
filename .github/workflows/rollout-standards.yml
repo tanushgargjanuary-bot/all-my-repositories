@@ -9,13 +9,19 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read          # the branch is pushed with ODP_PORTFOLIO_TOKEN, not GITHUB_TOKEN
 
 jobs:
   rollout:
+    name: roll out repository standards
+    # One run at a time: these workflows write to the same registry
+    # paths, so a second concurrent run would race the first.
+    concurrency:
+      group: rollout-standards
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           path: control-plane
           persist-credentials: false
@@ -27,7 +33,7 @@ jobs:
             echo "ODP_PORTFOLIO_TOKEN secret is not configured" >&2
             exit 1
           fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: ${{ inputs.repo }}
           token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}

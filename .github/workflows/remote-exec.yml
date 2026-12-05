@@ -12,18 +12,24 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read          # the log is pushed with ODP_PORTFOLIO_TOKEN, not GITHUB_TOKEN
 
 jobs:
   execute:
+    name: run remote command
+    # One run at a time: these workflows write to the same registry
+    # paths, so a second concurrent run would race the first.
+    concurrency:
+      group: remote-exec
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           path: central
           persist-credentials: false
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/${{ github.event.inputs.target_repo }}
           token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}

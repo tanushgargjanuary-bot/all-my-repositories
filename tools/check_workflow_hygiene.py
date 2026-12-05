@@ -18,6 +18,10 @@ So these four rules are asserted on every push, with no network and no extra too
    broad default from the repository settings, which nobody reviews.
 4. **Every `actions/checkout` sets `persist-credentials: false`** unless the job
    genuinely pushes, and then that is stated in the file with an allow-marker.
+5. **No workflow grants `contents: write`.** Each write in these workflows is pushed
+   with the dedicated `ODP_PORTFOLIO_TOKEN`, so `GITHUB_TOKEN` needs nothing. The one
+   exception is `sync-portfolio`, whose commit uses `GITHUB_TOKEN`; it carries the
+   allow-marker and the reason inline.
 
 Rule 4's exception is deliberate: a workflow that pushes needs the credential. The
 marker makes the exception visible in the diff instead of implied.
@@ -37,6 +41,7 @@ SHA_PIN = re.compile(r"uses:\s*([\w.-]+/[\w.-]+)@([0-9a-f]{40})\b")
 USES = re.compile(r"^\s*-?\s*uses:\s*(\S+)")
 EXPANSION = re.compile(r"\$\{\{")
 PUSH_EXCEPTION = re.compile(r"#\s*workflow-hygiene:\s*allow-persist-credentials")
+WRITE_EXCEPTION = re.compile(r"workflow-hygiene:\s*allow-contents-write")
 
 
 def scan_text(text: str) -> list[str]:
@@ -65,6 +70,18 @@ def scan_text(text: str) -> list[str]:
     # Rule 3: an explicit permissions block, at workflow or job level.
     if not re.search(r"^\s*permissions:", text, re.M):
         findings.append("no permissions block: the workflow inherits a broad default")
+
+    # Rule 5: the workflow token never needs to write to contents. The marker may
+    # sit on the line or on the comment block directly above it.
+    for number, line in enumerate(lines, start=1):
+        if not re.match(r"^\s*contents:\s*write\b", line):
+            continue
+        context = "\n".join(lines[max(0, number - 4):number])
+        if WRITE_EXCEPTION.search(line) or WRITE_EXCEPTION.search(context):
+            continue
+        findings.append(
+            f"line {number}: contents: write granted to GITHUB_TOKEN — pushes use "
+            "ODP_PORTFOLIO_TOKEN; add the reason or remove it")
 
     # Rule 2: no expression inside the shell script of a run step.
     for number, line in enumerate(lines, start=1):

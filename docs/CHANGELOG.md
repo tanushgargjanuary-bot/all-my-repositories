@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-05 — Verified at the strictest setting: 22 more findings, also fixed
+
+Asked whether the 91 findings were really all fixed, the honest answer was "yes at the
+default setting, and that is not the same as zero". Re-running `zizmor` with
+`--persona=pedantic` (which suppresses less) found **22 more**, all genuine:
+
+- 26 missing version comments on pinned SHAs — a reader could not tell what the hash was;
+- 9 workflows with no `concurrency` limit, so two runs could race the same registry paths;
+- 9 permission scopes with no stated reason;
+- 8 × `contents: write` where every push actually authenticates with
+  `ODP_PORTFOLIO_TOKEN`, so the workflow token needed nothing (the one real writer,
+  `sync-portfolio`, keeps it with the reason inline);
+- 11 unnamed jobs, which shows in the UI as a failing check called "job".
+
+All fixed. `zizmor --persona=pedantic .` and the default run both now report
+**"No findings to report"**, and `--min-confidence=low` agrees.
+
+`tools/check_workflow_hygiene.py` gained a fifth rule — the workflow token may not
+grant `contents: write` without the allow-marker — because that was exactly the
+loophole the stricter scan exposed. The marker may sit on the line or in the comment
+block above it; either way it is visible in a diff.
+
+Re-verified after the change: all 33 `run:` blocks extracted and `bash -n` + `shellcheck`
+clean, 457 tests, ruff, secret scan (232 files) and workflow safety all green.
+
 ## 2026-12-05 — All 91 workflow findings fixed, and a gate so they cannot return
 
 The owner asked whether the security findings were fixed and, if not, to fix all of

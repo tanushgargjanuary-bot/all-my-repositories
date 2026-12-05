@@ -46,14 +46,28 @@ pattern at `code-review.yml:43` with `github.event.inputs.target_repo`, which is
 written into a **path** (`registry/reports/<name>_review.txt`) — a value containing
 `../` writes outside the intended folder.
 
-**Status: fixed, all 91 findings → 0.** Every workflow now pins actions to commit
-SHAs, passes operator input through `env:` instead of pasting it into the shell,
-scopes `permissions:` per job, and sets `persist-credentials: false` on every checkout
-that does not push. `zizmor --format plain .` now reports "No findings to report".
+**Status: fixed, all 91 findings → 0 — and 0 again under the strictest persona.**
 
-Because a one-time fix decays, the four rules are enforced by
+The default run reports nothing. That is not the end of the check: `--persona=pedantic`
+(fewer suppressions) found **22 more that the default had hidden**, all real:
+
+| Extra finding | Count | What it was |
+| --- | --- | --- |
+| `ref-version-mismatch` | 26 | a pinned SHA with no version comment, so a reader cannot tell what it is |
+| `concurrency-limits` | 9 | two runs of the same workflow could race the same registry paths |
+| `undocumented-permissions` | 9 | a scope with no reason written next to it |
+| `excessive-permissions` | 8 | `contents: write` granted where every push actually uses `ODP_PORTFOLIO_TOKEN` |
+| `anonymous-definition` | 11 | unnamed jobs, i.e. CI checks called "job" in the UI |
+
+Those are fixed too: version comments, job-level `concurrency` with `cancel-in-progress:
+false`, `contents: read` wherever the token is not the thing that pushes (with the reason
+inline), and a name on every job. `zizmor --persona=pedantic .` now also reports
+"No findings to report".
+
+Because a one-time fix decays, the rules are enforced by
 `tools/check_workflow_hygiene.py` in CI: pinning, no expression inside a `run:` block,
-an explicit `permissions:` block, and no credential left in the workspace. The gate is
+an explicit `permissions:` block, no credential left in the workspace, and no
+`contents: write` on the workflow token (the exception carries its reason inline). The gate is
 tested by planting each defect (`tests/test_workflow_hygiene.py`), and the shell of
 every changed step was extracted and checked with `bash -n` and `shellcheck`.
 
