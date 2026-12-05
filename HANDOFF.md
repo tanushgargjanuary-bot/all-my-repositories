@@ -21,8 +21,13 @@
 - **Windows is a supported host (2026-12-05).** The converter needs only Python:
   `tools/windows/start-converter.bat`, documented in `docs/WINDOWS.md`. Do not
   reintroduce a hard dependency on `dpkg-deb` or `ar`; they exist on Windows in
-  confusing forms. DistroBridge is no longer part of the owner's plan — the
-  owner will switch operating systems instead of running a Debian container.
+  confusing forms.
+- **DistroBridge is PARKED, not cancelled (owner, 2026-12-05).** The owner only
+  meant to leave it out of the current conversation; they will work on it later.
+  Its integration must stay intact: the `wrapper` conversion mode, the container
+  steps in `TLAUNCHER_ON_ARCH.md`, and §1 of the owner guide all remain and are
+  tested. Do not delete them again. An earlier session misread the instruction
+  and removed them; that was reverted.
 - **Converter website: DECIDED — personal use only (2026-12-05).** Start it with
   one command: `odp converter-serve --yes-i-want-this`. It prints a local address
   and a fresh password. No hosting, no cost, no internet exposure. Do not publish

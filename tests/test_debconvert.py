@@ -86,9 +86,9 @@ class ConvertTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def convert(self, **kw):
+    def convert(self, mode="payload", **kw):
         return debconvert.build_arch_package(
-            self.deb, self.root / "out", deb_analyze=analyze_deb.analyze, **kw)
+            self.deb, self.root / "out", mode=mode, deb_analyze=analyze_deb.analyze, **kw)
 
     def test_conversion_produces_an_installable_archive(self):
         result = self.convert()
@@ -121,19 +121,22 @@ class ConvertTests(unittest.TestCase):
         self.assertNotIn("\ndepend = ", pkginfo)
         self.assertIn("dependency-hint:", pkginfo)
 
-    def test_wrapper_mode_is_gone(self):
-        """The container-detour mode was dropped; it must not linger half-working.
+    def test_wrapper_mode_copies_no_payload_and_writes_launcher(self):
+        """The DistroBridge route is parked, not cancelled: keep it working.
 
-        The owner switches operating systems instead of running a Debian
-        container, so a package that silently needs DistroBridge would be a
-        broken promise rather than a feature.
+        If it broke silently, picking DistroBridge up again would start from a
+        broken feature instead of a working one.
         """
-        with self.assertRaises(TypeError):
-            debconvert.build_arch_package(
-                self.deb, self.root / "out", mode="wrapper",
-                deb_analyze=analyze_deb.analyze)
-        source = pathlib.Path(debconvert.__file__).read_text(encoding="utf-8")
-        self.assertNotIn("distrobridge install", source.lower())
+        result = self.convert(mode="wrapper")
+        self.assertEqual(result.mode, "wrapper")
+        self.assertEqual(result.files, 1)
+        with tarfile.open(result.output) as tar:
+            names = tar.getnames()
+            script = tar.extractfile("usr/bin/tlauncher").read().decode()
+            mode = tar.getmember("usr/bin/tlauncher").mode
+        self.assertIn("distrobridge install", script)
+        self.assertEqual(mode & 0o777, 0o755)
+        self.assertNotIn("usr/share/applications/tlauncher.desktop", names)
 
     def test_unsafe_name_override_is_rejected(self):
         with self.assertRaises(debconvert.ConversionError):
