@@ -19,6 +19,7 @@ permissions:
 jobs:
   fetch:
     name: fetch files
+    environment: fleet
     # One run at a time: these workflows write to the same registry
     # paths, so a second concurrent run would race the first.
     concurrency:
@@ -46,7 +47,7 @@ jobs:
           FILE_PATHS: ${{ github.event.inputs.file_paths }}
         run: |
           mkdir -p "central-repo/registry/fetched/${REQUEST_ID}"
-          cd target-repo
+          cd target-repo || exit 1
           # Split the operator's list into an argument array; the shell never parses it.
           read -r -a PATHS <<< "$FILE_PATHS"
           tar -cf - "${PATHS[@]}" | (cd "../central-repo/registry/fetched/${REQUEST_ID}" && tar -xf -)

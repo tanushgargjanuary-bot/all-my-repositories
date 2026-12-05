@@ -122,6 +122,33 @@ class WriteScopeTests(unittest.TestCase):
         self.assertTrue(any("contents: write" in f for f in hygiene.scan_text(text)))
 
 
+class ConsistencyTests(unittest.TestCase):
+    def test_two_pins_for_one_action_are_refused(self):
+        other = "3d3c42e5aac5ba805825da76410c181273ba90b1"
+        files = {"a.yml": GOOD,
+                 "b.yml": GOOD.replace(SHA, other if other != SHA else "0" * 40)}
+        findings = hygiene.scan_consistency(files)
+        self.assertTrue(any("different commits" in f for f in findings))
+
+    def test_one_pin_used_twice_is_fine(self):
+        self.assertEqual(
+            hygiene.scan_consistency({"a.yml": GOOD, "b.yml": GOOD}), [])
+
+    def test_a_secret_without_an_environment_is_refused(self):
+        text = GOOD.replace("jobs:\n", "jobs:\n", 1).replace(
+            'run: echo "$REPOS"',
+            'run: echo "$REPOS"\n        env:\n          TOKEN: ${{ secrets.SOME_TOKEN }}')
+        findings = hygiene.scan_consistency({"a.yml": text})
+        self.assertTrue(any("no environment" in f for f in findings))
+
+    def test_a_secret_with_an_environment_is_allowed(self):
+        text = GOOD.replace("    runs-on: ubuntu-latest",
+                            "    runs-on: ubuntu-latest\n    environment: fleet")
+        text = text.replace('run: echo "$REPOS"',
+                            'run: echo "$REPOS ${{ secrets.SOME_TOKEN }}"')
+        self.assertEqual(hygiene.scan_consistency({"a.yml": text}), [])
+
+
 class CommandTests(unittest.TestCase):
     def test_a_directory_with_no_workflows_exits_two(self):
         self.assertEqual(hygiene.main([str(ROOT / "tools")]), 2)

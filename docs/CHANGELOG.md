@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-05 — Third scan round: 21 more findings, and the gaps scanners miss
+
+"Find more and fix all" produced a third round, because each scanner setting looks at a
+different set of files.
+
+- `zizmor --persona=auditor --collect all` (the widest setting: composite actions and the
+  Dependabot config, not just workflows) found **21 × `secrets-outside-env`**. Every
+  workflow reading `ODP_PORTFOLIO_TOKEN` now names `environment: fleet`, so the secret
+  can be scoped and protection rules can apply. **One manual step remains for the owner:
+  create the `fleet` environment** — recorded in `docs/WORKFLOW_HARDENING.md`.
+- **Hash-pinned tooling:** `requirements-dev.txt` pins ruff 0.17.6 *and* the SHA-256 of
+  all 17 wheels, installed with `--require-hashes --only-binary=:all:` and verified with
+  a `pip --dry-run`.
+- **A composite action** (`.github/actions/setup`) so the Python version and toolchain
+  are decided once instead of in eleven files.
+- **Provenance on generated PRs:** `rollout-standards`, `batch-fleet`, `dispatch-patch`
+  and `dispatch-bundle` now put the source commit and run URL in the PR body.
+- **Shell:** 33 `run:` blocks extracted, `bash -n` and `shellcheck -S info` clean; five
+  unguarded `cd` calls now `cd X || exit 1`.
+- **`check_workflow_hygiene.py` gained two rules** (21 tests): one pin per action across
+  all workflows, and an `environment:` wherever a secret is used. Version comments on
+  every pinned action, so a reader can tell what the hash is.
+- **`check_secrets.py`** now scans lock files and build manifests regardless of size —
+  a credential pasted into a lock file would previously have been skipped by the size cap.
+- Measured and **rejected**, with reasons in `docs/WORKFLOW_HARDENING.md`: `pip-audit`
+  (reports only the sandbox's own `setuptools`, which this project does not ship),
+  `mypy` as a global gate, `interrogate`, `vulture`'s two false positives.
+- Tests: 457 -> 461.
+
 ## 2026-12-05 — Verified at the strictest setting: 22 more findings, also fixed
 
 Asked whether the 91 findings were really all fixed, the honest answer was "yes at the

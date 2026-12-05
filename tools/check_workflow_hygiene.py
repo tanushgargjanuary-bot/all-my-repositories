@@ -18,7 +18,13 @@ So these four rules are asserted on every push, with no network and no extra too
    broad default from the repository settings, which nobody reviews.
 4. **Every `actions/checkout` sets `persist-credentials: false`** unless the job
    genuinely pushes, and then that is stated in the file with an allow-marker.
-5. **No workflow grants `contents: write`.** Each write in these workflows is pushed
+5. **Every reference to an action uses the same pinned commit.** Eleven workflows
+   with two different SHAs for the same action means one of them is stale, and the
+   difference is invisible in review.
+6. **Every workflow that uses a secret names an `environment:`.** An environment is
+   where a secret can be scoped and where deployment protection rules live; a secret
+   used without one is available to every run of that workflow.
+7. **No workflow grants `contents: write`.** Each write in these workflows is pushed
    with the dedicated `ODP_PORTFOLIO_TOKEN`, so `GITHUB_TOKEN` needs nothing. The one
    exception is `sync-portfolio`, whose commit uses `GITHUB_TOKEN`; it carries the
    allow-marker and the reason inline.
@@ -42,6 +48,7 @@ USES = re.compile(r"^\s*-?\s*uses:\s*(\S+)")
 EXPANSION = re.compile(r"\$\{\{")
 PUSH_EXCEPTION = re.compile(r"#\s*workflow-hygiene:\s*allow-persist-credentials")
 WRITE_EXCEPTION = re.compile(r"workflow-hygiene:\s*allow-contents-write")
+SECRETS = re.compile(r"\$\{\{\s*secrets\.([A-Za-z0-9_]+)")
 
 
 def scan_text(text: str) -> list[str]:
@@ -128,6 +135,28 @@ def scan_text(text: str) -> list[str]:
     return findings
 
 
+def scan_consistency(files: dict[str, str]) -> list[str]:
+    """Cross-file rules: one pin per action, and an environment for every secret."""
+    findings: list[str] = []
+    pins: dict[str, dict[str, list[str]]] = {}
+    for name, text in files.items():
+        for match in re.finditer(r"uses:\s*([\w.-]+/[\w.-]+)@([0-9a-f]{40})", text):
+            action, sha = match.group(1), match.group(2)
+            pins.setdefault(action, {}).setdefault(sha, []).append(name)
+    for action, shas in sorted(pins.items()):
+        if len(shas) > 1:
+            detail = "; ".join(f"{sha[:8]} in {', '.join(sorted(set(names)))}"
+                               for sha, names in sorted(shas.items()))
+            findings.append(f"{action}: pinned to {len(shas)} different commits "
+                            f"({detail}) — keep one")
+    for name, text in files.items():
+        if not SECRETS.search(text):
+            continue
+        if not re.search(r"^\s*environment:", text, re.M):
+            findings.append(f"{name}: uses a secret but names no environment")
+    return findings
+
+
 def main(argv: list[str]) -> int:
     target = Path(argv[0]) if argv else WORKFLOWS
     problems: list[str] = []
@@ -135,9 +164,13 @@ def main(argv: list[str]) -> int:
     if not files:
         print(f"no workflow files found in {target}", file=sys.stderr)
         return 2
+    texts: dict[str, str] = {}
     for path in files:
-        for finding in scan_text(path.read_text(encoding="utf-8")):
+        text = path.read_text(encoding="utf-8")
+        texts[path.name] = text
+        for finding in scan_text(text):
             problems.append(f"{path.name}: {finding}")
+    problems.extend(scan_consistency(texts))
     if problems:
         print("workflow hygiene violations:")
         for item in problems:

@@ -14,3 +14,11 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+  # The composite action pins its own action references, so they need the same
+  # updates as the workflows. Without this entry it silently goes stale.
+  - package-ecosystem: "github-actions"
+    directory: "/.github/actions/setup"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7

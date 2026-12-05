@@ -40,6 +40,7 @@ jobs:
 
   run-fleet:
     name: run fleet batch
+    environment: fleet
     needs: prepare
     runs-on: ubuntu-latest
     permissions:
@@ -67,12 +68,14 @@ jobs:
           GH_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
           ACTION: ${{ inputs.action }}
           TARGET_REPO: ${{ matrix.repo }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ "$ACTION" = "inspect" ]; then
             PYTHONPATH=control-plane/src python -m odp_core.cli analyze --path target-repo
             PYTHONPATH=control-plane/src python -m odp_core.cli audit-repo --path target-repo
           else
-            cd target-repo
+            cd target-repo || exit 1
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             BRANCH="chore/odp-repo-standards"
@@ -91,7 +94,7 @@ jobs:
               git push -u origin "$BRANCH" --force-with-lease
               gh pr create --repo "$TARGET_REPO" --head "$BRANCH" \
                 --title "chore: add AGENTS.md, dependabot, and pre-commit standards" \
-                --body "Automated batch rollout from all-my-repositories. Merge is governed by registry/policy/merge.json and a lease; see tools/promote.py." || true
+                --body "Automated batch rollout from all-my-repositories. Merge is governed by registry/policy/merge.json and a lease; see tools/promote.py. Reviewed commit: ${SOURCE_COMMIT} Run: ${RUN_URL}" || true
               # Merging is NOT automatic. See docs/OWNER_GUIDE_DEB_AND_CONTROL.md
               # and ADR 0009: a PR is merged only by tools/promote.py when the
               # policy allowlists the repo, a lease is held, and checks passed.

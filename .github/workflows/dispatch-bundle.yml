@@ -22,6 +22,7 @@ permissions:
 jobs:
   apply-and-test:
     name: apply bundle and test
+    environment: fleet
     # One run at a time: these workflows write to the same registry
     # paths, so a second concurrent run would race the first.
     concurrency:
@@ -47,6 +48,8 @@ jobs:
         working-directory: target-repo
         env:
           REQUEST_ID: ${{ github.event.inputs.request_id }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           PAYLOAD_DIR: ${{ github.event.inputs.payload_dir }}
         run: |
           git checkout -b "bot/patch-${REQUEST_ID}"
@@ -126,7 +129,7 @@ jobs:
           git push origin "bot/patch-${REQUEST_ID}" --force-with-lease
           PR_URL=$(gh pr create \
             --title "Automated Bundle: ${REQUEST_ID}" \
-            --body "Tests passed (${TEST_CMD}). Merge is governed by registry/policy/merge.json and a lease." \
+            --body "Tests passed (${TEST_CMD}). Merge is governed by registry/policy/merge.json and a lease. Reviewed commit: ${SOURCE_COMMIT} Run: ${RUN_URL}" \
             --head "bot/patch-${REQUEST_ID}")
           # No automatic merge (ADR 0009). tools/promote.py decides.
           echo "PR opened: $PR_URL (merge is governed, not automatic)"
