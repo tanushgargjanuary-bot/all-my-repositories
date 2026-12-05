@@ -252,6 +252,47 @@ class ConverterWebTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 serve_converter(out_dir=self.root / "o", receipts_db=self.root / "r.sqlite3")
 
+    def test_non_local_bind_still_requires_an_explicit_token(self):
+        import os
+        from unittest import mock
+        from odp_core.converter_web import serve_converter
+        env = {"ODP_CONVERTER_ENABLED": "1", "ODP_CONVERTER_TOKEN": ""}
+        with mock.patch.dict(os.environ, env, clear=False):
+            with self.assertRaisesRegex(RuntimeError, "non-local address"):
+                serve_converter(host="0.0.0.0", out_dir=self.root / "o",
+                                receipts_db=self.root / "r.sqlite3")
+
+    def test_loopback_without_token_generates_one_and_serves(self):
+        import os
+        from unittest import mock
+        from odp_core.converter_web import serve_converter
+        env = {"ODP_CONVERTER_ENABLED": "1", "ODP_CONVERTER_TOKEN": ""}
+        captured = {}
+
+        class FakeServer:
+            def __init__(self, address, handler):
+                captured["address"] = address
+                captured["handler"] = handler
+
+            def serve_forever(self):
+                raise KeyboardInterrupt
+
+            def server_close(self):
+                pass
+
+        with mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch("odp_core.converter_web.ThreadingHTTPServer", FakeServer), \
+                mock.patch("builtins.print") as printed:
+            code = serve_converter(host="127.0.0.1", port=8099,
+                                   out_dir=self.root / "o",
+                                   receipts_db=self.root / "r.sqlite3")
+        self.assertEqual(code, 0)
+        password_lines = [c for c in printed.call_args_list
+                          if c.args and "password" in str(c.args[0])]
+        self.assertTrue(password_lines, "the generated password must be printed")
+        self.assertIn("generated", str(password_lines[0].args[0]))
+        self.assertEqual(captured["address"][0], "127.0.0.1")
+
 
 if __name__ == "__main__":
     unittest.main()

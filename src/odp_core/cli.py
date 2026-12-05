@@ -206,6 +206,9 @@ def build_parser() -> argparse.ArgumentParser:
     converter.add_argument("--receipt-db", default="registry/converter.sqlite3")
     converter.add_argument("--host", default="127.0.0.1")
     converter.add_argument("--port", type=int, default=8090)
+    converter.add_argument(
+        "--yes-i-want-this", action="store_true", dest="enable",
+        help="turn the local converter on for this run (no environment variables needed)")
 
     serve = commands.add_parser("serve", help="start a read-only local HTTP API and portfolio dashboard")
     serve.add_argument("--db", default="registry/registry.sqlite3", help="path to registry SQLite database")
@@ -772,6 +775,11 @@ def main(argv: list[str] | None = None) -> int:
             return 4 if unresolved else 0
         if args.command == "converter-serve":
             from odp_core.converter_web import serve_converter
+            if args.enable:
+                # Convenience flag for personal local use. It only skips the
+                # environment switch; authentication is still enforced by
+                # serve_converter (a generated password on loopback).
+                os.environ["ODP_CONVERTER_ENABLED"] = "1"
             return serve_converter(out_dir=args.out, receipts_db=args.receipt_db,
                                    host=args.host, port=args.port)
         if args.command == "serve":

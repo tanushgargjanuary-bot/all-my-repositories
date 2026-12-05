@@ -31,6 +31,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import secrets
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -302,28 +303,58 @@ def _extract_upload(body: bytes) -> tuple[str, bytes] | None:
     return filename, body[data_start:data_end]
 
 
+def _is_loopback(host: str) -> bool:
+    return host in {"127.0.0.1", "localhost", "::1"}
+
+
 def serve_converter(*, out_dir: str | Path = "registry/converted",
                     receipts_db: str | Path = "registry/converter.sqlite3",
-                    host: str = "127.0.0.1", port: int = 8090) -> int:
-    """Start the converter UI. Requires ODP_CONVERTER_ENABLED=1 and a token."""
+                    host: str = "127.0.0.1", port: int = 8090,
+                    token: str | None = None) -> int:
+    """Start the converter UI.
+
+    Local-only convenience: when bound to loopback and no token is supplied, a
+    random single-use token is generated and printed. That keeps the "must be
+    authenticated" rule intact while removing setup friction for personal use.
+
+    A non-loopback bind (0.0.0.0, a LAN address) still requires an explicit
+    ``ODP_CONVERTER_TOKEN``: a printed or guessed token on a shared network is
+    not a control.
+    """
     if os.environ.get("ODP_CONVERTER_ENABLED") != "1":
         raise RuntimeError(
-            "the converter is disabled. Set ODP_CONVERTER_ENABLED=1 to opt in."
+            "the converter is disabled. Set ODP_CONVERTER_ENABLED=1 to opt in "
+            "(or run: odp converter-serve --yes-i-want-this)."
         )
-    token = os.environ.get("ODP_CONVERTER_TOKEN", "")
-    if not token:
-        raise RuntimeError("ODP_CONVERTER_TOKEN must be set; an upload endpoint cannot be anonymous")
+    chosen = token if token is not None else os.environ.get("ODP_CONVERTER_TOKEN", "")
+    generated = False
+    if not chosen:
+        if not _is_loopback(host):
+            raise RuntimeError(
+                "binding to a non-local address requires ODP_CONVERTER_TOKEN; "
+                "an upload endpoint cannot be anonymous on a shared network"
+            )
+        chosen = secrets.token_urlsafe(24)
+        generated = True
     state = ConverterState(
-        token=token, out_dir=Path(out_dir), receipts_db=Path(receipts_db),
+        token=chosen, out_dir=Path(out_dir), receipts_db=Path(receipts_db),
         public_origin=os.environ.get("ODP_CONVERTER_ORIGIN"),
     )
     server = ThreadingHTTPServer((host, port), create_converter_handler(state))
-    print(f"odp: converter UI on http://{host}:{port} (token required, uploads bounded)")
-    print("odp: this is a local tool. Do not expose it publicly without a tunnel and a strong token.")
+    url = f"http://{host}:{port}"
+    # flush=True: stdout is block-buffered when piped, and the operator needs the
+    # password before the server starts serving, not after it exits.
+    print("odp: converter UI ready (local use)", flush=True)
+    print(f"odp:   open      {url}", flush=True)
+    print(f"odp:   password  {chosen}" + ("  (generated for this run)" if generated else ""),
+          flush=True)
+    print(f"odp:   saves to  {Path(out_dir).resolve()}", flush=True)
+    print("odp: press Ctrl-C to stop. Do not share this address outside your machine.",
+          flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        pass
+        print("\nodp: stopped.")
     finally:
         server.server_close()
     return 0

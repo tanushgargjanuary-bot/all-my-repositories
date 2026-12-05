@@ -25,14 +25,33 @@ a game launcher like TLauncher is still the private Debian container in
 
 ## 3. How to run it (no cost, on your own machine)
 
+**Decision taken by the owner: personal use only for now.**
+
+One command, no setup:
+
 ```bash
-ODP_CONVERTER_ENABLED=1 \
-ODP_CONVERTER_TOKEN="pick-a-long-random-string" \
-PYTHONPATH=src python3 -m odp_core.cli converter-serve --port 8090
+PYTHONPATH=src python3 -m odp_core.cli converter-serve --yes-i-want-this
 ```
 
-Open `http://127.0.0.1:8090`, paste the token, drop the file. Output files and a
-receipt database are written under `registry/`.
+It prints the address and a password for this run:
+
+```
+odp:   open      http://127.0.0.1:8090
+odp:   password  47BGPk_BhHIWQXzG4YUp2vSCfJtvdjX1  (generated for this run)
+odp:   saves to  /home/you/all-my-repositories/registry/converted
+```
+
+Open the address, paste the password, drop the file, download the result.
+
+- The password is fresh each run and only usable from this computer.
+- It does **not** open a firewall port or reach the internet.
+- Press `Ctrl-C` to stop; nothing keeps running.
+- For a fixed password, set `ODP_CONVERTER_TOKEN` yourself instead of the flag.
+- Binding to `0.0.0.0` still demands a real `ODP_CONVERTER_TOKEN`: an upload page
+  on a shared network must never be anonymous.
+
+Output files and a receipt database are written under `registry/` (both ignored
+by git).
 
 Command line, same engine, no server:
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-05 — Converter: personal-use quick start
+
+- `odp converter-serve --yes-i-want-this` starts the local UI in one command and
+  prints a fresh single-use password; no environment variables needed.
+- Non-loopback binds still require an explicit `ODP_CONVERTER_TOKEN`.
+- Start-up lines are flushed so the password appears before serving begins.
+- Owner decision recorded: converter is for personal, local use only.
+- Tests: 259 -> 261.
+
 ## 2026-12-05 — Debian-to-Arch converter and self-hosted web UI
 
 - `odp_core.debconvert`: converts a `.deb` into a real Arch package
