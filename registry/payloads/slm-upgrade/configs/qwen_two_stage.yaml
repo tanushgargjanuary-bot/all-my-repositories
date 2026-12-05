@@ -1,0 +1,21 @@
+# Two-stage Qwen2.5 experiment configuration for Kaggle 16GB GPU
+stage_1_full_weights:
+  model_id: Qwen/Qwen2.5-0.5B
+  license: Apache-2.0
+  mode: full_weights
+  precision: bf16
+  gradient_checkpointing: true
+  recurrent_passes: [1, 2, 3, 4]
+  grad_accum_steps: 4
+  learning_rate: 3.0e-4
+
+stage_2_lora_1_5b:
+  model_id: Qwen/Qwen2.5-1.5B
+  license: Apache-2.0
+  mode: lora
+  lora_r: 16
+  lora_alpha: 32
+  precision: bf16
+  gradient_checkpointing: true
+  grad_accum_steps: 8
+  learning_rate: 2.0e-4

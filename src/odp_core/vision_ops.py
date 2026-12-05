@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -16,8 +17,9 @@ def build_dependency_graph(repo_paths: list[str | Path]) -> dict[str, Any]:
     """Map declared dependencies across local repositories and compute reverse impact."""
     repos: dict[str, dict[str, list[str]]] = {}
     reverse_index: dict[str, list[str]] = {}
-    for p in repo_paths:
-        analysis = analyze_local_repository(p)
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(repo_paths)))) as pool:
+        analyses = list(pool.map(analyze_local_repository, repo_paths))
+    for analysis in analyses:
         repos[analysis.root] = analysis.dependencies
         for deps in analysis.dependencies.values():
             for dep in deps:
@@ -88,21 +90,26 @@ def weekly_shipped_digest(
     return {"days": days, "recent_scans": scans, "recent_tasks": tasks}
 
 
+def _check_repo_cleanup(p: str | Path) -> dict[str, Any] | None:
+    analysis = analyze_local_repository(p)
+    audit = audit_repository_readiness(p)
+    reasons: list[str] = []
+    if analysis.file_count <= 1:
+        reasons.append("empty_or_stub")
+    if not audit["checks"]["has_readme"]:
+        reasons.append("missing_readme")
+    if not audit["checks"]["has_tests"]:
+        reasons.append("missing_tests")
+    if reasons:
+        return {"repository": analysis.root, "reasons": reasons}
+    return None
+
+
 def cleanup_suggestions(repo_paths: list[str | Path]) -> dict[str, Any]:
     """Identify stub, undocumented, or untested repositories for cleanup/archiving."""
-    suggestions: list[dict[str, Any]] = []
-    for p in repo_paths:
-        analysis = analyze_local_repository(p)
-        audit = audit_repository_readiness(p)
-        reasons: list[str] = []
-        if analysis.file_count <= 1:
-            reasons.append("empty_or_stub")
-        if not audit["checks"]["has_readme"]:
-            reasons.append("missing_readme")
-        if not audit["checks"]["has_tests"]:
-            reasons.append("missing_tests")
-        if reasons:
-            suggestions.append({"repository": analysis.root, "reasons": reasons})
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(repo_paths)))) as pool:
+        results = list(pool.map(_check_repo_cleanup, repo_paths))
+    suggestions = [r for r in results if r is not None]
     return {"suggestion_count": len(suggestions), "suggestions": suggestions}
 
 
