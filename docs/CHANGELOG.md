@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-05 — The modpack release that was never a release
+
+The owner looked at the modpack repository, saw "1 tag" and no release, and asked why the
+pack is not downloadable. The answer was in the release's own settings: it is marked
+**prerelease** with `make_latest: false`, so GitHub deliberately keeps it out of the
+sidebar. Nothing was broken; the flag did what it says.
+
+The fix is not "tick a box", because that release only holds the sync EXE, which updates
+config in an instance the player already made. A real one-file download is a `.mrpack`:
+
+- `tools/modpack_release.py` builds one and, more importantly, **verifies it the way a
+  launcher reads it** — real zip, index at the root, `formatVersion: 1`, every entry with
+  size and both hashes, no path escaping the instance, and (with `--mods-dir`) every jar
+  re-hashed against the source folder.
+- Two modes, and **no third mode where it half works**: `link` needs a URL per jar
+  (refuses otherwise, naming the jars); `bundle` carries the jars in `overrides/mods/`.
+  Refusing beats writing a pack that imports to an empty instance.
+- 30 tests, most of them bad packs that must be rejected.
+- `docs/MODPACK_RELEASE.md` has the Windows commands, what the release notes must say
+  about licences, and why the CurseForge export stays incomplete (numeric IDs do not exist
+  until each mod is registered there).
+
+No release was created and no repository setting was changed: publishing files is the
+owner's call, and this is the tool plus the exact commands.
+
 ## 2026-12-05 — Third scan round: 21 more findings, and the gaps scanners miss
 
 "Find more and fix all" produced a third round, because each scanner setting looks at a
