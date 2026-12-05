@@ -152,14 +152,18 @@ def decide_promotion(
         return Decision.REJECT, "pr_is_draft"
     if state.base_branch in protected_branches and state.base_revision_seen != state.base_revision_now:
         return Decision.REJECT, "base_moved_since_review"
+    # A known failure is checked before anything that can only produce WAIT.
+    # Order matters: with mergeability unknown and checks failed, answering WAIT
+    # tells the caller to retry something that can never succeed, and hides a
+    # failure behind a "still working" message.
+    if state.checks is CheckState.FAILURE:
+        return Decision.REJECT, "checks_failed"
     if state.mergeable is None:
         return Decision.WAIT, "mergeability_unknown"
     if not state.mergeable:
         return Decision.REJECT, "merge_conflict"
     if state.checks is CheckState.PENDING:
         return Decision.WAIT, "checks_pending"
-    if state.checks is CheckState.FAILURE:
-        return Decision.REJECT, "checks_failed"
     if state.checks is CheckState.NONE:
         # "No checks configured" is not evidence of correctness.
         return Decision.REJECT, "no_checks_configured"

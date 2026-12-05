@@ -85,6 +85,16 @@ class DecidePromotionTests(unittest.TestCase):
         self.assertEqual(self.decide(state(checks=CheckState.NONE))[1],
                          "no_checks_configured")
 
+    def test_a_known_failure_is_not_hidden_behind_unknown_mergeability(self):
+        """Found by exhaustive checking, not by a hand-written test.
+
+        With GitHub still computing mergeability (`mergeable is None`) and a check
+        already failed, the old order returned WAIT. Waiting on a failure tells the
+        caller to retry something that can never succeed.
+        """
+        self.assertEqual(self.decide(state(checks=CheckState.FAILURE, mergeable=None)),
+                         (Decision.REJECT, "checks_failed"))
+
     def test_unknown_mergeability_waits(self):
         self.assertEqual(self.decide(state(mergeable=None)),
                          (Decision.WAIT, "mergeability_unknown"))
