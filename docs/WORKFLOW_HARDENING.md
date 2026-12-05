@@ -63,11 +63,19 @@ longer each decide their own base. It is used by nothing yet — that is deliber
 should be adopted one workflow at a time, and it exists so the duplication has somewhere
 to go.
 
-**2. Dependencies are pinned by hash, not just by version.**
+**2. Dependencies are pinned by hash, not just by version.** *(This one caught me.)*
 `requirements-dev.txt` pins `ruff==0.17.6` **and the SHA-256 of all 17 wheels**, installed
 with `--require-hashes --only-binary=:all:`. A version number stops the wrong release; a
-hash stops the right release being replaced under the same name. Verified with a
-`pip install --dry-run --require-hashes`, which fails loudly on any mismatch.
+hash stops the right release being replaced under the same name.
+
+**The mistake worth recording:** the first version of this file had a platform comment
+after each hash, on a backslash continuation. pip ends a logical line at `#`, so it
+silently ignored every hash after the first comment — and `--require-hashes` then refused
+the install. My local `pip --dry-run` said "valid" because ruff was *already installed*,
+so pip short-circuited and never parsed the hashes. **CI caught it; the local check could
+not.** The lesson is in `MISTAKE_CATALOGUE.md`, and the guard is a test that creates a
+pristine virtual environment and installs the file in it — the only way to know a pin file
+works is to start from an empty machine, which a test can do in five seconds.
 
 **3. Shell blocks are clean at a stricter level.** All 33 `run:` blocks are extracted and
 checked with `bash -n` and `shellcheck -S info`: clean. Five `cd` calls were unguarded —

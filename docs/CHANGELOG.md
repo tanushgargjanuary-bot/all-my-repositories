@@ -11,8 +11,11 @@ different set of files.
   can be scoped and protection rules can apply. **One manual step remains for the owner:
   create the `fleet` environment** — recorded in `docs/WORKFLOW_HARDENING.md`.
 - **Hash-pinned tooling:** `requirements-dev.txt` pins ruff 0.17.6 *and* the SHA-256 of
-  all 17 wheels, installed with `--require-hashes --only-binary=:all:` and verified with
-  a `pip --dry-run`.
+  all 17 wheels, installed with `--require-hashes --only-binary=:all:`. **The first
+  attempt was broken in a way CI caught and a local dry-run could not:** a comment after
+  a hash on a continuation line makes pip end the logical line, so it ignored every
+  remaining hash. `tests/test_requirements_pins.py` now creates a pristine venv and
+  installs the file, because that is the only way to prove a pin file works.
 - **A composite action** (`.github/actions/setup`) so the Python version and toolchain
   are decided once instead of in eleven files.
 - **Provenance on generated PRs:** `rollout-standards`, `batch-fleet`, `dispatch-patch`
