@@ -20,17 +20,27 @@ concurrency:
   group: publish-proposal-${{ inputs.proposal_id }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
 jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.11"
       - name: Verify write token is configured
         env:
           ODP_GITHUB_WRITE_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+          PROPOSAL_ID: ${{ inputs.proposal_id }}
+          PROPOSAL_TITLE: ${{ inputs.title }}
+          CONFIRM: ${{ inputs.confirm }}
         run: |
           if [ -z "$ODP_GITHUB_WRITE_TOKEN" ]; then
             echo "ODP_PORTFOLIO_TOKEN secret is not configured" >&2
@@ -39,10 +49,13 @@ jobs:
       - name: Publish approved proposal as draft PR
         env:
           ODP_GITHUB_WRITE_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+          PROPOSAL_ID: ${{ inputs.proposal_id }}
+          PROPOSAL_TITLE: ${{ inputs.title }}
+          CONFIRM: ${{ inputs.confirm }}
         run: |
           PYTHONPATH=src python -m odp_core.cli proposal-publish \
             --registry-db registry/registry.sqlite3 \
             --workflow-db registry/workflow.sqlite3 \
-            --proposal-id "${{ inputs.proposal_id }}" \
-            --title "${{ inputs.title }}" \
-            --confirm "${{ inputs.confirm }}"
+            --proposal-id "$PROPOSAL_ID" \
+            --title "$PROPOSAL_TITLE" \
+            --confirm "$CONFIRM"

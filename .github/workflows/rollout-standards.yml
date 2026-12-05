@@ -8,13 +8,17 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: write
+
 jobs:
   rollout:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           path: control-plane
+          persist-credentials: false
       - name: Verify token is configured
         env:
           TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
@@ -23,14 +27,16 @@ jobs:
             echo "ODP_PORTFOLIO_TOKEN secret is not configured" >&2
             exit 1
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: ${{ inputs.repo }}
           token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
           path: target-repo
+          persist-credentials: false
       - name: Apply missing standards and open draft PR
         env:
           GH_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+          TARGET_REPO: ${{ inputs.repo }}
         run: |
           cd target-repo
           git config user.name "github-actions[bot]"
@@ -52,7 +58,7 @@ jobs:
           fi
           git commit -m "chore: add AGENTS.md, dependabot, and pre-commit standards"
           git push -u origin "$BRANCH" --force-with-lease
-          PR_URL=$(gh pr create --repo "${{ inputs.repo }}" --head "$BRANCH" \
+          PR_URL=$(gh pr create --repo "$TARGET_REPO" --head "$BRANCH" \
             --title "chore: add AGENTS.md, dependabot, and pre-commit standards" \
             --body "Automated standards rollout from all-my-repositories.")
           # No automatic merge. Promotion is decided by tools/promote.py using

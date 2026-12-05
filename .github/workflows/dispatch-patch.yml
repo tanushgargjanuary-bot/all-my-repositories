@@ -24,48 +24,63 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Central Repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           path: central-repo
+          persist-credentials: false
 
       - name: Checkout Target Repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: ${{ github.repository_owner }}/${{ github.event.inputs.target_repo }}
           token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
           path: target-repo
+          persist-credentials: false
 
       - name: Apply Patch
         working-directory: target-repo
+        env:
+          REQUEST_ID: ${{ github.event.inputs.request_id }}
+          PATCH_FILE: ${{ github.event.inputs.patch_file }}
         run: |
-          git checkout -b "bot/patch-${{ github.event.inputs.request_id }}"
-          git apply "../central-repo/${{ github.event.inputs.patch_file }}"
+          git checkout -b "bot/patch-${REQUEST_ID}"
+          git apply "../central-repo/${PATCH_FILE}"
 
       - name: Run Tests & Capture Log
         id: test_run
         working-directory: target-repo
         continue-on-error: true
+        env:
+          TEST_CMD: ${{ github.event.inputs.test_cmd }}
         run: |
-          ${{ github.event.inputs.test_cmd }} > test_output.log 2>&1
+          # The command is operator input; it is passed to a shell, never pasted into this script.
+          bash -c "$TEST_CMD" > test_output.log 2>&1
           echo "exit_code=$?" >> "$GITHUB_OUTPUT"
 
       - name: Redact, Truncate, and Stage Results
         if: always()
+        env:
+          REQUEST_ID: ${{ github.event.inputs.request_id }}
+          PAT_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+          EXIT_CODE: ${{ steps.test_run.outputs.exit_code }}
         run: |
           mkdir -p central-repo/registry/results/
-          LOG_FILE="central-repo/registry/results/${{ github.event.inputs.request_id }}_exit_${{ steps.test_run.outputs.exit_code }}.log"
-          sed "s/${{ secrets.ODP_PORTFOLIO_TOKEN }}/[REDACTED_TOKEN]/g" target-repo/test_output.log > sanitized.log
+          LOG_FILE="central-repo/registry/results/${REQUEST_ID}_exit_${EXIT_CODE}.log"
+          sed "s/${PAT_TOKEN}/[REDACTED_TOKEN]/g" target-repo/test_output.log > sanitized.log
           tail -n 2000 sanitized.log > "$LOG_FILE"
-          sed -i "1s/^/EXIT_CODE: ${{ steps.test_run.outputs.exit_code }}\n\n/" "$LOG_FILE"
+          sed -i "1s/^/EXIT_CODE: ${EXIT_CODE}\n\n/" "$LOG_FILE"
 
       - name: Commit Test Results Back to Central
         if: always()
         working-directory: central-repo
+        env:
+          REQUEST_ID: ${{ github.event.inputs.request_id }}
+          EXIT_CODE: ${{ steps.test_run.outputs.exit_code }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add registry/results/
-          git commit -m "chore(test): Results for ${{ github.event.inputs.request_id }} [Exit: ${{ steps.test_run.outputs.exit_code }}]"
+          git commit -m "chore(test): Results for ${REQUEST_ID} [Exit: ${EXIT_CODE}]"
           git pull --rebase origin main
           git push origin main
 
@@ -74,12 +89,13 @@ jobs:
         working-directory: target-repo
         env:
           GH_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+          REQUEST_ID: ${{ github.event.inputs.request_id }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add .
-          git commit -m "feat(ai): Autonomous patch ${{ github.event.inputs.request_id }}"
-          git push origin "bot/patch-${{ github.event.inputs.request_id }}" --force-with-lease
-          PR_URL=$(gh pr create --title "Automated Patch: ${{ github.event.inputs.request_id }}" --body "Tests passed. Merge is governed by registry/policy/merge.json and a lease." --head "bot/patch-${{ github.event.inputs.request_id }}")
+          git commit -m "feat(ai): Autonomous patch ${REQUEST_ID}"
+          git push origin "bot/patch-${REQUEST_ID}" --force-with-lease
+          PR_URL=$(gh pr create --title "Automated Patch: ${REQUEST_ID}" --body "Tests passed. Merge is governed by registry/policy/merge.json and a lease." --head "bot/patch-${REQUEST_ID}")
           # No automatic merge (ADR 0009). tools/promote.py decides.
           echo "PR opened: $PR_URL (merge is governed, not automatic)"

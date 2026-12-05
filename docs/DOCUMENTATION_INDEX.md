@@ -17,6 +17,7 @@ Use this page to find the correct source of project context. The source code and
 | [Independent review prompt: monorepo](DECISION_PROMPT_MONOREPO.md) | You want a second model (no prior context) to judge the monorepo call. Self-contained brief, copy-paste ready. |
 | [What the independent review changed](MONOREPO_REVIEW_GEMINI.md) | The verdict received, the two gaps it exposed (auto-discovery, maintenance), and where the review itself was wrong. |
 | [Checking tools: what was run, what it found](CHECKING_TOOLS.md) | Eleven tools measured on this repo, with findings, rejections and the priority order. |
+| [GitHub security findings in plain words](SECURITY_FINDINGS_EXPLAINED.md) | What `template-injection`, `unpinned-uses` and `artipacked` mean, and why a private repo still needs them fixed. |
 | [Formal methods and Lean](FORMAL_METHODS.md) | Whether a proof assistant helps here, what the exhaustive checker proves instead, and the bug it found. |
 | [Hybrid architecture: which pairs to vendor](HYBRID_ARCHITECTURE.md) | Whether to combine the merge and the workspace, which pairs qualify, and which are refused. |
 | [Bug hotline: spoken bug to running fix](BUG_HOTLINE.md) | Reporting a bug in Ultron and getting the fix into the running app — including what cannot be automatic. |
