@@ -32,6 +32,12 @@ The short version, which applies to everything:
 `tests/test_agent_rules.py` enforces the protected-integration part; a deletion
 there fails the build on purpose.
 
+`docs/MISTAKE_CATALOGUE.md` covers the mistakes that have **not** happened yet —
+the classes that reliably do. Read it before deleting anything, taking code from
+another repository, believing a repository's own claims, or reporting that
+something works. `docs/REPO_VETTING.md` is the checklist for "can we use this
+repo?".
+
 ## Required reading
 
 Before any repository change, read:

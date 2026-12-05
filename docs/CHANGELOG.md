@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-05 — Mistake catalogue, repo vetting, Roamies drawing brief
+
+- `docs/MISTAKE_CATALOGUE.md`: 28 mistakes in six classes (instruction handling,
+  honesty in reporting, borrowing code, vetting impressive repositories,
+  technical work on unfamiliar code, communication). Each row carries *why it
+  happens* as well as the action, because the trap is what recurs.
+- `docs/REPO_VETTING.md`: a four-question checklist (runs? maintained? licensed?
+  checked by anyone?) with a worked example, and where genuinely maintained,
+  verifiable knowledge bases live.
+- `docs/ULTRON_REVIEW.md` extended: AGPL explained in plain terms, and a scoped
+  brief for the on-screen drawing/annotation feature.
+- Tests: 290 -> 293, including checks that the catalogue keeps its causes and
+  actions.
+
 ## 2026-12-05 — Mistake log, guards, and an honest Ultron review
 
 - New `docs/AGENT_MISTAKE_LOG.md`: a real mistake (a parked integration deleted

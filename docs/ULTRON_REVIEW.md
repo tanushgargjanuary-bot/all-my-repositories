@@ -186,3 +186,70 @@ built.
   a plan, not an implemented change.
 - I did not copy anything from Roamies: it is AGPL and that decision is yours.
 - I did not add automation that writes code from another repository.
+
+
+---
+
+## 9. AGPL, in plain terms
+
+You asked what AGPL means. Short version:
+
+- **MIT** (what most small tools use): take it, change it, ship it, keep your own
+  code private. Just keep the copyright notice. This is the licence on
+  `theory-of-everything`'s README (though the file itself is missing).
+- **GPL**: if you build on it and give the program to someone, you must also give
+  them your source. Your program becomes GPL.
+- **AGPL** is GPL with one extra rule, §13: **if people use your program over a
+  network, they are entitled to the source too.** It exists to stop a company
+  taking free software, improving it, and running it as a paid web service
+  without giving anything back. Roamies is AGPL.
+
+For Ultron, the practical consequences:
+
+1. **Copying Roamies code into Ultron would put all of Ultron under AGPL.** Not
+   just the copied part. That is what "viral" means, and it cannot be undone by
+   a comment.
+2. **Ultron is CC BY-NC 4.0**, which is not even a software licence and forbids
+   commercial use. Mixing the two creates a licensing mess with no upside for a
+   personal project.
+3. **AGPL only reaches expression, not ideas.** The *behaviour* — a companion
+   that rides the cursor, drawing on screen, reminders to the second — can be
+   reimplemented freely. Nobody owns "show a circle around the button".
+
+So: read Roamies, learn from it, write Ultron's own implementation. That is both
+legal and, because the stacks differ, the only practical route anyway.
+
+## 10. The drawing feature — what "studying" needs
+
+This is the Roamies behaviour worth taking, and it is worth specifying precisely
+because "drawing" is three different capabilities that get confused:
+
+| Capability | What it does | Difficulty in Ultron |
+| --- | --- | --- |
+| **Annotate** | draw a circle/arrow/label on the screen, anchored to a place | moderate: a transparent click-through overlay window |
+| **Annotate and stay** | the drawing survives until dismissed, follows the window it is anchored to | harder: needs window tracking |
+| **Ink while thinking** | freehand writing while narrating, then have it read back | hard: needs stroke capture plus handwriting recognition |
+
+For studying specifically, the useful sequence is:
+
+1. You photograph or screenshot a page, diagram, or problem.
+2. Ultron reads it (it already has screen capture and vision).
+3. It **points**: circles the relevant part, numbers the steps, draws an arrow to
+   the next line. This is *annotate*, and it is the valuable one.
+4. Optionally it keeps the marks while you scroll, then clears them on command.
+
+Recommendation: build **annotate** only, as a separate overlay window that never
+takes focus and never intercepts clicks (except on its own controls). Resist
+scope creep into "the assistant draws a full diagram on a whiteboard": that is a
+different product and a much larger job.
+
+The honest bound: an overlay that draws over other apps cannot work everywhere.
+Full-screen exclusive games and some DRM-protected windows will not show it. It
+should say so instead of drawing nothing.
+
+### Where this goes
+
+Ultron is a different repository, and this is a plan, not an implementation.
+The next step is a feature brief in Ultron, measured against what it already has
+(`custom_jarvis/` already contains ink/pen drawing code, and `core/avatar_mesh.py`
+handles the avatar, so some of this may exist in a different form).

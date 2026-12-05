@@ -132,3 +132,49 @@ class AmbiguousInstructionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CatalogueStructureTests(unittest.TestCase):
+    """The catalogue is useless if it quietly loses its generalisations.
+
+    Every row must carry the *why* (the trap) as well as the action, because the
+    trap is what recurs. A file of bare don'ts gets skimmed and forgotten.
+    """
+
+    CATALOGUE = ROOT / "docs" / "MISTAKE_CATALOGUE.md"
+
+    def setUp(self):
+        if not self.CATALOGUE.is_file():
+            self.fail("docs/MISTAKE_CATALOGUE.md is missing")
+        self.text = self.CATALOGUE.read_text(encoding="utf-8")
+
+    def test_covers_the_classes_that_have_bitten(self):
+        lowered = self.text.lower()
+        # One anchor per class: instruction handling, honesty, borrowing code,
+        # vetting impressive repositories, technical work, communication.
+        for anchor in ("scope word", "label every claim", "read `license`",
+                       "placeholder", "cannot fail", "decision the owner"):
+            self.assertIn(anchor, lowered, f"catalogue lost the {anchor!r} anchor")
+
+    def test_every_row_states_the_trap_and_an_action(self):
+        rows = [line for line in self.text.splitlines()
+                if line.startswith("| ") and not line.startswith("| # ")
+                and "---" not in line]
+        self.assertGreater(len(rows), 20, "the catalogue has lost most of its rows")
+        for row in rows:
+            cells = [c.strip() for c in row.strip("|").split("|")]
+            self.assertGreaterEqual(len(cells), 4, f"malformed row: {row[:60]!r}")
+            self.assertTrue(cells[2], f"row without a cause: {row[:60]!r}")
+            self.assertTrue(cells[3], f"row without an action: {row[:60]!r}")
+
+
+class RepoVettingDocTests(unittest.TestCase):
+    """Vetting advice is only useful if the checklist survives edits."""
+
+    def test_checklist_sections_exist(self):
+        text = (ROOT / "docs" / "REPO_VETTING.md").read_text(encoding="utf-8")
+        for section in ("Can I run it", "Is it maintained", "May I use it",
+                        "Does anyone check it"):
+            self.assertIn(section, text)
+        self.assertIn("AGPL", text)
+        self.assertIn("not a paper", text.lower())
