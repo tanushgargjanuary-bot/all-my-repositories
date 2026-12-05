@@ -6,6 +6,8 @@ Use this page to find the correct source of project context. The source code and
 
 | Document | Read when |
 |---|---|
+| [Owner communication rules](OWNER_COMMUNICATION.md) | **Always.** How to report to the owner: simple bullets, only what matters, no code. |
+| [Owner guide: .deb files, DistroBridge and stronger repo control](OWNER_GUIDE_DEB_AND_CONTROL.md) | The owner asks about installing a Debian package or making this repo control others. |
 | [Continuation context](CONTINUATION_CONTEXT.md) | Canonical project state, owner expectations, decisions, limitations and next milestone. |
 | [New agent readiness contract](AGENT_READINESS.md) | Readiness limits, startup checks, permissions and known gaps for a fresh agent. |
 | [New agent startup prompt](NEXT_AGENT_PROMPT.md) | Copy-ready instructions for a new AI coding agent. |

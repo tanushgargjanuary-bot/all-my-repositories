@@ -2,6 +2,13 @@
 
 This repository defines a private central control plane for the owner's software portfolio and authorised AI agents. Read the relevant policy before making changes.
 
+## Owner communication (mandatory)
+
+The owner is **not a programmer**. Read `docs/OWNER_COMMUNICATION.md` before
+answering them. In short: simple English, short bullet points, only what they
+must know or decide, no code, diffs or file lists unless they ask, and put
+technical detail in repository documents instead of the chat.
+
 ## Required reading
 
 Before any repository change, read:
@@ -70,6 +77,14 @@ Target repositories remain authoritative for their own source code and provider 
 - If a change cannot be made safely on `main`, stop and explain the blocker.
 - Re-fetch immediately before commit and use expected-SHA protection. If it fails, stop and inspect the new head.
 - Historical branches are not sources of truth. Inspect unique changes before cleanup.
+
+## Mandatory reporting rules
+
+- Answer the owner in simple bullets covering only: what they would notice,
+  what they must do or approve, what is still broken, and any real risk.
+- Do not paste code, diffs, file lists, test counts or commit hashes into chat
+  unless the owner asks or the point is about risk.
+- Keep `HANDOFF.md` current after meaningful work.
 
 ## Mandatory safety rules
 

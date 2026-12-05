@@ -1,5 +1,21 @@
 # Agent Handoff — `all-my-repositories`
 
+> **Read `docs/OWNER_COMMUNICATION.md` first.** The owner is not a programmer:
+> reply in simple bullets, only what they must know or decide, no code or file
+> lists unless asked.
+
+## 0. Plain status for the owner (read this aloud)
+
+- What works: the control repo's own safety checks, test suite (204 tests), and
+  the GitHub workflows that can run commands and apply changes in other repos.
+- What must be fixed in those workflows: they trust the robot account fully and
+  skip the repo's own permission checks. That is the top risk (see
+  `docs/OWNER_GUIDE_DEB_AND_CONTROL.md`, part 2).
+- What is not built: a real sandbox for running other people's code, and one
+  shared task store. Both are honestly listed in `docs/LIMITATIONS.md`.
+- What the owner must do: choose whether to fund/approve the ranked next steps,
+  and keep merge/delete/deploy human-approved.
+
 ## 1. Core Workspace (`tanushgargjanuary-bot/all-my-repositories`)
 - **Test Status:** `PYTHONPATH=src python3 -m unittest discover -s tests` → **159/159 passing**.
 - **Recent Optimizations:** `build_dependency_graph` and `cleanup_suggestions` in `src/odp_core/vision_ops.py` are parallelized with `ThreadPoolExecutor` (up to 8 workers).
