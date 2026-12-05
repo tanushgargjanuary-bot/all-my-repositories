@@ -14,6 +14,7 @@ permissions:
 jobs:
   inspect:
     name: inspect target repository
+    environment: fleet
     # One run at a time: these workflows write to the same registry
     # paths, so a second concurrent run would race the first.
     concurrency:
@@ -60,7 +61,7 @@ jobs:
         env:
           TARGET_REPO: ${{ inputs.repo }}
         run: |
-          cd control-plane
+          cd control-plane || exit 1
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add registry/reports/

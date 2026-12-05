@@ -14,6 +14,7 @@ permissions:
 jobs:
   rollout:
     name: roll out repository standards
+    environment: fleet
     # One run at a time: these workflows write to the same registry
     # paths, so a second concurrent run would race the first.
     concurrency:
@@ -43,8 +44,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
           TARGET_REPO: ${{ inputs.repo }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          cd target-repo
+          cd target-repo || exit 1
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           BRANCH="chore/odp-repo-standards"
@@ -66,7 +69,7 @@ jobs:
           git push -u origin "$BRANCH" --force-with-lease
           PR_URL=$(gh pr create --repo "$TARGET_REPO" --head "$BRANCH" \
             --title "chore: add AGENTS.md, dependabot, and pre-commit standards" \
-            --body "Automated standards rollout from all-my-repositories.")
+            --body "Automated standards rollout from all-my-repositories. Reviewed commit: ${SOURCE_COMMIT} Run: ${RUN_URL}")
           # No automatic merge. Promotion is decided by tools/promote.py using
           # registry/policy/merge.json + a lease + passing checks (ADR 0009).
           echo "Draft PR opened: $PR_URL (merge is governed, not automatic)"

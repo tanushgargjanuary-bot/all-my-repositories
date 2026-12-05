@@ -22,6 +22,7 @@ permissions:
 jobs:
   apply-and-test:
     name: apply patch and test
+    environment: fleet
     # One run at a time: these workflows write to the same registry
     # paths, so a second concurrent run would race the first.
     concurrency:
@@ -47,6 +48,8 @@ jobs:
         working-directory: target-repo
         env:
           REQUEST_ID: ${{ github.event.inputs.request_id }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           PATCH_FILE: ${{ github.event.inputs.patch_file }}
         run: |
           git checkout -b "bot/patch-${REQUEST_ID}"
@@ -102,6 +105,6 @@ jobs:
           git add .
           git commit -m "feat(ai): Autonomous patch ${REQUEST_ID}"
           git push origin "bot/patch-${REQUEST_ID}" --force-with-lease
-          PR_URL=$(gh pr create --title "Automated Patch: ${REQUEST_ID}" --body "Tests passed. Merge is governed by registry/policy/merge.json and a lease." --head "bot/patch-${REQUEST_ID}")
+          PR_URL=$(gh pr create --title "Automated Patch: ${REQUEST_ID}" --body "Tests passed. Merge is governed by registry/policy/merge.json and a lease. Reviewed commit: ${SOURCE_COMMIT} Run: ${RUN_URL}" --head "bot/patch-${REQUEST_ID}")
           # No automatic merge (ADR 0009). tools/promote.py decides.
           echo "PR opened: $PR_URL (merge is governed, not automatic)"

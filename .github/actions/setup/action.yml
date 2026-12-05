@@ -1,0 +1,34 @@
+name: Set up this repository for a job
+description: >-
+  One place that decides which Python and which tooling a workflow uses, so the
+  answer to "which base am I on" is not repeated in eleven files.
+
+inputs:
+  python-version:
+    description: Python version to install.
+    required: false
+    default: "3.11"
+
+runs:
+  using: composite
+  steps:
+    - name: Install Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    # The check tooling is hash-pinned, so a compromised release of the linter
+    # cannot reach this repository even if its version number is unchanged.
+    - name: Install the hash-pinned tools
+      shell: bash
+      run: |
+        python -m pip install --disable-pip-version-check \
+          --require-hashes --only-binary=:all: -r "$GITHUB_WORKSPACE/requirements-dev.txt"
+
+    - name: Say what was set up
+      shell: bash
+      env:
+        SOURCE_SHA: ${{ github.sha }}
+      run: |
+        echo "python: $(python -VV)"
+        echo "source: $SOURCE_SHA"

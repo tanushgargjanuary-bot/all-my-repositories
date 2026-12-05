@@ -16,6 +16,7 @@ permissions:
 jobs:
   review:
     name: run code review
+    environment: fleet
     # One run at a time: these workflows write to the same registry
     # paths, so a second concurrent run would race the first.
     concurrency:

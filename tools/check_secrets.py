@@ -36,6 +36,11 @@ _MAX_BYTES = 512_000
 # They remain covered by the runtime redaction and are not shipped.
 EXCLUDED_PREFIXES = ("tests/",)
 
+# A lock file and a build manifest pin third-party code, so a credential pasted into
+# one is a real leak rather than a fixture. They are large, so the size cap alone
+# would skip them; that is the gap this list closes.
+ALWAYS_SCANNED_NAMES = ("requirements-lock.txt", "requirements-dev.txt", "pyproject.toml")
+
 
 def tracked_files() -> list[Path]:
     result = subprocess.run(
@@ -54,7 +59,10 @@ def scan(paths: list[Path]) -> list[tuple[str, tuple[str, ...]]]:
             relative = path.as_posix()
         if relative.startswith(EXCLUDED_PREFIXES):
             continue
-        if not path.is_file() or path.stat().st_size > _MAX_BYTES:
+        if not path.is_file():
+            continue
+        always = path.name in ALWAYS_SCANNED_NAMES
+        if not always and path.stat().st_size > _MAX_BYTES:
             continue
         try:
             text = path.read_text(encoding="utf-8")

@@ -15,6 +15,7 @@ concurrency:
 jobs:
   sync:
     name: sync portfolio snapshot
+    environment: fleet
     runs-on: ubuntu-latest
     permissions:
       contents: write     # workflow-hygiene: allow-contents-write — commits the snapshot
