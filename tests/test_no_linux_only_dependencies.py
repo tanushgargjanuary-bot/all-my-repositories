@@ -9,6 +9,7 @@ Linux tools happen to be installed.
 """
 import ast
 import pathlib
+import subprocess
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -75,13 +76,31 @@ class NoLinuxOnlyDependencyTests(unittest.TestCase):
                          "hardcoded POSIX paths: " + repr(offenders))
 
     def test_batch_files_keep_windows_line_endings(self):
-        """cmd.exe misreads a .bat with bare LF; .gitattributes must force CRLF."""
+        """cmd.exe misreads a .bat with bare LF, so the checkout must get CRLF.
+
+        Measuring the bytes on disk would test the developer's git settings, not
+        the repository: with ``core.autocrlf`` off the checkout is LF even though
+        the committed blob and the attributes are right. The property that
+        matters is "git will give a Windows checkout CRLF", so that is what is
+        checked.
+        """
         attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
         self.assertIn("*.bat text eol=crlf", attributes)
         batch = ROOT / "tools" / "windows" / "start-converter.bat"
         self.assertTrue(batch.is_file(), "the Windows launcher is missing")
-        body = batch.read_bytes()
-        self.assertIn(b"\r\n", body)
+
+        def git(*args):
+            return subprocess.run(["git", "-C", str(ROOT), *args],
+                                  capture_output=True, text=True, check=False)
+
+        if git("rev-parse", "--git-dir").returncode != 0:
+            self.skipTest("not a git checkout")
+        attr = git("check-attr", "eol", str(batch.relative_to(ROOT)))
+        self.assertIn("eol: crlf", attr.stdout)
+        info = git("ls-files", "--eol", str(batch.relative_to(ROOT)))
+        # "--eol" reports e.g. "i/lf w/lf attr/text eol=crlf": the last field is
+        # the promise git makes to the next checkout.
+        self.assertIn("eol=crlf", info.stdout)
 
 
 if __name__ == "__main__":

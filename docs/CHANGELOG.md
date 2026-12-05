@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-05 — Capability tracker, channel design, monorepo decision
+
+- `tools/capability_tracker.py`: derives a program's capabilities from its files
+  (never a README or hand-kept list), compares snapshots as pure data, and
+  narrates removals without inventing causes. Verified on a real Ultron checkout:
+  48 capabilities, and a modified copy correctly reported a gain and a removal.
+- `docs/AUTO_CHANNEL.md`: the video pipeline, the rule that it may only say what a
+  snapshot proves, where it runs for free, and what cannot be automated.
+- `docs/MONOREPO_DECISION.md`: measured against 30 repos / ~225 MB — merging is
+  rejected on history, visibility, size and blast radius; the workable version
+  (dashboard, one standard, capability snapshots) is already partly built.
+- Fixed a test of mine that measured the developer's git settings instead of the
+  repository: the batch-file check now asks git what a checkout will produce.
+- Tests: 306 -> 320.
+
 ## 2026-12-05 — Rust port triage tool and plan
 
 - `tools/rust_port_candidates.py`: `scan` classifies every Python function as a
