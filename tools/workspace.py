@@ -283,6 +283,8 @@ def build_manifest(root: Path) -> dict:
             # Machine facts, refreshed when a source can prove them.
             "size_kb": previous.get("size_kb", 0),
             "last_push": previous.get("last_push", ""),
+            # Pairs a human declares as coupled; `tools/coupling.py` reads this.
+            "coupled_with": previous.get("coupled_with", ""),
         })
     manifest = {
         "schema_version": SCHEMA_VERSION,
@@ -348,6 +350,7 @@ def sync(root: Path, *, run=None, owner: str = "") -> tuple[dict, str]:
             "remote": project.remote,
             "size_kb": int(fact.get("size_kb") or previous.get("size_kb", 0) or 0),
             "last_push": str(fact.get("last_push") or previous.get("last_push", "") or ""),
+            "coupled_with": previous.get("coupled_with", ""),
         }
         if fact:
             matched += 1

@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-12-05 — Hybrid architecture: the pairs, found by evidence
+
+The owner asked why the two approaches were not combined. The honest answer is that
+the recommendation was already the hybrid — Option C in the decision prompt, scored
+15 against 11 and 17 — and the missing piece was **which pairs** qualify.
+
+- `tools/coupling.py`: `find` locates genuinely coupled pairs from proof, not
+  opinion: a subtree merge already in the consumer's history, a file naming the
+  donor's repository, or a `coupled_with` declaration. `plan` prints the exact
+  `git subtree` commands or refuses the pair — visibility split, donor over 50 MB,
+  or donor being a public product with its own CI — and never executes anything.
+  25 tests, using real `git subtree add` rather than a fabricated log line.
+- `manifest.json` gains `coupled_with`, preserved across `manifest` and `sync`, so
+  intent (which only a human knows) survives regeneration.
+- `docs/HYBRID_ARCHITECTURE.md`: why the workspace *is* the hybrid, what a subtree
+  actually costs, and the fact that the decision expires — a library that becomes a
+  product stops qualifying the next time `find` runs.
+- Tests: 396 -> 421.
+
 ## 2026-12-05 — Bug hotline and manifest auto-discovery
 
 Two requests in one round: "can I tell Ultron what the bugs are and have the fix
