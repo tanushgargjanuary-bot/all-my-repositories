@@ -70,6 +70,57 @@ class AnalyzeDebTests(unittest.TestCase):
         self.assertIn("TLauncher.jar", joined)
         self.assertTrue(any("postinst" in w for w in report.warnings))
 
+    def test_flags_maintainer_scripts_in_a_zstd_built_package(self):
+        """Ubuntu 24.04's dpkg-deb builds zstd members by default.
+
+        Python has no zstd module here, so the raw-archive fallback cannot read
+        those members. Reporting "no maintainer scripts" would be a false
+        all-clear; the analyzer must still see them.
+        """
+        pkg = self.root / "zpkg"
+        (pkg / "DEBIAN").mkdir(parents=True)
+        (pkg / "usr" / "bin").mkdir(parents=True)
+        (pkg / "DEBIAN" / "control").write_text(
+            "Package: zt\nVersion: 1.0\nArchitecture: amd64\n"
+            "Maintainer: x <x@example.com>\nDescription: t\n", encoding="utf-8")
+        postinst = pkg / "DEBIAN" / "postinst"
+        postinst.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        postinst.chmod(0o755)
+        (pkg / "usr" / "bin" / "zt").write_text("#!/bin/sh\n", encoding="utf-8")
+        out = self.root / "zt.deb"
+        build = subprocess.run(
+            ["dpkg-deb", "-Zzstd", "--build", str(pkg), str(out)],
+            capture_output=True, check=False)
+        if build.returncode != 0:
+            self.skipTest("this dpkg-deb cannot build zstd packages")
+        report = analyze_deb.analyze(out)
+        self.assertEqual(report.maintainer_scripts, ["postinst"])
+
+    def test_zstd_package_without_dpkg_fails_with_a_clear_message(self):
+        """No dpkg + zstd members must raise, never report a false all-clear."""
+        from unittest import mock
+        pkg = self.root / "zpkg2"
+        (pkg / "DEBIAN").mkdir(parents=True)
+        (pkg / "usr" / "bin").mkdir(parents=True)
+        (pkg / "DEBIAN" / "control").write_text(
+            "Package: zt2\nVersion: 1.0\nArchitecture: amd64\n"
+            "Maintainer: x <x@example.com>\nDescription: t\n", encoding="utf-8")
+        postinst = pkg / "DEBIAN" / "postinst"
+        postinst.write_text("#!/bin/sh\n", encoding="utf-8")
+        postinst.chmod(0o755)  # dpkg-deb rejects non-executable maintainer scripts
+        (pkg / "usr" / "bin" / "zt").write_text("#!/bin/sh\n", encoding="utf-8")
+        out = self.root / "zt2.deb"
+        build = subprocess.run(["dpkg-deb", "-Zzstd", "--build", str(pkg), str(out)],
+                               capture_output=True, check=False)
+        if build.returncode != 0:
+            self.skipTest("this dpkg-deb cannot build zstd packages")
+        real_which = shutil.which
+        with mock.patch.object(
+                analyze_deb.shutil, "which",
+                lambda name, *a, **k: None if name == "dpkg-deb" else real_which(name, *a, **k)):
+            with self.assertRaisesRegex(RuntimeError, "zstd-compressed"):
+                analyze_deb.analyze(out)
+
     def test_never_executes_package_contents(self):
         # Replace the "launcher" with a canary that would create a file if run.
         pkg = self.root / "pkg"

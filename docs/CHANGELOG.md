@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-05 — Fix: maintainer scripts in modern .deb files were missed
+
+- Current Debian and Ubuntu packages are compressed with zstd. The read-only
+  analyzer could not decode those members, so it reported "no maintainer
+  scripts" — a false all-clear. It now asks dpkg to read them, and where dpkg is
+  missing it says so instead of guessing.
+- Tests: 261 -> 263.
+
 ## 2026-12-05 — Converter: personal-use quick start
 
 - `odp converter-serve --yes-i-want-this` starts the local UI in one command and

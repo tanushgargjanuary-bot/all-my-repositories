@@ -92,6 +92,8 @@ def _read_control_fallback(deb: Path) -> dict[str, str]:
     elif control_member.endswith((".xz",)):
         import lzma
         raw = lzma.decompress(raw)
+    elif control_member.endswith(".zst"):
+        raise _needs_dpkg("control")
     with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
         member = next((m for m in tar.getmembers()
                        if m.name.endswith("control") or m.name.endswith("control.tar")), None)
@@ -134,6 +136,8 @@ def list_contents(deb: Path) -> tuple[list[str], int]:
     elif data_member.endswith(".xz"):
         import lzma
         stream = io.BytesIO(lzma.decompress(raw))
+    elif data_member.endswith(".zst"):
+        raise _needs_dpkg("data")
     names, total = [], 0
     with tarfile.open(fileobj=stream) as tar:
         for member in tar.getmembers():
@@ -142,8 +146,39 @@ def list_contents(deb: Path) -> tuple[list[str], int]:
     return names, total
 
 
+MAINTAINER_SCRIPTS = {"postinst", "preinst", "postrm", "prerm"}
+
+
+def _needs_dpkg(which: str) -> RuntimeError:
+    """Explain a zstd member clearly instead of failing inside tarfile.
+
+    Python here has no zstd support, and zstd is what current Debian and Ubuntu
+    packages are built with. Naming the fix beats a decompression traceback.
+    """
+    return RuntimeError(
+        f"the {which} archive inside this package is zstd-compressed and "
+        "dpkg-deb is not installed; install dpkg (or use dpkg-deb) to read it"
+    )
+
+
 def _control_scripts(deb: Path) -> list[str]:
-    """Return maintainer-script names found in the package's control archive."""
+    """Return maintainer-script names found in the package's control archive.
+
+    Preferred path is `dpkg-deb -e`, which lets dpkg do the decompression. The
+    raw `ar` fallback only understands gzip and xz: modern Debian packages use
+    zstd members, and Python has no zstd module here, so that case is reported
+    as unknown rather than silently treated as "no scripts".
+    """
+    if shutil.which("dpkg-deb"):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                subprocess.run(["dpkg-deb", "-e", str(deb), tmp],
+                               capture_output=True, check=True)
+            except (OSError, subprocess.CalledProcessError):
+                return []
+            names = {p.name for p in Path(tmp).iterdir() if p.is_file()}
+        return sorted(names & MAINTAINER_SCRIPTS)
     import gzip
     import lzma
     try:
@@ -159,12 +194,14 @@ def _control_scripts(deb: Path) -> list[str]:
         raw = gzip.decompress(raw)
     elif control_member.endswith(".xz"):
         raw = lzma.decompress(raw)
+    elif control_member.endswith((".zst", ".bz2")):
+        return []
     found: list[str] = []
     try:
         with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
             for member in tar.getmembers():
                 name = member.name.lstrip("./").split("/")[-1]
-                if name in {"postinst", "preinst", "postrm", "prerm"}:
+                if name in MAINTAINER_SCRIPTS:
                     found.append(name)
     except tarfile.TarError:
         return []
