@@ -18,10 +18,12 @@ The owner works on Windows too, so nothing may depend on Linux-only commands.
   `SOURCE_DATE_EPOCH`, and is otherwise taken from the clock (so two runs can
   differ only in that field unless you pin it).
 - `tools/windows/start-converter.bat` and `docs/WINDOWS.md`.
-- DistroBridge removed from the plan, at the owner's instruction. The
-  container-detour conversion mode is deleted rather than left half-working;
-  the advice in `TLAUNCHER_ON_ARCH.md` and the owner guide now describes
-  converting, installing, and removing, or unpacking and trying.
+- DistroBridge: parked, not removed. The owner asked for it to be left out of
+  the current conversation, not cancelled. The `wrapper` conversion mode, the
+  container walkthrough and the owner guide's container section are all kept and
+  tested. (An earlier draft of this change deleted them; that was reverted.)
+  The docs now lead with converting and unpacking, and mark the container route
+  as "parked, for later".
 - Tests: 266 -> 277.
 
 ## 2026-12-05 — Fix: the download link in the converter page did not work

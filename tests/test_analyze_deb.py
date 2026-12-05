@@ -152,11 +152,14 @@ class AnalyzeDebTests(unittest.TestCase):
         self.assertTrue((dest / "usr" / "bin" / "tlauncher").is_file())
 
     def test_rendered_report_gives_a_concrete_route(self):
-        """No vague advice: name the command, on the system the owner uses."""
+        """No vague advice: name the actual commands, including the parked one."""
         text = analyze_deb.render(analyze_deb.analyze(self.deb))
         self.assertIn("pacman -U", text)
         self.assertIn("convert-deb", text)
-        self.assertNotIn("distrobridge", text.lower())
+        # DistroBridge is parked, so it may be listed as an aside, but the
+        # converting route must come first: it is the one recommended today.
+        self.assertLess(text.index("convert-deb"), text.index("distrobridge")
+                        if "distrobridge" in text else len(text))
 
     def test_rejects_a_file_that_is_not_a_deb(self):
         bad = self.root / "bad.deb"

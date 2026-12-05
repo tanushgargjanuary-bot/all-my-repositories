@@ -9,69 +9,128 @@ Goal: run the TLauncher `.deb` you downloaded on Arch **without breaking Arch**.
 - Sometimes it works anyway (Arch has most libraries). Sometimes it breaks your
   Arch system by pulling in mismatched versions. That risk is why we check first.
 
-## Two possible routes
+## Three possible routes
 
-The owner's decision (2026-12-05): no DistroBridge, no Debian container. Switch
-operating systems instead of maintaining a container.
+**Status note (2026-12-05): DistroBridge is parked.** It is left out of current
+work; the owner will return to it later. Route 1 below is therefore written but
+not the one to start with today — start with route 1b (convert) or route 2
+(unpack). Nothing about route 1 has been removed, so it still works when you
+pick it back up.
 
-1. **Convert to an Arch package.** Build it with this repository's converter,
-   install it with `pacman -U`, and remove it with `pacman -R` if it misbehaves.
-   Reversible, and no second system to keep patched.
-2. **Unpack and run from a folder.** Nothing is installed. Good for a program
-   that needs no system-wide setup.
+1. **Private Debian space (parked).** Install it inside a small Debian
+   container managed by DistroBridge. Your Arch files stay untouched.
+2. **Unpack only.** Extract the files and point at the launcher, without
+   installing anything. Works for simple Java apps that need no setup.
+3. **Arch native package.** Only if a trusted Arch package exists. Do not convert
+   the `.deb` into an Arch package unless you can read what it runs on install.
 
-Do this only for software you trust enough to run: both routes execute the same
-program the package ships.
+You can do steps A and 1b on **Windows or Arch** — reading and converting need no
+Linux tools. Installing the result happens on Arch.
 
 ## Step A — read the package (safe, no install)
 
-Run this in this repository, on either Windows or Arch:
+Run this on Arch, in this repository:
 
-```
-python3 tools/analyze_deb.py ~/Downloads/TLauncher*.deb
+```bash
+python tools/analyze_deb.py ~/Downloads/TLauncher*.deb
 ```
 
 - It reads the file only. It does not install, extract or run anything.
 - Note the "What it needs" list, and any warning about `maintainer scripts`.
-  Those scripts run on install; the converter deliberately does not copy them,
-  so any setup they would have done is skipped and you may need to do it by hand.
-- TLauncher is a Java program, so it needs a Java runtime. It also tends to
-  download more of itself on first launch, so it needs internet.
+  Maintainer scripts run on install — exactly why route 1 is preferred.
+- TLauncher is normally a Java program, so it needs a Java runtime. It also tends
+  to download more of itself on first launch, so it needs internet.
 
-## Step B — convert it
+## Step B — create the private Debian space (once)
 
-```
-python3 -m odp_core.cli convert-deb ~/Downloads/TLauncher*.deb --out ./converted
-```
-
-Or use the drag-and-drop page: `tools/windows/start-converter.bat` on Windows,
-or `python3 -m odp_core.cli converter-serve --yes-i-want-this` anywhere else.
-
-The report tells you which Debian dependencies were not translated. Install the
-Arch equivalents yourself; Arch has most of the same libraries under similar
-names, and `pacman -Ss <name>` finds them.
-
-## Step C — install and try it
-
-```
-sudo pacman -U ./converted/tlauncher-*.pkg.tar.gz
-tlauncher
+```bash
+distrobridge doctor                  # checks Podman/Docker is present
+distrobridge environment create debian-stable
 ```
 
-If it does not start, remove it completely and try route 2:
+- If you want sound or display forwarding, add `--pipewire` or `--wayland` when
+  creating. It cannot be added later; recreate the environment instead.
+- Everything after this happens inside that space, not on Arch.
 
+## Step C — install inside the space (asks your approval)
+
+```bash
+distrobridge install ~/Downloads/TLauncher*.deb
 ```
-sudo pacman -R tlauncher
+
+- It asks before downloading an image, updating package lists, or installing.
+- Add `--yes` **only** when you already meant to approve all of those.
+- Your Arch system packages and libraries are not changed.
+
+## Step D — run it
+
+```bash
+distrobridge run --environment debian-stable --command /usr/bin/tlauncher
 ```
 
-## Honest limits
+- If the path is wrong, the install step lists the executable candidates; use
+  that path instead.
+- The first launch is slow because it downloads its own files.
 
-- Dependencies are **not** translated; the Arch package declares none, and the
-  report lists what to check. A program can start and then fail on a missing
-  library.
-- Install scripts from the `.deb` are never copied, so anything they did (adding
-  a menu entry, creating a user, downloading an extra file) does not happen.
-- The resulting package is not signed and not repository quality.
-- Running foreign software is a judgment call about trust, not something a tool
-  can decide for you.
+## You need a desktop session for a game launcher
 
+- TLauncher opens a window. Inside the container, a window needs graph
+  forwarding, and **full graphics acceleration and X11 are not supported** by
+  DistroBridge today.
+- If a window does not appear, run it in a normal desktop session with Wayland
+  forwarding (`--wayland` at creation) and expect limits: no GPU acceleration,
+  no clipboard, no audio except the opt-in PipeWire option.
+- For a game launcher, expect this to be rough. That is a known limit of the
+  preview, not a fault in your setup.
+
+## Route 1b — build an Arch package from the .deb
+
+Works on Windows and Arch. On Windows, double-click
+`tools\windows\start-converter.bat` for the drag-and-drop page, or run the
+command below in a terminal.
+
+```bash
+PYTHONPATH=src python3 -m odp_core.cli convert-deb ~/Downloads/TLauncher*.deb --out ~/arch-pkgs
+sudo pacman -U ~/arch-pkgs/tlauncher-*.pkg.tar.gz
+```
+
+- Fast and no container. Read the report: Arch dependency names are **suggestions
+  to check**, not automatic translations.
+- Tell pacman it is a foreign package if it asks; it is not an official package.
+- This is a converted package, so a broken update cannot be blamed on Arch.
+
+## Route 2 — unpack only, no container (simplest, least isolated)
+
+```bash
+python tools/analyze_deb.py ~/Downloads/TLauncher*.deb --extract-to ~/tlauncher-files
+```
+
+- This only unpacks files. It does not install or run anything.
+- Then start the `.jar` with the **system** Java: `java -jar ~/tlauncher-files/opt/.../TLauncher.jar`
+- Why use it: no container needed, easy. Why not: the app runs with your normal
+  user permissions, so treat it as untrusted software.
+
+## What I cannot do for you (needs your machine or your accounts)
+
+- I cannot see or copy the `.deb` from your computer, and I cannot run Podman on
+  your Arch desktop from here.
+- I cannot install anything on your Arch machine; that needs your hands.
+- If you want this automated later, you must add a self-hosted runner on your
+  machine and approve it — you previously said not to use local machine runners,
+  so this stays manual.
+- I cannot confirm TLauncher's own behaviour; it is closed-source software that
+  downloads its own updates. Treat it as untrusted.
+
+## Safety rules for the owner
+
+- Never install the `.deb` directly with `dpkg`/`apt` on Arch "just to test".
+- Never run the installer as root/sudo.
+- If you do not trust the download source, do not run it even in a container.
+- Container use protects Arch, not your personal files. Keep it in its own space.
+
+## Honest limits of DistroBridge today
+
+- It is a preview; it has not passed full real-world Debian/Fedora testing.
+- Only terminal-style apps run well inside the space. Desktop apps with graphics
+  are the weak spot.
+- First install downloads large images; needs internet and disk space.

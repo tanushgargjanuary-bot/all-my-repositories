@@ -7,7 +7,7 @@ Use this page to find the correct source of project context. The source code and
 | Document | Read when |
 |---|---|
 | [Owner communication rules](OWNER_COMMUNICATION.md) | **Always.** How to report to the owner: simple bullets, only what matters, no code. |
-| [Owner guide: .deb files and stronger repo control](OWNER_GUIDE_DEB_AND_CONTROL.md) | The owner asks about installing a Debian package or making this repo control others. |
+| [Owner guide: .deb files, DistroBridge and stronger repo control](OWNER_GUIDE_DEB_AND_CONTROL.md) | The owner asks about installing a Debian package or making this repo control others. |
 | [Running it on Windows](WINDOWS.md) | Working on a Windows machine and using the converter there. |
 | [Converter web app and free hosting](CONVERTER_WEB_APP.md) | Running or publishing the drag-and-drop `.deb` → Arch converter. |
 | [TLauncher .deb on Arch](TLAUNCHER_ON_ARCH.md) | Running a downloaded Debian package (TLauncher) on an Arch machine. |

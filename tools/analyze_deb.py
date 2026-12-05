@@ -307,26 +307,26 @@ def render(report: DebReport) -> str:
     launchers = sorted(set(report.desktop_entries + report.executables + report.launchers))
     lines += [f"- {item}" for item in launchers] or ["- No launcher found."]
     lines += ["", "## Run it on Arch"]
+    name = Path(report.path).name
     exe = report.executables[0] if report.executables else "/path/to/program"
     lines += [
-        "Option A installs it properly and can be undone with one command.",
-        "Option B never touches your system at all.",
-        "",
-        "**A. Convert it to an Arch package (no root needed to build):**",
-        "   `python3 -m odp_core.cli convert-deb "
-        + Path(report.path).name + " --out ./converted`",
+        "**A. Convert it to an Arch package** (works on Windows and Arch):",
+        f"   `python3 -m odp_core.cli convert-deb {name} --out ./converted`",
         "   then install what it produced: `sudo pacman -U ./converted/*.pkg.tar.gz`",
         "   Remove it later with `sudo pacman -R <package name>`.",
         "",
-        "**B. Unpack it and run the program from a folder (touches nothing):**",
-        "   `dpkg-deb -x " + Path(report.path).name + " ./unpacked` (or let this tool do it",
-        "   with `--extract-to ./unpacked`), then run `./unpacked/" + exe + "`.",
-        "   How you launch it depends on the program; it is not registered as a",
-        "   system command. No package manager is involved and system files stay",
-        "   untouched.",
+        "**B. Unpack it and run the program from a folder** (touches nothing):",
+        f"   `dpkg-deb -x {name} ./unpacked` (or let this tool do it",
+        f"   with `--extract-to ./unpacked`), then run `./unpacked/{exe}`.",
+        "   No package manager is involved and system files stay untouched.",
         "",
-        "Neither option translates Debian dependencies. Install the Arch equivalents",
-        "yourself; the hints above are comments, not guarantees.",
+        "**C. Private Debian container (DistroBridge — parked, for later):**",
+        "   `distrobridge environment create debian-stable`",
+        f"   `distrobridge install {name} --yes`",
+        "   Not part of current work; kept here so the route is not lost.",
+        "",
+        "Neither A nor B translates Debian dependencies. Install the Arch",
+        "equivalents yourself; the hints above are comments, not guarantees.",
     ]
     if report.warnings:
         lines += ["", "## Warnings"] + [f"- {w}" for w in report.warnings]
