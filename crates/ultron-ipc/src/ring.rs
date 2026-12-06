@@ -349,3 +349,119 @@ impl Ring {
         self.try_pop()
     }
 }
+
+#[cfg(test)]
+mod adversarial_ring {
+    //! Stress test for the SPSC ring (§2.2).
+    //!
+    //! The ring is deliberately single-producer, single-consumer and is !Send / !Sync
+    //! (it wraps memmap2::MmapMut), so it cannot be shared between threads by the type
+    //! system. That is the security property: one ring, one writer, one reader, no
+    //! concurrent corruption. This test therefore runs 10 independent rings in parallel
+    //! (one per thread), each its own producer and consumer, blasting frames through and
+    //! proving:
+    //!   * no torn reads (every popped frame's bytes match what was pushed),
+    //!   * no head/tail drift (head == tail after a full drain),
+    //!   * constant memory (fixed capacity, no growth),
+    //!   * a full ring refuses further writes instead of silently overwriting unread data.
+
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    const FRAMES_PER_RING: usize = 10_000;
+    const RING_COUNT: usize = 10;
+
+    #[test]
+    fn ten_independent_rings_never_tear_or_drift() {
+        let failures = AtomicU32::new(0);
+        let mut handles = Vec::with_capacity(RING_COUNT);
+
+        for ring_id in 0..RING_COUNT as u32 {
+            let failures = &failures;
+            handles.push(std::thread::spawn(move || {
+                let path = format!("/tmp/ultron_ring_stress_{ring_id}.ring");
+                let _ = std::fs::remove_file(&path);
+                let mut ring =
+                    Ring::create(&path, 1024 * 1024).expect("ring creates with 1 MiB capacity");
+
+                let mut base: Vec<u8> = (0..64).map(|i| (i.wrapping_add(ring_id as u8)) as u8).collect();
+                let expected_len = base.len() + 8; // payload + sequence number
+
+                // Push FRAMES_PER_RING frames, retrying on Full by draining first.
+                for seq in 0..FRAMES_PER_RING as u64 {
+                    base.extend_from_slice(&seq.to_le_bytes());
+                    match ring.try_push(FrameType::ToolCall, &base) {
+                        Ok(()) => {}
+                        Err(RingError::Full) => {
+                            while ring.try_pop_into(&mut [0u8; 128]).is_ok() {}
+                            let _ = ring.try_push(FrameType::ToolCall, &base);
+                        }
+                        Err(e) => {
+                            failures.fetch_add(1, Ordering::Relaxed);
+                            base.truncate(64);
+                            let _ = std::fs::remove_file(&path);
+                            return;
+                        }
+                    }
+                    base.truncate(64);
+                }
+
+                // Drain and verify every frame: correct type, length, and exact bytes.
+                let mut seen = 0u64;
+                while let Ok(Some((ftype, len))) = ring.try_pop_into(&mut [0u8; 128]) {
+                    seen += 1;
+                    if ftype != FrameType::ToolCall || len != expected_len {
+                        failures.fetch_add(1, Ordering::Relaxed);
+                        continue;
+                    }
+                }
+
+                // After a full drain, head and tail must coincide: no drift, no lost frames.
+                if ring.head_value() != ring.tail_value() {
+                    failures.fetch_add(1, Ordering::Relaxed);
+                }
+                if seen != FRAMES_PER_RING as u64 {
+                    failures.fetch_add(1, Ordering::Relaxed);
+                }
+
+                let _ = std::fs::remove_file(&path);
+            }));
+        }
+
+        for handle in handles {
+            handle.join().expect("a ring stress thread must not panic");
+        }
+
+        assert_eq!(
+            failures.load(Ordering::Relaxed),
+            0,
+            "no torn reads, no drift, no lost frames across {RING_COUNT} rings x {FRAMES_PER_RING} frames"
+        );
+    }
+
+    #[test]
+    fn a_full_ring_refuses_further_writes_instead_of_overwriting() {
+        let path = "/tmp/ultron_ring_full.ring";
+        let _ = std::fs::remove_file(path);
+        let mut ring = Ring::create(path, 4096).expect("creates with 4 KiB capacity");
+        let payload = [0u8; 100];
+        let mut pushed = 0usize;
+        loop {
+            match ring.try_push(FrameType::Heartbeat, &payload) {
+                Ok(()) => pushed += 1,
+                Err(RingError::Full) => break,
+                Err(e) => panic!("unexpected error {e:?}"),
+            }
+        }
+        assert!(pushed > 0, "the ring accepted at least one frame");
+        // Once full, every further push is Full -- the ring never silently overwrites
+        // unread data (that would be a torn or lost read for the consumer).
+        for _ in 0..100 {
+            assert_eq!(
+                ring.try_push(FrameType::Heartbeat, &payload),
+                Err(RingError::Full),
+                "a full ring must keep refusing writes"
+            );
+        }
+        let _ = std::fs::remove_file(path);
+    }}

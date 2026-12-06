@@ -31,6 +31,7 @@
 //! expects to be slow grant itself a long lease, which inverts the purpose.
 
 use std::collections::HashMap;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A held lease. Carries its generation, which is the fencing token.
@@ -99,12 +100,28 @@ struct Slot {
 /// `Clone` is deliberately not implemented: a copied lease table would let two components
 /// each believe they are the authority, and "there is one registry" is half of what makes the
 /// fencing token meaningful.
-#[derive(Debug, Default)]
+///
+/// ## Concurrency
+///
+/// The whole table sits behind one [`Mutex`]. Every public method takes `&self`, so a
+/// `LeaseManager` can be shared between threads (`Arc<LeaseManager>`) and contended by a
+/// thundering herd of workers: `acquire` is atomic with respect to every other operation,
+/// so exactly one caller wins a contested resource.
+#[derive(Debug)]
 pub struct LeaseManager {
-    slots: HashMap<String, Slot>,
+    slots: Mutex<HashMap<String, Slot>>,
     /// Monotonic source of generations. Never reset, never reused, even across a resource's
     /// full lifecycle -- a generation that could repeat would un-stale an old lease.
     next_generation: AtomicU64,
+}
+
+impl Default for LeaseManager {
+    fn default() -> Self {
+        Self {
+            slots: Mutex::new(HashMap::new()),
+            next_generation: AtomicU64::new(0),
+        }
+    }
 }
 
 impl LeaseManager {
@@ -150,7 +167,7 @@ impl LeaseManager {
     /// An expired lease is replaced rather than refused: a holder that died without releasing
     /// must not deadlock the resource forever. The generation still increments, so the dead
     /// holder's lease is `Stale` if it ever returns.
-    pub fn acquire(&mut self, resource_uri: &str, holder_pid: u32, now_ns: u64) -> Result<Lease, LeaseError> {
+    pub fn acquire(&self, resource_uri: &str, holder_pid: u32, now_ns: u64) -> Result<Lease, LeaseError> {
         let generation = self.next_generation();
         let ttl = Self::ttl_for(resource_uri);
         let lease = Lease {
@@ -161,7 +178,8 @@ impl LeaseManager {
             expires_ns: now_ns.saturating_add(ttl),
         };
 
-        match self.slots.get_mut(resource_uri) {
+        let mut slots = self.slots.lock().expect("lease table lock poisoned");
+        match slots.get_mut(resource_uri) {
             Some(slot) => {
                 if let Some(existing) = &slot.lease {
                     if existing.is_live_at(now_ns) {
@@ -176,7 +194,7 @@ impl LeaseManager {
                 Ok(lease)
             }
             None => {
-                self.slots.insert(
+                slots.insert(
                     resource_uri.to_string(),
                     Slot {
                         generation,
@@ -192,8 +210,9 @@ impl LeaseManager {
     ///
     /// Refuses if the lease is stale: renewing a fence-tripped lease would let a superseded
     /// holder re-establish authority it has lost.
-    pub fn renew(&mut self, lease: &Lease, now_ns: u64) -> Result<Lease, LeaseError> {
-        let slot = self.slots.get_mut(&lease.resource_uri).ok_or(LeaseError::NotFound)?;
+    pub fn renew(&self, lease: &Lease, now_ns: u64) -> Result<Lease, LeaseError> {
+        let mut slots = self.slots.lock().expect("lease table lock poisoned");
+        let slot = slots.get_mut(&lease.resource_uri).ok_or(LeaseError::NotFound)?;
         if slot.generation != lease.generation {
             return Err(LeaseError::Stale {
                 expected: lease.generation,
@@ -213,8 +232,9 @@ impl LeaseManager {
 
     /// Release a lease. Idempotent: releasing twice is not an error, because a worker that
     /// died mid-cleanup will release again on restart.
-    pub fn release(&mut self, lease: &Lease) {
-        if let Some(slot) = self.slots.get_mut(&lease.resource_uri) {
+    pub fn release(&self, lease: &Lease) {
+        let mut slots = self.slots.lock().expect("lease table lock poisoned");
+        if let Some(slot) = slots.get_mut(&lease.resource_uri) {
             // Only clear if this lease is the current one. Clearing unconditionally would let
             // a superseded holder release the new holder's lease.
             if slot.generation == lease.generation {
@@ -228,9 +248,10 @@ impl LeaseManager {
     /// The generation increments even though nothing is granted, so every outstanding lease
     /// for the resource becomes `Stale` immediately. Without that, a revoked holder could keep
     /// acting until its TTL ran out.
-    pub fn revoke(&mut self, resource_uri: &str, _reason: &str) -> bool {
+    pub fn revoke(&self, resource_uri: &str, _reason: &str) -> bool {
         let generation = self.next_generation();
-        match self.slots.get_mut(resource_uri) {
+        let mut slots = self.slots.lock().expect("lease table lock poisoned");
+        match slots.get_mut(resource_uri) {
             Some(slot) => {
                 slot.lease = None;
                 slot.generation = generation;
@@ -239,7 +260,7 @@ impl LeaseManager {
             None => {
                 // Record the fence anyway: a lease issued later must not carry a generation
                 // that an earlier, already-revoked holder could match.
-                self.slots.insert(
+                slots.insert(
                     resource_uri.to_string(),
                     Slot {
                         generation,
@@ -259,7 +280,8 @@ impl LeaseManager {
     /// told "expired" and would re-acquire -- taking the resource from the holder that
     /// superseded it.
     pub fn is_valid(&self, lease: &Lease, now_ns: u64) -> Result<(), LeaseError> {
-        let slot = self.slots.get(&lease.resource_uri).ok_or(LeaseError::NotFound)?;
+        let slots = self.slots.lock().expect("lease table lock poisoned");
+        let slot = slots.get(&lease.resource_uri).ok_or(LeaseError::NotFound)?;
         if slot.generation != lease.generation {
             return Err(LeaseError::Stale {
                 expected: lease.generation,
@@ -308,7 +330,7 @@ mod tests {
 
     #[test]
     fn a_second_acquire_is_refused_while_the_first_is_live() {
-        let mut manager = LeaseManager::new();
+        let manager = LeaseManager::new();
         manager.acquire("app://slack", 100, 0).expect("first acquire");
         let error = manager
             .acquire("app://slack", 200, 0)
@@ -325,7 +347,7 @@ mod tests {
     #[test]
     fn an_expired_lease_is_replaced_and_the_old_holder_is_fenced() {
         // The SIGSTOP scenario: A holds, expires, B acquires, A wakes up.
-        let mut manager = LeaseManager::new();
+        let manager = LeaseManager::new();
         let a = manager.acquire("app://slack", 100, 0).expect("A acquires");
         // 31 s later A's 30 s lease is dead.
         let b = manager
@@ -349,7 +371,7 @@ mod tests {
     fn stale_is_reported_before_expired_for_a_superseded_lease() {
         // If expiry were checked first, a superseded holder whose lease had also expired
         // would be told "expired" and would re-acquire, stealing the resource back.
-        let mut manager = LeaseManager::new();
+        let manager = LeaseManager::new();
         let a = manager.acquire("app://slack", 100, 0).expect("A acquires");
         let b = manager.acquire("app://slack", 200, 31 * SEC).expect("B acquires");
         // Now ask much later still, when B's lease has ALSO expired.
@@ -363,7 +385,7 @@ mod tests {
 
     #[test]
     fn a_live_lease_validates_and_a_lapsed_one_expires() {
-        let mut manager = LeaseManager::new();
+        let manager = LeaseManager::new();
         let lease = manager.acquire("file:///home/t/x", 7, 0).expect("acquire");
         assert!(manager.is_valid(&lease, 0).is_ok());
         assert!(manager.is_valid(&lease, 5 * SEC - 1).is_ok());
@@ -376,7 +398,7 @@ mod tests {
 
     #[test]
     fn revoke_fences_every_outstanding_lease() {
-        let mut manager = LeaseManager::new();
+        let manager = LeaseManager::new();
         let lease = manager.acquire("app://slack", 100, 0).expect("acquire");
         assert!(manager.is_valid(&lease, 0).is_ok());
         assert!(manager.revoke("app://slack", "user pressed stop"));
@@ -391,7 +413,7 @@ mod tests {
     fn revoking_an_unknown_resource_still_fences_it() {
         // Otherwise the first lease issued for that resource would carry a generation an
         // earlier revoked holder could match.
-        let mut manager = LeaseManager::new();
+        let manager = LeaseManager::new();
         assert!(!manager.revoke("app://never-seen", "pre-emptive"));
         let lease = manager.acquire("app://never-seen", 1, 0).expect("acquire");
         // The recorded fence generation is lower than the new lease's, so it is valid.
@@ -401,7 +423,7 @@ mod tests {
     #[test]
     fn renew_refuses_a_stale_lease() {
         // Renewing a fence-tripped lease would let a superseded holder re-establish authority.
-        let mut manager = LeaseManager::new();
+        let manager = LeaseManager::new();
         let a = manager.acquire("shell://x", 100, 0).expect("A acquires");
         let _b = manager.acquire("shell://x", 200, 11 * SEC).expect("B acquires");
         assert!(matches!(
@@ -412,7 +434,7 @@ mod tests {
 
     #[test]
     fn renew_extends_the_ttl_for_the_current_holder() {
-        let mut manager = LeaseManager::new();
+        let manager = LeaseManager::new();
         let lease = manager.acquire("net://x", 1, 0).expect("acquire");
         let renewed = manager.renew(&lease, 10 * SEC).expect("renew");
         assert_eq!(renewed.generation, lease.generation);
@@ -422,7 +444,7 @@ mod tests {
     #[test]
     fn a_superseded_holder_cannot_release_the_new_holders_lease() {
         // Clearing unconditionally would let the stalled worker release B's lease on wake.
-        let mut manager = LeaseManager::new();
+        let manager = LeaseManager::new();
         let a = manager.acquire("app://slack", 100, 0).expect("A acquires");
         let b = manager.acquire("app://slack", 200, 31 * SEC).expect("B acquires");
         manager.release(&a);
@@ -434,7 +456,7 @@ mod tests {
 
     #[test]
     fn generation_numbers_are_never_reused() {
-        let mut manager = LeaseManager::new();
+        let manager = LeaseManager::new();
         let mut seen = std::collections::HashSet::new();
         for round in 0..50u64 {
             let lease = manager
@@ -447,7 +469,7 @@ mod tests {
 
     #[test]
     fn release_is_idempotent() {
-        let mut manager = LeaseManager::new();
+        let manager = LeaseManager::new();
         let lease = manager.acquire("app://x", 1, 0).expect("acquire");
         manager.release(&lease);
         manager.release(&lease);
@@ -466,5 +488,75 @@ mod tests {
             expires_ns: u64::MAX,
         };
         assert_eq!(manager.is_valid(&ghost, 0), Err(LeaseError::NotFound));
+    }
+}
+
+#[cfg(test)]
+mod adversarial_fencing {
+    //! Chaos test for the lease manager (§4.4): a thundering herd of workers contending
+    //! for one resource.
+
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn thundering_herd_grants_exactly_one_lease() {
+        // 1,000 threads acquire the same app://slack lease concurrently. Exactly one may
+        // hold it; every loser observes Held. Zero deadlocks, zero double-grants.
+        let manager = Arc::new(LeaseManager::new());
+        let mut handles = Vec::with_capacity(1_000);
+
+        for pid in 1..=1_000u32 {
+            let manager = Arc::clone(&manager);
+            handles.push(std::thread::spawn(move || {
+                manager.acquire("app://slack", pid, 0)
+            }));
+        }
+
+        let mut winners = 0u32;
+        let mut held = 0u32;
+        for handle in handles {
+            match handle.join().expect("a contending thread must not panic") {
+                Ok(_lease) => winners += 1,
+                Err(LeaseError::Held { .. }) => held += 1,
+                Err(other) => panic!("unexpected lease error {other:?}"),
+            }
+        }
+
+        assert_eq!(winners, 1, "exactly one holder may win a contested resource");
+        assert_eq!(held, 999, "every loser must report Held, not succeed silently");
+    }
+
+    #[test]
+    fn thundering_herd_generation_never_repeats() {
+        // The winner's generation must be strictly increasing across rounds, so a stale
+        // lease from a previous round can never be mistaken for the current one.
+        let manager = Arc::new(LeaseManager::new());
+        let mut last_generation = 0u64;
+
+        for _round in 0..20u32 {
+            let mut handles = Vec::with_capacity(50);
+            for pid in 1..=50u32 {
+                let manager = Arc::clone(&manager);
+                handles.push(std::thread::spawn(move || {
+                    manager.acquire("app://slack", pid, 0)
+                }));
+            }
+            let mut winner = None;
+            for handle in handles {
+                if let Ok(lease) = handle.join().expect("thread must not panic") {
+                    winner = Some(lease);
+                }
+            }
+            let lease = winner.expect("exactly one winner per round");
+            assert!(
+                lease.generation > last_generation,
+                "generation {g} must exceed the previous {last}",
+                g = lease.generation,
+                last = last_generation
+            );
+            last_generation = lease.generation;
+            manager.release(&lease);
+        }
     }
 }

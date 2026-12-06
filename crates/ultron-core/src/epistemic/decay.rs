@@ -41,6 +41,14 @@ pub const SUPERSEDE_DECAY_MULTIPLIER: f64 = 3.0;
 /// than the confidence: a belief cannot be *more* fresh than the moment it was written, and
 /// the bi-temporal columns allow a future `valid_from` only transiently.
 pub fn score(confidence: f64, decay_rate: f64, valid_from_ns: u64, now_ns: u64) -> f64 {
+    // A non-finite confidence has no meaningful decay score. Returning NaN would make
+    // `is_expired`'s `score < EXPIRY_SCORE` false and the belief IMMORTAL, so a single NaN in
+    // a stored row would be a fail-open: the row would never expire, never be forgotten, and
+    // would sit in every CURRENT query forever. Returning 0.0 makes it read as fully decayed
+    // and therefore expired, which is the fail-closed direction for forgetting.
+    if !confidence.is_finite() || !decay_rate.is_finite() {
+        return 0.0;
+    }
     if now_ns <= valid_from_ns {
         return confidence;
     }
@@ -55,7 +63,11 @@ pub fn score(confidence: f64, decay_rate: f64, valid_from_ns: u64, now_ns: u64) 
 /// Strict `<`, matching §2.6.2's "transitions when `score < 0.1`". A belief sitting exactly
 /// at the threshold is still `ACTIVE`.
 pub fn is_expired(confidence: f64, decay_rate: f64, valid_from_ns: u64, now_ns: u64) -> bool {
-    score(confidence, decay_rate, valid_from_ns, now_ns) < EXPIRY_SCORE
+    // Written positively so a NaN score cannot slip through. `score` already maps a
+    // non-finite input to 0.0, but `!(score >= EXPIRY_SCORE)` also catches the case where
+    // `score` is NaN for a reason not yet anticipated: NaN fails the `>=`, so the negation is
+    // true and the belief expires. The plain `<` would have returned false and kept it alive.
+    !(score(confidence, decay_rate, valid_from_ns, now_ns) >= EXPIRY_SCORE)
 }
 
 /// When will this belief expire, as an absolute nanosecond timestamp?
@@ -71,6 +83,12 @@ pub fn is_expired(confidence: f64, decay_rate: f64, valid_from_ns: u64, now_ns: 
 /// `confidence <= EXPIRY_SCORE`, which cannot decay further into expiry. A `Some` value is
 /// always in the future relative to `valid_from_ns`.
 pub fn expiry_time_ns(confidence: f64, decay_rate: f64, valid_from_ns: u64) -> Option<u64> {
+    // A NaN would make every comparison below false and fall through to a `t_ns` of NaN,
+    // which `!t_ns.is_finite()` catches -- but rejecting it here keeps the intent explicit
+    // and stops `TAU_NS / decay_rate` from producing an infinity for a tiny rate.
+    if !confidence.is_finite() || !decay_rate.is_finite() {
+        return None;
+    }
     if decay_rate <= 0.0 || confidence <= 0.0 || confidence <= EXPIRY_SCORE {
         return None;
     }
@@ -263,5 +281,47 @@ mod tests {
         // get an infinite timestamp that overflows the u64 conversion.
         assert!(expiry_time_ns(0.9, 0.0, 0).is_none());
         assert!(!is_expired(0.9, 0.0, 0, u64::MAX / 2));
+    }
+}
+
+#[cfg(test)]
+mod adversarial_extremes {
+    //! Decay extremes (§2.6.2): NaN, infinities, subnormals must fail-closed for forgetting.
+
+    use super::*;
+
+    const DAY_NS: u64 = 24 * 60 * 60 * 1_000_000_000;
+
+    #[test]
+    fn a_nan_confidence_expires_rather_than_living_forever() {
+        // NaN < EXPIRY_SCORE is false, so the old `score < EXPIRY_SCORE` kept a NaN belief
+        // immortal. is_expired now uses `!(score >= EXPIRY_SCORE)`, so NaN expires.
+        assert!(is_expired(f64::NAN, 1.0, 0, 100));
+        assert!(is_expired(1.0, f64::NAN, 0, 100));
+        assert!(is_expired(f64::NAN, f64::NAN, 0, 100));
+    }
+
+    #[test]
+    fn score_on_non_finite_inputs_is_zero_not_nan() {
+        assert_eq!(score(f64::NAN, 1.0, 0, 100), 0.0);
+        assert_eq!(score(1.0, f64::NAN, 0, 100), 0.0);
+        assert_eq!(score(f64::INFINITY, 1.0, 0, 100), 0.0);
+    }
+
+    #[test]
+    fn expiry_time_ns_rejects_non_finite_inputs() {
+        assert!(expiry_time_ns(f64::NAN, 1.0, 0).is_none());
+        assert!(expiry_time_ns(0.9, f64::NAN, 0).is_none());
+        assert!(expiry_time_ns(f64::INFINITY, 1.0, 0).is_none());
+    }
+
+    #[test]
+    fn subnormal_confidence_decays_normally_without_panic() {
+        // 5e-324 is the smallest positive f64; clamping to [0, 1] keeps it > 0 so decay
+        // is finite and the belief still expires within the documented interval.
+        let s = score(5e-324, 1.0, 0, 30 * DAY_NS);
+        assert!(s.is_finite());
+        assert!(s <= 5e-324);
+        assert!(is_expired(5e-324, 1.0, 0, 30 * DAY_NS));
     }
 }

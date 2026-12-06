@@ -46,8 +46,17 @@ pub const MAX_PSEUDO_COUNT: f64 = 1.0e7;
 /// A Beta posterior over "this belief is true".
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct BetaPosterior {
-    pub alpha: f64,
-    pub beta: f64,
+    /// Private. A public field let any caller -- including the memory worker decoding a row
+    /// straight out of SQLite -- construct `BetaPosterior { alpha: f64::NAN, beta: 1.0 }` and
+    /// bypass every floor and clamp in [`BetaPosterior::from_confidence`]. Measured
+    /// consequence: `mean()` becomes NaN, `surprise()` becomes `+inf`, and `+inf > 2.5` is
+    /// `true`, so a corrupted row *triggered* a background investigation. Fail-open, from a
+    /// struct that was supposed to be the numeric core of the safety story.
+    ///
+    /// `from_parts` performs the validation that the field access used to skip.
+    alpha: f64,
+    /// Private for the same reason. See `alpha`.
+    beta: f64,
 }
 
 impl BetaPosterior {
@@ -65,6 +74,46 @@ impl BetaPosterior {
         let alpha = (confidence * CONFIDENCE_SCALE).max(MIN_PSEUDO_COUNT);
         let beta = ((1.0 - confidence) * CONFIDENCE_SCALE).max(MIN_PSEUDO_COUNT);
         Self { alpha, beta }
+    }
+
+    /// Build a posterior from explicit pseudo-counts, rejecting values that cannot describe a
+    /// distribution.
+    ///
+    /// This is the only way to construct a `BetaPosterior` other than
+    /// [`BetaPosterior::from_confidence`], and it is where the invariants that the private
+    /// fields exist to protect are enforced: both parameters finite and strictly positive.
+    ///
+    /// `None` for NaN, infinities, zero and negatives. The old public fields made every one of
+    /// those constructible, and the resulting NaN propagated into `surprise()` as `+inf`,
+    /// which the investigation trigger reads as "extremely surprising" -- the exact opposite of
+    /// fail-closed.
+    pub fn from_parts(alpha: f64, beta: f64) -> Option<Self> {
+        if !alpha.is_finite() || !beta.is_finite() {
+            return None;
+        }
+        if alpha <= 0.0 || beta <= 0.0 {
+            return None;
+        }
+        Some(Self { alpha, beta })
+    }
+
+    /// The raw pseudo-counts, for persistence and for tests that need to assert on them.
+    ///
+    /// Getters rather than public fields: reading is safe, constructing is not.
+    pub fn parts(&self) -> (f64, f64) {
+        (self.alpha, self.beta)
+    }
+
+    /// Can this posterior produce meaningful arithmetic?
+    ///
+    /// Checked **at the point of use** as well as at construction, because a `BetaPosterior`
+    /// can also arrive from a serialised frame (`Deserialize` bypasses `from_parts`), so
+    /// construction-time validation alone would be incomplete.
+    pub fn is_valid(&self) -> bool {
+        self.alpha.is_finite()
+            && self.beta.is_finite()
+            && self.alpha > 0.0
+            && self.beta > 0.0
     }
 
     /// The posterior mean, which is what gets written back to `beliefs.confidence`.

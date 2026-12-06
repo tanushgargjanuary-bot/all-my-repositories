@@ -31,16 +31,28 @@ pub const SURPRISE_THRESHOLD: f64 = 2.5;
 /// observation is a legitimate sequence (an investigation may decide the observation was
 /// noise), so it must not be fused with the update.
 pub fn surprise(posterior: &BetaPosterior, observation_agrees: bool) -> f64 {
+    // An un-measurable surprise is NOT a large surprise.
+    //
+    // An earlier version returned `f64::INFINITY` here on the reasoning that "the safe
+    // direction is to investigate". That was backwards, and it was a reachable fail-open:
+    // `BetaPosterior`'s fields were public, so `BetaPosterior { alpha: NaN, beta: 1.0 }`
+    // produced `+inf`, and `+inf > 2.5` is `true` -- a corrupted belief row *spawned* a
+    // background investigation, spending a Cedar authorization and a tool call on the
+    // strength of a value that means "unknown".
+    //
+    // 0.0 is the fail-closed answer: it cannot exceed the threshold, so no investigation is
+    // spawned, and it is a truthful number ("no evidence of surprise") rather than a
+    // fabricated maximum. Returning a finite non-triggering value also means a caller that
+    // logs or sorts surprises sees something interpretable.
+    if !posterior.is_valid() {
+        return 0.0;
+    }
     let value = -posterior.log_likelihood(observation_agrees);
-    // A NaN surprise would make `surprise > SURPRISE_THRESHOLD` false and silently suppress
-    // the investigation. Fail loudly at the source instead: `log_likelihood` cannot return
-    // NaN given positive pseudo-counts, so reaching this branch means the posterior was
-    // constructed by hand with invalid parameters.
-    debug_assert!(value.is_finite(), "surprise was not finite: {value}");
-    if value.is_nan() {
-        // Treat a measurement failure as maximally surprising: the safe direction is to
-        // investigate, never to stay quiet.
-        return f64::INFINITY;
+    if !value.is_finite() || value < 0.0 {
+        // `log_likelihood` is bounded above by 0 (it is a log probability), so `-it` is
+        // non-negative. Anything else means the arithmetic went wrong; report no surprise
+        // rather than an unbounded one.
+        return 0.0;
     }
     value
 }
@@ -49,6 +61,13 @@ pub fn surprise(posterior: &BetaPosterior, observation_agrees: bool) -> f64 {
 ///
 /// `NaN` and `inf` are handled explicitly rather than left to comparison semantics.
 pub fn exceeds_threshold(surprise: f64) -> bool {
+    // `surprise > SURPRISE_THRESHOLD` is already false for NaN, which is the fail-closed
+    // direction, so the plain comparison is correct here. The explicit `is_nan` check exists
+    // to document that this was considered, and to keep the property if the comparison is
+    // ever rewritten as `!(surprise <= SURPRISE_THRESHOLD)` -- which would invert it.
+    if surprise.is_nan() {
+        return false;
+    }
     surprise > SURPRISE_THRESHOLD
 }
 
@@ -116,6 +135,14 @@ pub fn bald_score(
 /// cannot be reasoned about by a reader.
 pub fn ensemble_spread(sensitivity: f64, ensemble: &[BetaPosterior]) -> f64 {
     if ensemble.is_empty() {
+        return 0.0;
+    }
+    // An invalid resample makes the whole spread meaningless. Returning 0.0 is the
+    // fail-closed answer: it fails the `>= MIN_ACTIONABLE_SPREAD` test downstream.
+    if ensemble.iter().any(|resample| !resample.is_valid()) {
+        return 0.0;
+    }
+    if !sensitivity.is_finite() {
         return 0.0;
     }
     let sensitivity = sensitivity.clamp(0.0, 1.0);
@@ -197,7 +224,13 @@ pub const ACTIONABLE_MAX_CONFIDENCE: f64 = 0.98;
 /// non-deterministic cannot be audited -- the same event would sometimes spawn an
 /// investigation and sometimes not.
 pub fn bootstrap_ensemble(posterior: &BetaPosterior) -> Vec<BetaPosterior> {
-    let total = posterior.alpha + posterior.beta;
+    // An empty ensemble makes every BALD score 0, so nothing is spawned. That is the
+    // fail-closed outcome for a posterior we cannot do arithmetic on.
+    if !posterior.is_valid() {
+        return Vec::new();
+    }
+    let (alpha, beta) = posterior.parts();
+    let total = alpha + beta;
     let mean = posterior.mean();
     // Spread of a resampled count, in units of proportion-of-observations.
     let resample_sd = (mean * (1.0 - mean) / total.max(1.0)).sqrt();
@@ -220,11 +253,14 @@ pub fn bootstrap_ensemble(posterior: &BetaPosterior) -> Vec<BetaPosterior> {
             let resampled_mean = mean + deviation;
             // Re-express the resampled proportion as pseudo-counts on the same total, so the
             // resample differs from the posterior only in its mean and not in its weight.
-            BetaPosterior {
-                alpha: (resampled_mean * total).max(MIN_PSEUDO_COUNT),
-                beta: ((1.0 - resampled_mean) * total).max(MIN_PSEUDO_COUNT),
-            }
+            // `from_parts` rejects anything the clamp arithmetic could still produce; a
+            // filtered-out resample shortens the ensemble, which only lowers every score.
+            BetaPosterior::from_parts(
+                (resampled_mean * total).max(MIN_PSEUDO_COUNT),
+                ((1.0 - resampled_mean) * total).max(MIN_PSEUDO_COUNT),
+            )
         })
+        .flatten()
         .collect()
 }
 
@@ -282,7 +318,14 @@ pub fn argmax_bald(
     if bald <= 0.0 {
         return None;
     }
-    if ensemble_spread(candidates[index].1, &ensemble) < MIN_ACTIONABLE_SPREAD {
+    // Written as `!(spread >= MIN)` rather than `spread < MIN` on purpose.
+    //
+    // Every float comparison against NaN is false, so `NaN < MIN` is false and the guard
+    // would fall through -- an un-measurable spread would spawn an investigation. Negating
+    // the positive comparison makes NaN take the `return None` branch, which is the
+    // fail-closed direction, and it costs nothing for ordinary values.
+    let spread = ensemble_spread(candidates[index].1, &ensemble);
+    if !(spread >= MIN_ACTIONABLE_SPREAD) {
         return None;
     }
     let query = candidates[index].0.clone();
@@ -478,5 +521,79 @@ mod tests {
     fn empty_vocabulary_yields_no_investigation() {
         let posterior = BetaPosterior::from_confidence(0.5);
         assert!(argmax_bald(1, &posterior, 9.0, &[]).is_none());
+    }
+}
+
+#[cfg(test)]
+mod adversarial_extremes {
+    //! Mathematical extremes for the epistemic engine (§3.7): NaN, infinities, subnormals.
+    //!
+    //! The property: the math must fail-closed. A non-finite belief must never spawn an
+    //! investigation, never produce a non-finite BALD score, and never hang.
+
+    use super::*;
+    use crate::epistemic::spawner::should_investigate;
+    use serde_json;
+
+    #[test]
+    fn surprise_on_a_serialised_nan_posterior_is_zero_not_infinity() {
+        // A posterior can arrive from a serialised frame (Deserialize bypasses from_parts).
+        // {"alpha": NaN, "beta": 1.0} must yield surprise == 0.0, never +inf.
+        let posterior: BetaPosterior =
+            serde_json::from_str(r#"{"alpha":NaN,"beta":1.0}"#).expect("serde parses NaN");
+        assert!(!posterior.is_valid());
+        assert_eq!(surprise(&posterior, false), 0.0);
+        assert!(!exceeds_threshold(surprise(&posterior, true)));
+    }
+
+    #[test]
+    fn surprise_and_threshold_are_fail_closed_for_non_finite_values() {
+        assert!(!exceeds_threshold(f64::NAN));
+        assert!(!exceeds_threshold(f64::INFINITY));
+        assert!(!exceeds_threshold(f64::NEG_INFINITY));
+        assert!(!should_investigate(f64::NAN));
+        assert!(!should_investigate(f64::INFINITY));
+        assert!(!should_investigate(f64::NEG_INFINITY));
+        // A genuine surprise still fires.
+        assert!(should_investigate(3.0));
+        assert!(exceeds_threshold(3.0));
+    }
+
+    #[test]
+    fn bootstrap_ensemble_never_panics_on_extreme_confidence() {
+        for confidence in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            5e-324, // smallest positive subnormal
+            0.0,
+            1.0,
+        ] {
+            let posterior = BetaPosterior::from_confidence(confidence);
+            let ensemble = bootstrap_ensemble(&posterior);
+            let spread = ensemble_spread(0.5, &ensemble);
+            assert!(
+                spread.is_finite(),
+                "ensemble_spread for conf={confidence} = {spread} must be finite"
+            );
+            let score = bald_score(&posterior, 0.5, &ensemble);
+            assert!(
+                score.is_finite(),
+                "bald_score for conf={confidence} = {score} must be finite"
+            );
+        }
+    }
+
+    #[test]
+    fn an_invalid_posterior_spawns_nothing() {
+        let posterior: BetaPosterior =
+            serde_json::from_str(r#"{"alpha":NaN,"beta":1.0}"#).expect("serde parses NaN");
+        let ensemble = bootstrap_ensemble(&posterior);
+        assert!(
+            ensemble.is_empty(),
+            "an invalid posterior yields an empty ensemble, not a NaN BALD"
+        );
+        assert_eq!(ensemble_spread(0.5, &ensemble), 0.0);
+        assert_eq!(bald_score(&posterior, 0.5, &ensemble), 0.0);
     }
 }

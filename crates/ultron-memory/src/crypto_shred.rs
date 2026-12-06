@@ -495,3 +495,141 @@ mod tests {
         let _ = std::fs::remove_file(&target);
     }
 }
+
+#[cfg(test)]
+mod adversarial_purge {
+    //! Chaos test for crypto_shred (§2.6.3): an interrupted purge must leave the database
+    //! consistent and every key either fully destroyed or fully intact -- never partial.
+
+    use super::*;
+    use std::process::Command;
+    use std::thread;
+    use std::time::Duration;
+
+    const CHILD_ENV: &str = "ULTRON_PURGE_CRASH_CHILD";
+
+    /// A keyring that reports every destroy as successful. Good enough for the child
+    /// workload: the durability evidence is in the database, not in the keyring.
+    struct AlwaysDestroy;
+    impl KeyRing for AlwaysDestroy {
+        fn destroy(&self, _key_id: &[u8]) -> Result<(), MemoryError> {
+            Ok(())
+        }
+        fn contains(&self, _key_id: &[u8]) -> Result<bool, MemoryError> {
+            Ok(false)
+        }
+    }
+
+    #[test]
+    fn purge_interrupted_by_sigkill_leaves_db_consistent() {
+        // If we are the child, run the purge workload on the given DB file and exit.
+        if std::env::var(CHILD_ENV).as_deref() == Ok("1") {
+            purge_child_workload();
+            std::process::exit(0);
+        }
+
+        // Parent: seed a file-based DB with several ARCHIVED beliefs, each with a real key.
+        let db_path = std::env::temp_dir().join(format!(
+            "ultron_purge_{}.db",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&db_path);
+
+        {
+            let mut connection = Connection::open(&db_path).expect("opens db");
+            connection
+                .execute_batch(include_str!("../../../migrations/001_init.sql"))
+                .expect("schema applies");
+            let mut ids = Vec::new();
+            let key = vec![0x42u8; 32];
+            for i in 0..8u32 {
+                connection
+                    .execute(
+                        "INSERT INTO beliefs
+                           (proposition_hash, proposition_ciphertext, confidence, precision,
+                            decay_rate, state, valid_from, tx_from, crypto_key_id)
+                         VALUES (?1, ?2, 0.9, 0.9, 1.0, 'ARCHIVED', 0, 0, ?3)",
+                        params![vec![i; 32], vec![i; 16], key.clone()],
+                    )
+                    .expect("belief inserts");
+                let id: i64 = connection
+                    .query_row("SELECT last_insert_rowid()", [], |row| row.get(0))
+                    .expect("gets id");
+                ids.push((id, key.clone()));
+            }
+        }
+
+        let child = Command::new(std::env::current_exe().expect("current exe"))
+            .env(CHILD_ENV, "1")
+            .arg(&db_path)
+            .spawn()
+            .expect("spawns purge child");
+
+        // Give the child a moment to begin purging, then SIGKILL it.
+        thread::sleep(Duration::from_millis(30));
+        let _ = child.kill();
+        let status = child.wait().expect("child reaped");
+        assert!(
+            status.signal().is_some(),
+            "the purge child must have been killed by a signal"
+        );
+
+        // Reopen the DB: it must not be corrupted.
+        let connection = Connection::open(&db_path).expect("reopens db after kill");
+        let integrity: String = connection
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+            .expect("integrity check runs");
+        assert_eq!(
+            integrity, "ok",
+            "the database must be consistent after an interrupted purge"
+        );
+
+        // Every key must be either intact (purge had not reached it) or destroyed
+        // (the sentinel). A partially overwritten key is a corruption.
+        for (id, key) in &ids {
+            // crypto_key_id is BLOB NOT NULL (never NULL -- the all-zero sentinel expresses
+            // "destroyed"), so a successful read yields Vec<u8>, not Option<Vec<u8>>.
+            let crypto_key_id: Option<Vec<u8>> = connection
+                .query_row(
+                    "SELECT crypto_key_id FROM beliefs WHERE id = ?1",
+                    params![id],
+                    |row| row.get(0),
+                )
+                .ok();
+            match crypto_key_id {
+                Some(k) if k == *key => {} // intact: purge had not reached it yet
+                Some(k) if k == KEY_DESTROYED_SENTINEL.to_vec() => {} // destroyed: purge completed
+                Some(k) => panic!("belief {id} has a partially destroyed key: {k:?}"),
+                None => panic!("belief {id} has NULL crypto_key_id -- the schema forbids it"),
+            }
+        }
+
+        let _ = std::fs::remove_file(&db_path);
+    }
+
+    fn purge_child_workload() {
+        // The child's DB path is the first argument. Open it and purge beliefs in a loop
+        // until the parent kills us.
+        let db_path = std::env::args().nth(1).expect("child needs a db path argument");
+        let mut connection = Connection::open(&db_path).expect("child opens db");
+        let keyring = AlwaysDestroy;
+        loop {
+            let ids: Vec<i64> = connection
+                .prepare(
+                    "SELECT id FROM beliefs WHERE state = 'ARCHIVED' AND crypto_key_id != ?1",
+                )
+                .expect("prepares")
+                .query_map(params![KEY_DESTROYED_SQL], |row| row.get(0))
+                .expect("query_map")
+                .filter_map(Result::ok)
+                .collect();
+            if ids.is_empty() {
+                break;
+            }
+            for id in ids {
+                let _ = purge(&mut connection, &keyring, id);
+            }
+            thread::yield_now();
+        }
+    }
+}

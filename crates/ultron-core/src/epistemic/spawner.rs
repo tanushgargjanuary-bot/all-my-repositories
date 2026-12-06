@@ -79,6 +79,15 @@ pub fn authorize_investigation(
     engine: &PolicyEngine,
     investigation: &Investigation,
 ) -> Result<SpawnOutcome, PolicyError> {
+    // An investigation whose own rationale is un-measurable must not consume a policy
+    // evaluation or a tool call. This is checked before Cedar so the refusal is a numeric
+    // one, distinct from a policy denial in the audit trail.
+    if !investigation.bald.is_finite() || !investigation.surprise.is_finite() {
+        return Err(PolicyError::InvalidRequest(format!(
+            "E_INVESTIGATION_NOT_FINITE: bald={} surprise={}",
+            investigation.bald, investigation.surprise
+        )));
+    }
     let tool_name = investigation.query.tool.clone();
     let resource_uri = investigation.query.resource.clone();
     let rationale = investigation.rationale.clone();
@@ -135,6 +144,11 @@ fn attributes_for(resource_uri: &str) -> std::collections::HashMap<String, cedar
 /// and an authorization performed on every observation would put a policy evaluation in the
 /// steady-state hot path for no benefit.
 pub fn should_investigate(surprise: f64) -> bool {
+    // `exceeds_threshold` handles NaN, but restating the finiteness requirement here means
+    // this entry point cannot become fail-open if that helper is ever rewritten.
+    if !surprise.is_finite() {
+        return false;
+    }
     crate::epistemic::bald::exceeds_threshold(surprise)
 }
 

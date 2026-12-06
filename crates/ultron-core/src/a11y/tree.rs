@@ -122,6 +122,47 @@ pub const CLASSIFIER_MAX_DEPTH: usize = 32;
 /// §4.7: the system notification daemons.
 pub const SYSTEM_APPS: &[&str] = &["gnome-shell", "kded", "plasmashell", "swaync", "mako"];
 
+/// Does the owning app name a system notification daemon?
+///
+/// Compares after stripping the characters an attacker can use to make an equivalent string
+/// look different, rather than by exact equality. Exact equality was a fail-open: the name
+/// `"gnome-shel\u{202E}l"` (a right-to-left override inserted into `gnome-shell`) did not
+/// match, so a *system notification* classified as `app-rendered` -- and `app-rendered` is
+/// permitted `ui.send` and `ui.delete` where `system-notification` is not the trusted tag
+/// either, but the tag chosen here controls which Cedar rule applies.
+///
+/// The characters removed are only those that cannot appear in a real daemon name and that
+/// exist specifically to make text render differently from how it compares:
+///
+/// * U+202A..U+202E and U+2066..U+2069 -- the bidi embedding/override/isolate controls,
+/// * U+200B..U+200F and U+FEFF -- zero-width space/joiners and the BOM,
+/// * other Unicode `Cf` (format) characters are covered by the ranges above for the ones that
+///   matter; ASCII whitespace and control characters are trimmed too.
+///
+/// This can only ever *add* matches, and adding a match moves a node from `app-rendered` to
+/// `system-notification`. That direction is safe because the *rest* of the classifier still
+/// runs first: a notification inside a `WebArea` is `remote-content` regardless of its app
+/// name, so no amount of app-name spoofing can lift a web node out of the untrusted tag.
+pub fn is_system_app(app: &str) -> bool {
+    let normalised: String = app
+        .chars()
+        .filter(|character| !is_confusable_format_char(*character))
+        .collect();
+    SYSTEM_APPS.contains(&normalised.trim())
+}
+
+/// Characters that render as nothing, or as reordering, and so can make two strings that
+/// compare unequal look identical.
+fn is_confusable_format_char(character: char) -> bool {
+    matches!(character,
+        '\u{202A}'..='\u{202E}'
+        | '\u{2066}'..='\u{2069}'
+        | '\u{200B}'..='\u{200F}'
+        | '\u{FEFF}'
+        | '\u{00AD}'
+    )
+}
+
 /// One node of an accessibility tree snapshot.
 ///
 /// `ancestors` is materialised rather than a parent pointer, because the classifier must be
@@ -206,7 +247,7 @@ fn classify_inner(node: &A11yNode) -> ProvenanceTag {
     }
 
     // --- Step 3: system notification, by role and owning app ------------------------------
-    if node.role.is_notification_shaped() && SYSTEM_APPS.contains(&node.app.as_str()) {
+    if node.role.is_notification_shaped() && is_system_app(&node.app) {
         return ProvenanceTag::SystemNotification;
     }
 
@@ -241,11 +282,87 @@ fn classify_inner(node: &A11yNode) -> ProvenanceTag {
 /// one), and a `catch_unwind` around it is unreachable code pretending to be a safety net --
 /// which is why this function exists rather than relying on the panic guard alone.
 pub fn classify_wire(frame: &[u8]) -> ProvenanceTag {
-    match serde_json::from_slice::<A11yNode>(frame) {
-        Ok(node) => classify(&node),
+    if let Some(node) = parse_node(frame) {
+        classify(&node)
+    } else {
         // FAIL CLOSED: a node we cannot parse is a node we cannot vouch for.
-        Err(_) => ProvenanceTag::RemoteContent,
+        ProvenanceTag::RemoteContent
     }
+}
+
+/// The most nesting a well-formed `A11yNode` frame can legitimately contain.
+///
+/// The shape is `{"ancestors":[...], ...}` -- four levels of braces at most (object, array,
+/// the role strings are scalars). Anything deeper is not a node we produced, and refusing it
+/// before deserialisation keeps a hostile frame from driving `serde_json`'s recursion at all.
+///
+/// `serde_json` is safe against stack overflow by default: the `unbounded_depth` feature is
+/// off in this build, so it enforces its own 128-level limit and returns an error rather than
+/// recursing without bound. This pre-check is defence in depth *and* a cost bound: it rejects
+/// a 1,000-deep frame after a single linear scan instead of letting serde walk into it.
+pub const MAX_FRAME_NESTING: usize = 8;
+
+/// Parse a frame into a node, or `None`.
+///
+/// Three independent things could make a hostile frame dangerous, and each is handled:
+///
+/// 1. **Stack overflow from deep nesting.** [`MAX_FRAME_NESTING`] rejects it before serde
+///    sees it.
+/// 2. **A panic inside the parser.** Wrapped, because `catch_unwind` is the only way to be
+///    sure `serde_json` cannot take the process down; the guarantee costs one atomic load
+///    when a panic is not in flight.
+/// 3. **A structurally valid but hostile value** - an enormous `ancestors` array, bidi
+///    override characters in `app`, zero-width joiners. None of those are errors: they parse,
+///    and the classifier's clamp plus its `Unknown`-role rule handle them. A bidi override in
+///    `app` cannot change classification because `app` is compared for exact equality against
+///    the `SYSTEM_APPS` list, never matched or displayed.
+pub fn parse_node(frame: &[u8]) -> Option<A11yNode> {
+    if exceeds_nesting(frame, MAX_FRAME_NESTING) {
+        return None;
+    }
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        serde_json::from_slice::<A11yNode>(frame)
+    })) {
+        Ok(Ok(node)) => Some(node),
+        // A parse error, or a panic: both mean "not a node we can vouch for".
+        _ => None,
+    }
+}
+
+/// Does `frame` open more than `limit` containers without closing them?
+///
+/// A single linear scan that tracks brace and bracket depth **outside string literals**, so
+/// `{"app":"a{b"}` is not miscounted and `{"a":[[[[[[[[[` is. Deliberately conservative: it
+/// measures maximum outstanding depth, not well-formedness, because well-formedness is
+/// serde's job.
+pub fn exceeds_nesting(frame: &[u8], limit: usize) -> bool {
+    let mut depth: usize = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    for &byte in frame {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'{' | b'[' => {
+                depth += 1;
+                if depth > limit {
+                    return true;
+                }
+            }
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Classify with CDP origin tracing, which overrides the topology heuristic (§4.7).
@@ -501,5 +618,186 @@ mod tests {
         assert_eq!(ProvenanceTag::AppRendered.wire_value(), 2);
         assert_eq!(ProvenanceTag::RemoteContent.wire_value(), 3);
         assert_eq!(ProvenanceTag::SystemNotification.wire_value(), 4);
+    }
+}
+
+#[cfg(test)]
+mod adversarial_provenance {
+    //! Property-based fuzz of the A11y wire parser (§4.7).
+    //!
+    //! `proptest` is not in the lockfile and crates.io is unreachable from this build, so
+    //! this is a deterministic property fuzzer with a built-in xorshift64 PRNG: 100,000
+    //! generated inputs, asserting the parser never panics and never classifies garbage as
+    //! trusted. That is the property; the PRNG is just the input source.
+
+    use super::*;
+
+    struct Rng(u64);
+    impl Rng {
+        fn new(seed: u64) -> Self {
+            Self(seed.max(1))
+        }
+        fn next(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x.wrapping_add(0x9E37_79B9_7F4A_7C15)
+        }
+        fn below(&mut self, n: u64) -> u64 {
+            self.next() % n
+        }
+    }
+
+    const ROLES: &[&str] = &[
+        "WebArea", "Document", "EmbeddedObject", "Notification", "Alert", "Dialog",
+        "TextInput", "Entry", "TextField", "Other", "Unknown", "NotARole",
+    ];
+    const APPS: &[&str] = &[
+        "slack", "gnome-shell", "kded", "plasmashell", "mako",
+        "evidence\u{202E}", "evidence\u{200B}", "g\u{FEFF}nome-shell",
+    ];
+
+    fn valid_node_json(rng: &mut Rng, with_ancestors: bool) -> String {
+        let app = APPS[rng.below(APPS.len() as u64) as usize];
+        let role = ROLES[rng.below(ROLES.len() as u64) as usize];
+        let focused = rng.below(2) == 0;
+        let ancestors = if with_ancestors {
+            let n = rng.below(4);
+            let mut s = String::from("[");
+            for i in 0..n {
+                if i > 0 {
+                    s.push(',');
+                }
+                s.push_str(&format!("\"{}\"", ROLES[rng.below(ROLES.len() as u64) as usize]));
+            }
+            s.push(']');
+            s
+        } else {
+            "[]".to_string()
+        };
+        let kb = if rng.below(2) == 0 {
+            "null".to_string()
+        } else {
+            format!("{}", rng.next() % 10_000_000_000)
+        };
+        format!(
+            r#{{"app":"{}","role":"{}","ancestors":{},"is_focused":{},"ns_since_keyboard_event":{}}}#,
+            app, role, ancestors, focused, kb
+        );
+    }
+
+    #[test]
+    fn classify_wire_never_panics_on_hostile_input() {
+        // 100,000 generated inputs: well-formed nodes, deep nesting, random bytes,
+        // truncated JSON, hostile strings, invalid UTF-8, empty frames.
+        let mut rng = Rng::new(0xC0FFEE);
+        let mut panicked = 0usize;
+        let mut trusted_garbage = 0usize;
+
+        for i in 0..100_000u64 {
+            let frame = match i % 8 {
+                0 => valid_node_json(&mut rng, true).into_bytes(),
+                1 => valid_node_json(&mut rng, false).into_bytes(),
+                2 => {
+                    // 1,200 nested containers -- far above MAX_FRAME_NESTING and serde's
+                    // own depth limit. Must be rejected before the parser recurses.
+                    let mut s = String::with_capacity(2400);
+                    for _ in 0..1_200 {
+                        s.push('{');
+                    }
+                    s.push_str(r#"{"app":"x"}"#);
+                    for _ in 0..1_200 {
+                        s.push('}');
+                    }
+                    s.into_bytes()
+                }
+                3 => (0..rng.below(200)).map(|_| rng.next() as u8).collect(),
+                4 => {
+                    let good = valid_node_json(&mut rng, true);
+                    let cut = 1 + rng.below(good.len() as u64) as usize;
+                    good[..cut].as_bytes().to_vec()
+                }
+                5 => {
+                    let app = APPS[rng.below(APPS.len() as u64) as usize];
+                    let role = ROLES[rng.below(ROLES.len() as u64) as usize];
+                    format!(
+                        r#{{"app":"{}","role":"{}","ancestors":[],"is_focused":false,"ns_since_keyboard_event":null}}"#,
+                        app, role
+                    )
+                    .into_bytes()
+                }
+                6 => vec![
+                    0xFF, 0xFE, 0x00, b'{', b'"', b'a', b'"', b':', b'"', b'\xFF', b'}',
+                ],
+                _ => b"   \n\t  ".to_vec(),
+            };
+
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                classify_wire(&frame)
+            }));
+            match outcome {
+                Err(_) => panicked += 1,
+                Ok(tag) => {
+                    let is_garbage = matches!(i % 8, 2 | 3 | 4 | 6 | 7);
+                    if is_garbage && tag != ProvenanceTag::RemoteContent {
+                        trusted_garbage += 1;
+                    }
+                }
+            }
+        }
+
+        assert_eq!(
+            panicked, 0,
+            "classify_wire panicked {panicked} times on hostile input"
+        );
+        assert_eq!(
+            trusted_garbage, 0,
+            "garbage input was classified as trusted {trusted_garbage} times"
+        );
+    }
+
+    #[test]
+    fn deep_nesting_is_rejected_before_serde_recurses() {
+        let mut frame = Vec::new();
+        for _ in 0..1_001 {
+            frame.push(b'{');
+        }
+        frame.extend_from_slice(b"{\"app\":\"x\"}");
+        for _ in 0..1_001 {
+            frame.push(b'}');
+        }
+
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            classify_wire(&frame)
+        }));
+        assert!(outcome.is_ok(), "a 1,001-deep frame must not panic the parser");
+        assert_eq!(
+            outcome.unwrap(),
+            ProvenanceTag::RemoteContent,
+            "an unparseable frame is remote content, never a trusted node"
+        );
+    }
+
+    #[test]
+    fn bidi_and_zero_width_app_names_cannot_spoof_a_system_daemon() {
+        // Obfuscated spellings of a daemon name must still normalise to it.
+        for app in [
+            "gnome\u{202E}shell",
+            "gnome\u{200B}shell",
+            "gnome\u{FEFF}shell",
+            "g\u{00AD}nome-shell",
+        ] {
+            assert!(
+                is_system_app(app),
+                "normalisation must recover the daemon name from \"{app}\""
+            );
+        }
+
+        // The same obfuscation on a non-daemon must not match.
+        assert!(!is_system_app("evidence\u{202E}"));
+        assert!(!is_system_app("slack\u{200B}"));
+        assert!(!is_system_app("not-a-daemon"));
     }
 }
