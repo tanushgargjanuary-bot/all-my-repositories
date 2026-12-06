@@ -131,3 +131,13 @@
 - The full suite is therefore not green. The accessibility fix and this handoff
   update remain uncommitted and unpushed until the remaining test failure is
   resolved and verification is repeated.
+
+## 9. Purge interruption test child invocation — 2026-12-06
+- Fixed the `ultron-memory` crash test harness invocation: the child is the Rust
+  test executable, so its positional database path was treated as a test filter
+  and the purge test never ran. The parent now selects the exact test and passes
+  the database path through a dedicated environment variable.
+- The focused purge interruption test passes. Full `cargo test` passes all
+  workspace targets; `ultron-core` reports 114 passed and `ultron-memory`
+  reports 12 passed. Existing compiler warnings remain.
+- The purge test fix and this handoff update are currently uncommitted.

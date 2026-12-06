@@ -508,6 +508,7 @@ mod adversarial_purge {
     use std::time::Duration;
 
     const CHILD_ENV: &str = "ULTRON_PURGE_CRASH_CHILD";
+    const DB_PATH_ENV: &str = "ULTRON_PURGE_DB_PATH";
 
     /// A keyring that reports every destroy as successful. Good enough for the child
     /// workload: the durability evidence is in the database, not in the keyring.
@@ -571,8 +572,11 @@ mod adversarial_purge {
 
         let mut child = Command::new(std::env::current_exe().expect("current exe"))
             .env(CHILD_ENV, "1")
+            .env(DB_PATH_ENV, &db_path)
             .env("ULTRON_PURGE_READY", &ready_path)
-            .arg(&db_path)
+            .arg("--exact")
+            .arg("crypto_shred::adversarial_purge::purge_interrupted_by_sigkill_leaves_db_consistent")
+            .arg("--nocapture")
             // Capture stderr so we can diagnose why the child dies if it never signals.
             .stderr(std::process::Stdio::piped())
             .spawn()
@@ -648,7 +652,7 @@ mod adversarial_purge {
         // `ULTRON_PURGE_READY`. The child purges forever, re-inserting a fresh archived
         // belief after each purge cycle, so it is still mid-work when the parent SIGKILLs
         // it -- there is no race where the child exits before the kill lands.
-        let db_path = std::env::args().nth(1).expect("child needs a db path argument");
+        let db_path = std::env::var(DB_PATH_ENV).expect("child needs a db path environment value");
         let ready_path = std::env::var("ULTRON_PURGE_READY").ok().map(std::path::PathBuf::from);
         // Signal that we are ready to purge BEFORE opening the DB. This way the ready
         // file signals "the child process started successfully" rather than "the child
