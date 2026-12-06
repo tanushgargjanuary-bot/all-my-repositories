@@ -633,10 +633,12 @@ mod adversarial_provenance {
     use super::*;
 
     struct Rng(u64);
+
     impl Rng {
         fn new(seed: u64) -> Self {
             Self(seed.max(1))
         }
+
         fn next(&mut self) -> u64 {
             let mut x = self.0;
             x ^= x << 13;
@@ -645,6 +647,7 @@ mod adversarial_provenance {
             self.0 = x;
             x.wrapping_add(0x9E37_79B9_7F4A_7C15)
         }
+
         fn below(&mut self, n: u64) -> u64 {
             self.next() % n
         }
@@ -654,6 +657,7 @@ mod adversarial_provenance {
         "WebArea", "Document", "EmbeddedObject", "Notification", "Alert", "Dialog",
         "TextInput", "Entry", "TextField", "Other", "Unknown", "NotARole",
     ];
+
     const APPS: &[&str] = &[
         "slack", "gnome-shell", "kded", "plasmashell", "mako",
         "evidence\u{202E}", "evidence\u{200B}", "g\u{FEFF}nome-shell",
@@ -666,11 +670,13 @@ mod adversarial_provenance {
         let ancestors = if with_ancestors {
             let n = rng.below(4);
             let mut s = String::from("[");
-            for i in 0..n {
+            let mut i = 0u64;
+            while i < n {
                 if i > 0 {
                     s.push(',');
                 }
-                s.push_str(&format!("\"{}\"", ROLES[rng.below(ROLES.len() as u64) as usize]));
+                s.push_str(&format!(""{}"", ROLES[rng.below(ROLES.len() as u64) as usize]));
+                i += 1;
             }
             s.push(']');
             s
@@ -685,7 +691,7 @@ mod adversarial_provenance {
         format!(
             r#{{"app":"{}","role":"{}","ancestors":{},"is_focused":{},"ns_since_keyboard_event":{}}}#,
             app, role, ancestors, focused, kb
-        );
+        )
     }
 
     #[test]
@@ -696,7 +702,8 @@ mod adversarial_provenance {
         let mut panicked = 0usize;
         let mut trusted_garbage = 0usize;
 
-        for i in 0..100_000u64 {
+        let mut i = 0u64;
+        while i < 100_000u64 {
             let frame = match i % 8 {
                 0 => valid_node_json(&mut rng, true).into_bytes(),
                 1 => valid_node_json(&mut rng, false).into_bytes(),
@@ -704,12 +711,16 @@ mod adversarial_provenance {
                     // 1,200 nested containers -- far above MAX_FRAME_NESTING and serde's
                     // own depth limit. Must be rejected before the parser recurses.
                     let mut s = String::with_capacity(2400);
-                    for _ in 0..1_200 {
+                    let mut j = 0u64;
+                    while j < 1_200u64 {
                         s.push('{');
+                        j += 1;
                     }
                     s.push_str(r#"{"app":"x"}"#);
-                    for _ in 0..1_200 {
+                    let mut k = 0u64;
+                    while k < 1_200u64 {
                         s.push('}');
+                        k += 1;
                     }
                     s.into_bytes()
                 }
@@ -723,7 +734,7 @@ mod adversarial_provenance {
                     let app = APPS[rng.below(APPS.len() as u64) as usize];
                     let role = ROLES[rng.below(ROLES.len() as u64) as usize];
                     format!(
-                        r#{{"app":"{}","role":"{}","ancestors":[],"is_focused":false,"ns_since_keyboard_event":null}}"#,
+                        r#{{"app":"{}","role":"{}","ancestors":[],"is_focused":false,"ns_since_keyboard_event":null}}#,
                         app, role
                     )
                     .into_bytes()
@@ -746,6 +757,8 @@ mod adversarial_provenance {
                     }
                 }
             }
+
+            i += 1;
         }
 
         assert_eq!(
@@ -761,12 +774,16 @@ mod adversarial_provenance {
     #[test]
     fn deep_nesting_is_rejected_before_serde_recurses() {
         let mut frame = Vec::new();
-        for _ in 0..1_001 {
+        let mut j = 0u64;
+        while j < 1_001u64 {
             frame.push(b'{');
+            j += 1;
         }
-        frame.extend_from_slice(b"{\"app\":\"x\"}");
-        for _ in 0..1_001 {
+        frame.extend_from_slice(b"{"app":"x"}");
+        let mut k = 0u64;
+        while k < 1_001u64 {
             frame.push(b'}');
+            k += 1;
         }
 
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -791,7 +808,7 @@ mod adversarial_provenance {
         ] {
             assert!(
                 is_system_app(app),
-                "normalisation must recover the daemon name from \"{app}\""
+                "normalisation must recover the daemon name from "{app}""
             );
         }
 
