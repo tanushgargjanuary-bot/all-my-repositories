@@ -28,6 +28,7 @@ EPOCH_OFFSET = 32
 TOOL_CALL = 0x02
 TOOL_RESULT = 0x03
 SHUTDOWN = 0x07
+CONTROL = 0x01
 U64_MASK = (1 << 64) - 1
 
 
@@ -209,6 +210,7 @@ def run() -> None:
     with RingReader(down_path, epoch) as down:
         up = RingWriter(up_path, epoch)
         try:
+            up.write_frame(CONTROL, b"\x08\x01\x20\x01")
             _log("worker ready", worker="echo", epoch=epoch)
             while True:
                 frame = down.read_frame()

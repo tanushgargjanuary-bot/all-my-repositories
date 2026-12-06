@@ -1,0 +1,11 @@
+[package]
+name = "ultron-supervisor"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+libc = "0.2"
+prost = "0.12"
+tokio = { version = "1", features = ["macros", "process", "rt-multi-thread", "signal", "time"] }
+ultron-ipc = { path = "../ultron-ipc" }
+ultron-proto = { path = "../ultron-proto" }
