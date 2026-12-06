@@ -121,3 +121,13 @@
   the 1,000 generated `tests/phase1/canonical_dump/` files because the owner
   explicitly requested staging all pending changes. Do not report the Rust
   suite as passing until the six runtime failures are addressed and reverified.
+
+## 8. Accessibility fuzz truncation type fix — 2026-12-06
+- Changed the adversarial accessibility test to calculate a byte cut index
+  first, then slice the generated JSON string at that character boundary.
+- `cargo test` now passes all 114 `ultron-core` tests and every other reported
+  workspace target except one `ultron-memory` test. The purge interruption test
+  fails with `the purge child never signalled it had started`.
+- The full suite is therefore not green. The accessibility fix and this handoff
+  update remain uncommitted and unpushed until the remaining test failure is
+  resolved and verification is repeated.

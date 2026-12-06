@@ -736,8 +736,8 @@ mod adversarial_provenance {
                     // RemoteContent. Never hand back the complete, valid string: that would
                     // look like a well-formed node and classify as trusted.
                     let len = good.len();
-                    let prefix = if len < 3 {
-                        &good[..0]
+                    let cut = if len < 3 {
+                        0
                     } else {
                         let mut cut = 1 + (rng.next() as usize) % (len - 2);
                         cut = cut.min(len - 1);
@@ -746,7 +746,8 @@ mod adversarial_provenance {
                         }
                         cut
                     };
-                    good[..prefix].as_bytes().to_vec()
+                    let prefix = &good[..cut];
+                    prefix.as_bytes().to_vec()
                 }
                 5 => {
                     let app = APPS[rng.below(APPS.len() as u64) as usize];
