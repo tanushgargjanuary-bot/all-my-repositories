@@ -484,7 +484,7 @@ fn bind_echo_server(port: u16) -> i32 {
             std::mem::size_of::<libc::c_int>() as libc::socklen_t,
         );
         let mut addr: libc::sockaddr_in = std::mem::zeroed();
-        addr.sin_family = libc::AF_INET;
+        addr.sin_family = libc::AF_INET as libc::sa_family_t;
         addr.sin_port = port.to_be();
         addr.sin_addr.s_addr = u32::from_ne_bytes([127, 0, 0, 1]);
         let bound = libc::bind(
@@ -514,7 +514,7 @@ unsafe fn try_connect_v4(octets: [u8; 4], port: u16) -> (i32, i32) {
         return (*libc::__errno_location(), -1);
     }
     let mut addr: libc::sockaddr_in = std::mem::zeroed();
-    addr.sin_family = libc::AF_INET;
+    addr.sin_family = libc::AF_INET as libc::sa_family_t;
     addr.sin_port = port.to_be();
     addr.sin_addr.s_addr = u32::from_ne_bytes(octets);
     let result = libc::connect(

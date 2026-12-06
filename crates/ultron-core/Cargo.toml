@@ -13,11 +13,6 @@ libc = "0.2"
 cedar-policy = "=4.15.0"
 ed25519-dalek = "=2.2.0"
 prost = "0.12"
-# Task 013 needs to read a Cedar attribute's actual value. RestrictedExpression exposes it
-# through `to_json()` -> `serde_json::Value`; `to_string()` yields Debug output, which is not
-# the value. serde_json is already in the tree via cedar-policy, so this adds no new
-# download, only a direct edge to a version the lockfile already pins.
-serde_json = "1"
 sha2 = "=0.10.9"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tracing = "0.1"

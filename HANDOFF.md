@@ -87,3 +87,16 @@
 - Always explain things in **simple, non-technical English**, focusing on benefits.
 - **Never** use self-hosted runners or local PC CPU/GPU resources.
 - Keep `main` updated via PRs so GitHub Actions can dispatch to other repos.
+
+## 6. Phase 1 Rust verification handoff — 2026-12-06
+- The feature branch includes compiler fixes for `OomVerdict`, Cedar path
+  attribute access, and the `sockaddr_in.sin_family` type. The heartbeat test
+  helper shadowing error was also fixed.
+- `cargo build` passes locally.
+- `cargo test` compiles the workspace but two nonce unit tests still fail:
+  `a_full_store_refuses_rather_than_evicting` and
+  `a_replay_is_refused_and_the_first_presentation_is_admitted`. Both receive
+  `Admission::TooOld` where `Admission::Replay` is expected.
+- Phase 1 acceptance gates have not been rerun after the latest Arena commit.
+  Do not report the Rust suite or gates as passing until the nonce behavior is
+  corrected and verification is repeated.

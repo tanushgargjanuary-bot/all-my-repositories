@@ -1987,6 +1987,7 @@ version = "0.1.0"
 dependencies = [
  "cedar-policy",
  "ed25519-dalek",
+ "libc",
  "prost",
  "sha2",
  "tokio",

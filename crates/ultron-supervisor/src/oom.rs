@@ -147,7 +147,7 @@ pub struct OomGuard {
 }
 
 /// What the guard decided.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OomVerdict {
     Under { rss_mb: u64, threshold_mb: u64 },
     /// Over budget. The caller must record `ExitReason::OutOfMemory` **before** killing, so

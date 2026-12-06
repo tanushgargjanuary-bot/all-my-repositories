@@ -55,8 +55,8 @@ async fn a_single_silent_timeout_window_is_not_fatal_but_exceeding_it_is() {
     // unresponsive": that is a race with the scheduler, and it failed in CI for the honest
     // reason that the sleep overshot. One cannot assert "strictly less than" by waiting for
     // roughly equal to.
-    let monitor = monitor();
-    monitor.register(2).await;
+    let bounded_monitor = monitor();
+    bounded_monitor.register(2).await;
 
     let now = Instant::now();
     // Comfortably inside the window.

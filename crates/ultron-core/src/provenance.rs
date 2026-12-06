@@ -242,7 +242,7 @@ impl ProvenanceGate {
         }
 
         let context = ProvenanceGate::context(provenance);
-        let response = engine.authorize(action, resource_id, resource_attributes, context)?;
+        let response = engine.authorize(action, resource_id, resource_attributes.clone(), context)?;
         if response.decision() == Decision::Allow {
             return Ok(GateDecision::Allow);
         }
@@ -278,25 +278,15 @@ impl ProvenanceGate {
 
     /// Does this request touch a credential path?
     ///
-    /// Reads the attribute through `RestrictedExpression::to_json()` and takes the string
-    /// out of the JSON *value*. An earlier version called `.to_string()` on the
-    /// `RestrictedExpression`, which yields the Debug rendering — something like
-    /// `String("/home/t/..ssh/..")` — and `.contains(".ssh")` then has to fight escaping
-    /// and quoting to be correct. It usually matched anyway, which is the worst outcome: a
-    /// check that is right by accident until a path needs an escaped character.
-    ///
-    /// Deliberately *not* using `serde_json::Value` as a new direct dependency: the value is
-    /// a JSON string, and extracting it here is four lines. A parse failure falls through to
-    /// the resource-id check rather than returning `false`, so a malformed attribute cannot
-    /// silently disable the credential-path classification.
+    /// Reads the literal string value through Cedar's restricted-expression API. Non-string
+    /// attributes fall through to the resource-id check.
     fn is_credential_path(
         resource_id: &str,
         attributes: &HashMap<String, RestrictedExpression>,
     ) -> bool {
         let attribute_says_credentials = attributes
             .get("path")
-            .and_then(|expression| expression.to_json())
-            .and_then(|json| json.as_str().map(str::to_owned))
+            .and_then(|expression| expression.as_ref().as_string())
             .map(|path| path.contains(".ssh") || path.contains(".gnupg"))
             .unwrap_or(false);
         attribute_says_credentials || Self::resource_id_is_credential(resource_id)
