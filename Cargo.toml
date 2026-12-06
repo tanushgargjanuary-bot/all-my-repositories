@@ -1,3 +1,7 @@
 [workspace]
-members = ["crates/ultron-ipc", "crates/ultron-proto"]
+members = [
+    "crates/ultron-ipc",
+    "crates/ultron-proto",
+    "crates/ultron-memory",
+]
 resolver = "2"
