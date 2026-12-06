@@ -228,3 +228,13 @@ Also measured, and in conflict with accepted rules:
   branch after a fetch/expected-head check. Python CI alone runs in GitHub
   Actions for this repository; there is no Rust CI job, so a green online
   run is not Rust verification evidence.
+- Online CI for the pushed head (`d47a662`) completed as **failure** on
+  both Python jobs, with no failed step named in the run summary and logs
+  unavailable via the CLI. The four completed branch runs before it also
+  concluded in failure, so this pattern pre-dates this session; this
+  session changed no Python source, tests or tools. Cause: unknown from
+  available evidence — do not invent one. The first push attempt was also
+  rejected by GitHub's private-email protection and succeeded only after
+  the local repository config was set to the account's noreply address
+  (the same correction recorded in §7); the two unpushed commits were
+  recreated locally, published history was not rewritten.
