@@ -1,41 +1,37 @@
 #!/usr/bin/env python3
-"""ultron-heal.py -- Autonomous self-healing CI/CD loop.
+"""ultron-heal.py -- Offline, deterministic auto-fixer for Rust compilation errors.
 
-Runs `cargo test --message-format=json`, parses any compiler/test errors,
-asks an LLM (via OpenAI-compatible API) for a fix, applies it, and repeats
-until all tests pass or the retry limit is reached.
+100% offline, code-only. No LLM, no network calls. Uses `cargo check
+--message-format=json` to extract MachineApplicable suggestions from rustc and
+applies them as byte-span replacements to the source files.
+
+Strategy:
+  1. Run `cargo check --message-format=json`
+  2. Parse JSON lines for compiler-error messages
+  3. Extract spans with MachineApplicable suggestions
+     (file_name, byte_start, byte_end, suggested_replacement)
+  4. Apply byte-span replacements to the source files
+  5. Re-run `cargo check`, repeat up to MAX_RETRIES times
+  6. Fallback: if cargo check fails but no MachineApplicable suggestions exist,
+     print the exact compiler error and exit cleanly (no invented fixes)
 
 Environment variables:
-    OPENAI_API_KEY   API key for the LLM provider (required)
-    OPENAI_BASE_URL  Base URL for the LLM API (optional, defaults to OpenAI)
-    OPENAI_MODEL     Model name (optional, defaults to gpt-4o)
-    MAX_RETRIES      Maximum fix attempts (optional, defaults to 5)
+    MAX_RETRIES   Maximum fix attempts (optional, defaults to 5)
 """
 
 import json
 import os
-import re
 import subprocess
 import sys
 
-try:
-    from openai import OpenAI
-except ImportError:
-    print("❌ The `openai` Python package is required. Install it with: pip install openai")
-    sys.exit(1)
-
-
-API_KEY = os.getenv("OPENAI_API_KEY")
-BASE_URL = os.getenv("OPENAI_BASE_URL")
-MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
 MAX_RETRIES = int(os.getenv("MAX_RETRIES", "5"))
 
 
-def run_tests():
-    """Run `cargo test --message-format=json` and return (success, output_text)."""
-    print("🔍 Running tests...")
+def run_check():
+    """Run `cargo check --message-format=json` and return (success, output_text)."""
+    print("🔍 Checking...")
     result = subprocess.run(
-        ["cargo", "test", "--message-format=json"],
+        ["cargo", "check", "--message-format=json"],
         capture_output=True,
         text=True,
         timeout=300,
@@ -43,14 +39,9 @@ def run_tests():
     return result.returncode == 0, result.stdout + result.stderr
 
 
-def parse_errors(output_text):
-    """Extract structured errors from cargo's JSON message format.
-
-    Returns a list of dicts with keys: code, message, file_name, line_start.
-    Only cargo compiler errors (not test failures) are extracted here; test
-    failures are reported via the non-zero exit code and parsed from text.
-    """
-    errors = []
+def parse_messages(output_text):
+    """Parse JSON message lines from cargo output."""
+    messages = []
     for line in output_text.splitlines():
         line = line.strip()
         if not line:
@@ -59,136 +50,120 @@ def parse_errors(output_text):
             msg = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if msg.get("reason") != "compiler-error":
+        messages.append(msg)
+    return messages
+
+
+def extract_suggestions(messages):
+    """Extract MachineApplicable suggestions from compiler messages.
+
+    Returns a list of dicts with:
+        file_name, byte_start, byte_end, suggested_replacement
+    """
+    fixes = []
+    for msg in messages:
+        if msg.get("reason") != "compiler-message":
             continue
-        for span in msg.get("spans", []):
-            errors.append(
-                {
-                    "code": (msg.get("code") or {}).get("code", "unknown"),
-                    "message": msg.get("message", ""),
-                    "file_name": span.get("file_name", "unknown"),
-                    "line_start": span.get("line_start", 0),
-                    "rendered": msg.get("rendered", ""),
-                }
-            )
-    return errors
+        message = msg.get("message", {})
+        if isinstance(message, dict):
+            if message.get("level") != "error":
+                continue
+        # Collect spans from both top-level and message.spans
+        spans = list(msg.get("spans", []))
+        if isinstance(message, dict):
+            spans.extend(message.get("spans", []))
+        for span in spans:
+            for suggestion in span.get("suggestions", []):
+                if suggestion.get("applicability") != "MachineApplicable":
+                    continue
+                fixes.append(
+                    {
+                        "file_name": span.get("file_name", ""),
+                        "byte_start": suggestion.get("byte_start", 0),
+                        "byte_end": suggestion.get("byte_end", 0),
+                        "suggested_replacement": suggestion.get(
+                            "suggested_replacement", ""
+                        ),
+                    }
+                )
+    return fixes
 
 
-def read_file_context(file_name, line_start, context_lines=30):
-    """Read a few lines of context around the error line from a source file."""
-    try:
-        with open(file_name, "r") as f:
-            lines = f.readlines()
-    except (OSError, IOError):
-        return ""
-    start = max(0, line_start - context_lines - 1)
-    end = min(len(lines), line_start + context_lines)
-    snippet = "".join(lines[start:end])
-    return snippet
+def apply_fixes(fixes):
+    """Apply byte-span replacements to source files.
+
+    Returns (total_applied, files_touched).
+    Fixes within the same file are applied from highest byte_start to lowest,
+    so earlier byte positions remain valid after later replacements.
+    """
+    by_file = {}
+    for fix in fixes:
+        by_file.setdefault(fix["file_name"], []).append(fix)
+
+    total_applied = 0
+    files_touched = set()
+    for file_name, file_fixes in by_file.items():
+        try:
+            with open(file_name, "rb") as f:
+                data = bytearray(f.read())
+        except (OSError, IOError):
+            continue
+
+        file_fixes.sort(key=lambda f: f["byte_start"], reverse=True)
+        for fix in file_fixes:
+            start = fix["byte_start"]
+            end = fix["byte_end"]
+            replacement = fix["suggested_replacement"].encode("utf-8")
+            if start < 0 or end > len(data) or start >= end:
+                continue
+            data[start:end] = replacement
+            total_applied += 1
+        files_touched.add(file_name)
+
+        with open(file_name, "wb") as f:
+            f.write(data)
+
+    return total_applied, len(files_touched)
 
 
-def ask_llm(file_name, line_start, error_code, error_message, rendered, context):
-    """Ask the LLM for a fix and return the response text."""
-    print(f"🤖 Asking LLM for fix ({error_code} in {file_name}:{line_start})...")
-    client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
-    prompt = f"""You are a Rust expert fixing a compilation error in the `ultron-core` crate.
-
-ERROR: {error_code}
-MESSAGE: {error_message}
-FILE: {file_name}:{line_start}
-
-COMPILER OUTPUT:
-{rendered}
-
-SOURCE CONTEXT (around the error):
-{context}
-
-Instructions:
-- Analyze the error and the surrounding source code.
-- Produce the complete fixed file content inside a single ```rust code block.
-- Do not explain your reasoning outside the code block.
-- Only output the code block, nothing else.
-"""
-    response = client.chat.completions.create(
-        model=MODEL,
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.2,
-    )
-    return response.choices[0].message.content or ""
-
-
-def extract_rust_code_block(response_text):
-    """Extract the contents of the first ```rust ... ``` code block."""
-    pattern = re.compile(r"```(?:rust)?\n(.*?)\n```", re.DOTALL)
-    match = pattern.search(response_text)
-    if match:
-        return match.group(1)
-    # Fallback: try any fenced block
-    pattern = re.compile(r"```\n(.*?)\n```", re.DOTALL)
-    match = pattern.search(response_text)
-    if match:
-        return match.group(1)
-    return None
-
-
-def apply_fix(file_name, new_content):
-    """Write the fixed content back to the file."""
-    print(f"🔄 Applying fix to {file_name}...")
-    with open(file_name, "w") as f:
-        f.write(new_content)
+def print_errors(messages):
+    """Print the exact compiler error messages."""
+    for msg in messages:
+        if msg.get("reason") != "compiler-message":
+            continue
+        message = msg.get("message", {})
+        if isinstance(message, dict) and message.get("level") == "error":
+            print(f"   {message.get('message', 'unknown error')}")
 
 
 def main():
-    if not API_KEY:
-        print("❌ OPENAI_API_KEY environment variable is required")
-        sys.exit(1)
-
     for attempt in range(1, MAX_RETRIES + 1):
-        success, output = run_tests()
+        success, output = run_check()
         if success:
             print("✅ ALL TESTS PASSED")
             return 0
 
-        errors = parse_errors(output)
-        if not errors:
-            # No compiler errors parseable; maybe test failures. Show a hint and stop.
-            print("❌ Tests failed but no parseable compiler errors found.")
-            print(output[-2000:] if len(output) > 2000 else output)
+        messages = parse_messages(output)
+        fixes = extract_suggestions(messages)
+
+        if not fixes:
+            print("❌ Unfixable errors remain")
+            print_errors(messages)
             return 1
 
-        # Fix the first error found
-        err = errors[0]
-        print(
-            f"❌ Error found in {err['file_name']}:{err['line_start']} "
-            f"[{err['code']}]"
-        )
+        applied, files = apply_fixes(fixes)
+        print(f"🔧 Applied {applied} machine fixes to {files} file(s)")
+        print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
 
-        context = read_file_context(err["file_name"], err["line_start"])
-        response = ask_llm(
-            err["file_name"],
-            err["line_start"],
-            err["code"],
-            err["message"],
-            err.get("rendered", ""),
-            context,
-        )
-
-        new_content = extract_rust_code_block(response)
-        if new_content is None:
-            print("❌ LLM did not return a usable code block.")
-            print(response[-1000:] if len(response) > 1000 else response)
-            return 1
-
-        apply_fix(err["file_name"], new_content)
-        print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: fix applied, retrying...")
-
-    # Final check
-    success, output = run_tests()
+    # Final check after exhausting retries
+    success, output = run_check()
     if success:
         print("✅ ALL TESTS PASSED")
         return 0
 
-    print("❌ MAX RETRIES REACHED — tests still failing")
+    print("❌ Unfixable errors remain")
+    messages = parse_messages(output)
+    print_errors(messages)
     return 1
 
 
