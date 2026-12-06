@@ -831,7 +831,7 @@ mod adversarial_provenance {
             assert_eq!(
                 is_system_app(app),
                 expected,
-                "normalisation must recover the daemon name from "{app}""
+                "normalisation must recover the daemon name from \"{app}\""
             );
         }
 

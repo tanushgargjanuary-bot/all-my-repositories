@@ -668,8 +668,8 @@ mod adversarial_purge {
                         decay_rate, state, valid_from, tx_from, crypto_key_id)
                      VALUES (?1, ?2, 0.9, 0.9, 1.0, 'ARCHIVED', 0, 0, ?3)",
                     params![
-                        vec![counter; 32],
-                        vec![counter; 16],
+                        vec![counter as u8; 32],
+                        vec![counter as u8; 16],
                         vec![0x42u8; 32],
                     ],
                 )
