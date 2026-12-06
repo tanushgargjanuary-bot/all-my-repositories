@@ -1,0 +1,11 @@
+[package]
+name = "ultron-proto"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+prost = "0.12"
+
+[build-dependencies]
+prost-build = "0.12"
+protoc-bin-vendored = "=3.0.0"
