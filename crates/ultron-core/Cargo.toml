@@ -5,4 +5,6 @@ edition = "2021"
 
 [dependencies]
 cedar-policy = "=4.15.0"
+ed25519-dalek = "=2.2.0"
 sha2 = "=0.10.9"
+zeroize = "=1.8.2"
