@@ -228,17 +228,22 @@ class Phase1ExecutionOverrideTests(unittest.TestCase):
                       "The override must name policy/ultron-base.cedar as off-limits.")
 
     def test_the_shipped_policy_is_byte_stable(self):
-        """Pin the shipped bundle so a 'temporary permit' cannot land quietly.
+        """Pin the shipped bundle so a change cannot land quietly.
 
-        If a file.write permit is ever added to the shipped policy, that is a
-        §4.3/§7 decision by the owner, and this assertion is the thing that
-        forces it to be a deliberate, reviewed act rather than a drive-by edit.
+        The digest has changed once, deliberately: on 2026-12-05 the owner
+        authorised adding a `file.write` permit under /home/ for user-typed
+        provenance, because gate 4 was vacuous without it (the deny came from
+        the absence of a permit, not from the remote-content forbid).
+
+        This assertion is what forces any *future* change to be a deliberate,
+        reviewed act with the digest updated in the same commit, rather than a
+        drive-by "temporary permit" to make a test pass.
         """
         import hashlib
         digest = hashlib.sha256(self.SHIPPED_POLICY.read_bytes()).hexdigest()
         self.assertEqual(
             digest,
-            "d68a020e8c641eaa634c72159132e1125926f1e8e5b68628c761ddb015f44587",
+            "35f479d48a582307eccd92dbe3ef136a6e41f75cf5fa87a74d20b1cf68e0c0d3",
             "policy/ultron-base.cedar changed. If this is a deliberate policy "
             "amendment (blueprint §4.3/§7), update this digest in the same commit "
             "and say so. If it was to make a test pass, revert it and use a "

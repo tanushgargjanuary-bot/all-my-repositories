@@ -28,16 +28,23 @@ fi
 # The policy half of this gate has no prerequisite: it is pure decision logic and must
 # hold on every host. Run it first so a broken policy is never masked by a missing
 # listener.
-# Runs every test whose name contains `connect_policy` -- i.e. the policy matrix,
-# the layout/ioctl assertions, and the two forked end-to-end tests.
-cargo test -p ultron-ipc connect_policy -- --nocapture || fail "connect_policy tests failed"
+# `--test connect_policy` selects the integration-test TARGET. An earlier version passed
+# `connect_policy` as a libtest NAME FILTER, which matched nothing (the test functions are
+# named `voice_policy_...`, `end_to_end_...`, and so on), so zero tests ran, cargo exited 0,
+# and this gate failed later on a missing output line. Selecting the target is the fix.
+cargo test -p ultron-ipc --test connect_policy -- --nocapture --test-threads=1 \
+    || fail "connect_policy tests failed"
 
 # The end-to-end half forks a child with the filter installed and supervises it. It lives
 # in tests/connect_policy.rs so it stays inside the files task 010b authorises.
 probe_log="$(mktemp)"
 trap 'rm -f "$probe_log"' EXIT
-if ! cargo test -p ultron-ipc connect_policy::end_to_end_injection_when_supported \
-        -- --exact --nocapture >"$probe_log" 2>&1; then
+# In an integration test the function is top-level, so its libtest name is the bare
+# `end_to_end_injection_when_supported` -- NOT `connect_policy::end_to_end_...`. With
+# `--exact` the qualified form matches nothing.
+if ! cargo test -p ultron-ipc --test connect_policy \
+        end_to_end_injection_when_supported -- --exact --nocapture --test-threads=1 \
+        >"$probe_log" 2>&1; then
     cat "$probe_log" >&2
     fail "end-to-end injection test did not pass"
 fi

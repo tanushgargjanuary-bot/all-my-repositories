@@ -25,8 +25,10 @@ fi
 
 probe_log="$(mktemp)"
 trap 'rm -f "$probe_log"' EXIT
-if ! cargo test -p ultron-ipc connect_policy::deny_all_filter_refuses_udp_and_raw_sockets \
-        -- --exact --nocapture >"$probe_log" 2>&1; then
+# Bare test name: integration-test functions have no module path in their libtest name.
+if ! cargo test -p ultron-ipc --test connect_policy \
+        deny_all_filter_refuses_udp_and_raw_sockets -- --exact --nocapture --test-threads=1 \
+        >"$probe_log" 2>&1; then
     cat "$probe_log" >&2
     fail "UDP denial test did not pass"
 fi

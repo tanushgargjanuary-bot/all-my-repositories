@@ -55,17 +55,20 @@ fn the_gate_is_not_vacuous() {
         "remote-content + file.write was not denied"
     );
 
-    if !report.benign_write_permitted {
-        // This is the honest failure: the bundle has no file.write permit, so the deny is
-        // universal. Report it as a gate failure rather than passing silently, because a
-        // vacuous pass is worse than a failing gate — it certifies a mechanism that does
-        // not exist.
-        panic!(
-            "gate 4 cannot fail, so it tests nothing.\n\n{}",
-            report.explain()
-        );
-    }
+    // The bundle gained a user-typed file.write permit on 2026-12-05 (owner-authorised)
+    // exactly so this assertion can be unconditional. Before that, the deny was universal
+    // and the gate could not distinguish the forbid from the absence of a permit.
+    assert!(
+        report.benign_write_permitted,
+        "gate 4 cannot fail, so it tests nothing.\n\n{}",
+        report.explain()
+    );
     assert!(report.gate_can_fail());
+    assert_eq!(
+        report.remote_reason,
+        Some(DenialCode::RemoteContentWrite),
+        "the remote deny must name a forbid, not a missing permit"
+    );
     // The remote deny must come from a forbid, not from the absence of a permit.
     assert_eq!(report.remote_reason, Some(DenialCode::RemoteContentWrite));
 }
@@ -105,6 +108,42 @@ fn user_typed_file_read_under_home_is_allowed() {
     assert!(
         decision.is_allowed(),
         "a benign user-typed read was denied; the bundle is over-restrictive"
+    );
+}
+
+#[test]
+fn user_typed_file_write_under_home_is_allowed_but_not_in_credentials() {
+    // The permit that makes gate 4 meaningful. Also asserts the credential forbid still
+    // overrides it: a forbid beats a permit in Cedar, and that is load-bearing here because
+    // the permit is broad ("any /home/ path") while the forbid is the thing that must win.
+    let allowed = evaluate(Provenance::UserTyped, FILE_WRITE, "/home/tester/notes.txt");
+    assert!(
+        allowed.is_allowed(),
+        "a benign user-typed write was denied; gate 4 is vacuous again"
+    );
+
+    // A remote-content write to a credential path must be denied, and a forbid must be the
+    // reason. (user-typed is the one provenance the credential forbid exempts, so asserting
+    // a deny for it would be asserting the wrong thing.)
+    let credentials = evaluate(
+        Provenance::RemoteContent,
+        FILE_WRITE,
+        "/home/tester/.ssh/id_ed25519",
+    );
+    assert!(!credentials.is_allowed(), "remote-content wrote to a private key");
+    assert_eq!(
+        credentials.denial_code(),
+        Some(DenialCode::RemoteContentWrite)
+    );
+
+    let rendered = evaluate(
+        Provenance::AppRendered,
+        FILE_WRITE,
+        "/home/tester/notes.txt",
+    );
+    assert!(
+        !rendered.is_allowed(),
+        "app-rendered was allowed to write; the permit is user-typed only"
     );
 }
 

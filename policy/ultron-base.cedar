@@ -30,6 +30,27 @@ permit(
   context.provenance in ["user-typed", "app-rendered"]
 };
 
+// File writes under home.
+//
+// <!-- v1.4.2 amendment, owner-authorised 2026-12-05: gate 4 was vacuous -->
+// This permit was NOT in the v1.4.2 bundle. Without it, `file.write` was denied for every
+// provenance because no permit matched, so gate 4's "remote-content + file.write is denied"
+// passed even with the forbid below deleted -- it certified a mechanism that was not doing
+// the prohibiting. The owner authorised adding it so the deny becomes provenance-specific.
+//
+// Narrower than the file.read permit on purpose: `user-typed` only, never `app-rendered`.
+// A rendered UI cannot originate a write; only something a human typed can. The credential
+// forbid below still applies on top, and Cedar's forbid overrides this permit, so writes to
+// `.ssh`/`.gnupg` remain impossible for every non-user-typed provenance.
+permit(
+  principal == Ultron::Agent::"orchestrator",
+  action == Ultron::Action::"file.write",
+  resource
+) when {
+  resource.path like "/home/*" &&
+  context.provenance == "user-typed"
+};
+
 // Credentials: user-typed only
 forbid(
   principal == Ultron::Agent::"orchestrator",

@@ -276,17 +276,40 @@ impl ProvenanceGate {
         .expect("valid Cedar context")
     }
 
+    /// Does this request touch a credential path?
+    ///
+    /// Reads the attribute through `RestrictedExpression::to_json()` and takes the string
+    /// out of the JSON *value*. An earlier version called `.to_string()` on the
+    /// `RestrictedExpression`, which yields the Debug rendering — something like
+    /// `String("/home/t/..ssh/..")` — and `.contains(".ssh")` then has to fight escaping
+    /// and quoting to be correct. It usually matched anyway, which is the worst outcome: a
+    /// check that is right by accident until a path needs an escaped character.
+    ///
+    /// Deliberately *not* using `serde_json::Value` as a new direct dependency: the value is
+    /// a JSON string, and extracting it here is four lines. A parse failure falls through to
+    /// the resource-id check rather than returning `false`, so a malformed attribute cannot
+    /// silently disable the credential-path classification.
     fn is_credential_path(
         resource_id: &str,
         attributes: &HashMap<String, RestrictedExpression>,
     ) -> bool {
-        // The attribute is the authoritative source; the resource id is a fallback for
-        // callers that build a bare file:// URI without attributes.
         let attribute_says_credentials = attributes
             .get("path")
-            .map(|expression| expression.to_string().contains(".ssh") || expression.to_string().contains(".gnupg"))
+            .and_then(|expression| expression.to_json())
+            .and_then(|json| json.as_str().map(str::to_owned))
+            .map(|path| path.contains(".ssh") || path.contains(".gnupg"))
             .unwrap_or(false);
-        attribute_says_credentials || resource_id.contains(".ssh") || resource_id.contains(".gnupg")
+        attribute_says_credentials || Self::resource_id_is_credential(resource_id)
+    }
+
+    /// The fallback for callers that build a bare `file://` URI without attributes. Uses the
+    /// URI's path component only, so a *host* or *query* that happens to contain ".ssh"
+    /// does not trip the credential rule.
+    fn resource_id_is_credential(resource_id: &str) -> bool {
+        let path = resource_id
+            .strip_prefix("file://")
+            .unwrap_or(resource_id);
+        path.contains(".ssh") || path.contains(".gnupg")
     }
 }
 
@@ -324,12 +347,12 @@ impl VacuityReport {
         }
         format!(
             "gate 4 is VACUOUS: remote-content + file.write is denied, but so is a benign \
-             user-typed file.write under /home/ (Cedar said {}). No permit exists for \
-             file.write in the bundle, so the deny comes from the absence of a permit \
-             rather than from the remote-content forbid. Removing the forbid would leave \
-             this gate passing. Adding a file.write permit is a policy change (§4.3 fixes \
-             the bundle, §7 requires the human), so it is reported rather than applied; \
-             the Rust structural gate still refuses the combination independently.",
+             user-typed file.write under /home/ (Cedar said {}). The deny therefore comes \
+             from the absence of a file.write permit rather than from the remote-content \
+             forbid, and deleting the forbid would leave this gate passing. The bundle \
+             gained a user-typed file.write permit on 2026-12-05 precisely so this could \
+             stop being true; if this report reappears, that permit has been removed. \
+             The Rust structural gate still refuses the combination independently.",
             self.benign_decision
         )
     }

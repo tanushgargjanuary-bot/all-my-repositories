@@ -476,9 +476,14 @@ mod tests {
         let load_limit = capacity - capacity / 8;
         let first = generate();
         assert_eq!(store.admit(&first), Admission::Fresh);
+        // `first` above is entry 1, so this loop of `load_limit - 1` admissions fills the
+        // table to exactly `load_limit`. Asserting the occupancy here is what makes the
+        // Exhausted below a test of the *limit* rather than of "the table is full": with
+        // load_limit == capacity the two would be indistinguishable.
         for _ in 1..load_limit {
             assert_eq!(store.admit(&generate()), Admission::Fresh);
         }
+        assert_eq!(store.stats().occupied, load_limit);
         assert_eq!(store.admit(&generate()), Admission::Exhausted);
         // The original nonce is still remembered: no eviction happened.
         assert_eq!(store.admit(&first), Admission::Replay);

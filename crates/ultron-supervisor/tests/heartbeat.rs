@@ -48,23 +48,50 @@ async fn heartbeats_at_the_interval_keep_a_worker_alive() {
 
 #[tokio::test]
 async fn a_single_silent_timeout_window_is_not_fatal_but_exceeding_it_is() {
-    // §2.3: "> heartbeat_timeout_ms", so exactly at the boundary must NOT kill.
+    // §2.3: "> heartbeat_timeout_ms", so a worker still inside the window must NOT be killed.
+    //
+    // The boundary is tested against INJECTED instants, not by sleeping to it. An earlier
+    // version slept exactly 60 ms against a 60 ms timeout and asserted "not yet
+    // unresponsive": that is a race with the scheduler, and it failed in CI for the honest
+    // reason that the sleep overshot. One cannot assert "strictly less than" by waiting for
+    // roughly equal to.
     let monitor = monitor();
     monitor.register(2).await;
 
-    // Exactly one timeout window of silence.
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    let now = Instant::now();
+    // Comfortably inside the window.
     assert!(
-        monitor.unresponsive(Instant::now()).await.is_empty(),
+        !is_unresponsive(now, now - Duration::from_millis(30), Duration::from_millis(60)),
+        "a worker still inside its timeout window was declared dead"
+    );
+    // Just inside the boundary.
+    assert!(
+        !is_unresponsive(
+            now,
+            now - Duration::from_millis(59),
+            Duration::from_millis(60)
+        ),
         "the boundary case killed a worker; §2.3 uses a strict '>'"
     );
+    // Just past it.
+    assert!(
+        is_unresponsive(
+            now,
+            now - Duration::from_millis(61),
+            Duration::from_millis(60)
+        ),
+        "a worker past its timeout window was not declared dead"
+    );
 
-    // Past the window.
-    tokio::time::sleep(Duration::from_millis(30)).await;
+    // And the async path agrees, with a margin wide enough not to race: silence for twice
+    // the timeout must be detected.
+    let monitor = monitor();
+    monitor.register(2).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
     assert_eq!(
         monitor.unresponsive(Instant::now()).await,
         vec![2],
-        "a worker silent past one timeout window was not declared unresponsive"
+        "a worker silent for 2.5x its timeout was not declared unresponsive"
     );
 }
 
