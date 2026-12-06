@@ -641,8 +641,12 @@ mod adversarial_purge {
 
         // Signal that we are ready to purge, so the parent does not kill us before we have
         // begun (and so it does not kill an already-exited process).
+        // `sync_all()` flushes the file creation to disk so the parent's `exists()` check
+        // can see it immediately; without it, the file may exist in the page cache but not
+        // yet be visible to the parent process -- a classic cross-process visibility race.
         if let Some(path) = &ready_path {
-            let _ = std::fs::File::create(path);
+            let file = std::fs::File::create(path).expect("creates ready file");
+            file.sync_all().expect("flushes ready file to disk");
         }
 
         let mut counter: u32 = 0;
