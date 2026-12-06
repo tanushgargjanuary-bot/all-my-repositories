@@ -28,14 +28,6 @@ permit(
   resource.app in ["slack", "discord", "vscode", "terminal", "browser"]
 };
 
-  principal == Ultron::Agent::"orchestrator",
-  action == Ultron::Action::"ui.launch",
-  resource
-) when {
-  context.provenance == "user-typed" &&
-  resource.app in ["slack", "discord", "vscode", "terminal", "browser"]
-};
-
 // Remote content can never write/send/delete/exec
 forbid(
   principal == Ultron::Agent::"orchestrator",

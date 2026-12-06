@@ -255,7 +255,6 @@ const RESULT_SSH_DENIED: u8 = 2;
 const RESULT_ALLOWED_OK: u8 = 4;
 const RESULT_ROUNDTRIP_OK: u8 = 8;
 
-#[test]
 /// The exact marker gate 12 greps for to distinguish "this host cannot run the mechanism"
 /// from "the mechanism ran and passed". A skip that prints nothing is indistinguishable
 /// from a pass, which is the defect this marker exists to prevent.
@@ -403,7 +402,7 @@ fn end_to_end_injection_when_supported() {
     assert!(pid >= 0, "fork failed: {}", std::io::Error::last_os_error());
 
     if pid == 0 {
-        // =========================== CHILD ===========================
+        // ========= CHILD =========
         // Async-signal-safe subset only. No allocation, no unwinding.
         unsafe {
             libc::close(parent_sock);
@@ -426,7 +425,7 @@ fn end_to_end_injection_when_supported() {
             drop(keep_alive);
 
             let mut flags: u8 = 0;
-            let mut injected_fd: i32 = -1;
+            let mut _injected_fd: i32 = -1;
 
             // (a) 1.1.1.1:E2E_PORT -- must be EACCES.
             let (errno, fd) = try_connect_v4([1, 1, 1, 1], E2E_PORT);
@@ -469,7 +468,7 @@ fn end_to_end_injection_when_supported() {
         }
     }
 
-    // =========================== PARENT ===========================
+    // ========= PARENT =========
     unsafe { libc::close(child_sock) };
 
     let listener_fd = recv_fd(parent_sock).expect("child did not send the listener fd");
@@ -794,7 +793,7 @@ fn deny_all_filter_refuses_udp_and_raw_sockets() {
     };
     assert_eq!(received, 8, "child did not report");
     assert_eq!(
-        unsafe { libc::WEXITSTATUS(status) },
+        { libc::WEXITSTATUS(status) },
         0,
         "child could not install the deny-all filter"
     );

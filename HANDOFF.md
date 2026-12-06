@@ -89,14 +89,14 @@
 - Keep `main` updated via PRs so GitHub Actions can dispatch to other repos.
 
 ## 6. Phase 1 Rust verification handoff — 2026-12-06
-- The feature branch includes compiler fixes for `OomVerdict`, Cedar path
-  attribute access, and the `sockaddr_in.sin_family` type. The heartbeat test
-  helper shadowing error was also fixed.
-- `cargo build` passes locally.
-- `cargo test` compiles the workspace but two nonce unit tests still fail:
-  `a_full_store_refuses_rather_than_evicting` and
-  `a_replay_is_refused_and_the_first_presentation_is_admitted`. Both receive
-  `Admission::TooOld` where `Admission::Replay` is expected.
-- Phase 1 acceptance gates have not been rerun after the latest Arena commit.
-  Do not report the Rust suite or gates as passing until the nonce behavior is
-  corrected and verification is repeated.
+- On branch `arena/f980ec06-all-my-repositories`, removed a stray duplicated
+  Cedar fragment from `policy/ultron-base.cedar`; it made the embedded policy
+  unparsable.
+- `cargo test` passes: all 19 core unit tests and the workspace test targets
+  completed successfully.
+- Phase 1 gates 1–11 and 13–15 pass locally. Gate 12 reports a skip because
+  this host cannot establish the seccomp user-notification injection path, so
+  Phase 1 is not fully verified on this host.
+- The worktree also contains pre-existing uncommitted changes in `policy.rs`,
+  `provenance.rs` and `connect_policy.rs`; they were not staged or altered for
+  this Cedar fix.

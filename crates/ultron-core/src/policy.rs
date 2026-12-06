@@ -231,7 +231,7 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        for forbidden in [".startsWith(", ".endsWith(", ".matches(", ".contains(".to_string()] {
+        for forbidden in [".startsWith(", ".endsWith(", ".matches(", ".contains("] {
             // `.contains(` is only wrong on a String; on a Set it is the documented operator.
             // Every use in this bundle is on `resource.path`, which is a String, so any
             // occurrence is the bug.
@@ -249,7 +249,7 @@ mod tests {
         assert!(
             !code.contains("context.provenance in ["),
             "`context.provenance in [...]` is an entity-hierarchy test, not set membership. \
-             A String LHS is a type error. Write it as `== ... || == ...`."
+             A String LHS is a type error. Write it as `context.provenance == ... || context.provenance == ...`."
         );
     }
 

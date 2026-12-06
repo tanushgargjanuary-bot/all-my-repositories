@@ -253,7 +253,7 @@ impl ProvenanceGate {
         // the answer the denial classification below uses can never disagree.
         let path = resource_attributes
             .get("path")
-            .and_then(|expression| expression.as_ref().as_string().map(str::to_owned))
+            .and_then(|expression| expression.as_ref().as_string().map(|s| s.to_string()))
             .unwrap_or_else(|| resource_id.to_owned());
         let context = crate::policy::resource_context(provenance, &path);
         let response = engine.authorize(action, resource_id, resource_attributes.clone(), context)?;
