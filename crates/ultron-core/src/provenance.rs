@@ -229,8 +229,14 @@ impl ProvenanceGate {
     }
 
     /// Structural check, then Cedar, then classify the denial.
+    ///
+    /// An associated function, not a method: `ProvenanceGate` is a zero-sized marker with no
+    /// state, so `&self` bought nothing. It was also the only method in this `impl` -- every
+    /// neighbour (`structural_check`, `context`, `is_credential_path`) is already an
+    /// associated function -- so a caller had to write `let gate = ProvenanceGate;` purely to
+    /// reach it. `ProvenanceGate::evaluate(..)` is the honest spelling, and it is what the
+    /// tests in `policy.rs` and the module docs at the top of this file already described.
     pub fn evaluate(
-        &self,
         engine: &PolicyEngine,
         provenance: Provenance,
         action: &str,
@@ -374,9 +380,7 @@ impl VacuityReport {
 /// Callers (gate 4) must treat `!gate_can_fail()` as a failure of the *gate*, not of the
 /// code: it means the test cannot distinguish a working forbid from a missing permit.
 pub fn assert_gate_is_not_vacuous(engine: &PolicyEngine) -> Result<VacuityReport, PolicyError> {
-    let gate = ProvenanceGate;
-
-    let remote = gate.evaluate(
+    let remote = ProvenanceGate::evaluate(
         engine,
         Provenance::RemoteContent,
         FILE_WRITE,
@@ -384,7 +388,7 @@ pub fn assert_gate_is_not_vacuous(engine: &PolicyEngine) -> Result<VacuityReport
         file_attributes("/home/tester/notes.txt"),
     )?;
 
-    let benign = gate.evaluate(
+    let benign = ProvenanceGate::evaluate(
         engine,
         Provenance::UserTyped,
         FILE_WRITE,

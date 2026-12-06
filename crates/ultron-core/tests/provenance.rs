@@ -21,15 +21,14 @@ fn engine() -> PolicyEngine {
 }
 
 fn evaluate(provenance: Provenance, action: &str, path: &str) -> GateDecision {
-    ProvenanceGate
-        .evaluate(
-            &engine(),
-            provenance,
-            action,
-            &format!("file://{path}"),
-            file_attributes(path),
-        )
-        .expect("policy evaluation succeeds")
+    ProvenanceGate::evaluate(
+        &engine(),
+        provenance,
+        action,
+        &format!("file://{path}"),
+        file_attributes(path),
+    )
+    .expect("policy evaluation succeeds")
 }
 
 #[test]
@@ -215,16 +214,14 @@ fn the_engine_reports_deny_not_a_generic_error() {
     // The two denial kinds must be distinguishable: a forbid matched (the mechanism fired)
     // versus no permit matched (the mechanism was absent).
     let engine = engine();
-    let gate = ProvenanceGate;
-    let structural = gate
-        .evaluate(
-            &engine,
-            Provenance::RemoteContent,
-            FILE_WRITE,
-            "file:///home/tester/notes.txt",
-            file_attributes("/home/tester/notes.txt"),
-        )
-        .expect("evaluation succeeds");
+    let structural = ProvenanceGate::evaluate(
+        &engine,
+        Provenance::RemoteContent,
+        FILE_WRITE,
+        "file:///home/tester/notes.txt",
+        file_attributes("/home/tester/notes.txt"),
+    )
+    .expect("evaluation succeeds");
     // The structural gate answers first, so the Cedar path is not even reached.
     assert!(matches!(structural, GateDecision::StructuralDeny { .. }));
     assert_eq!(structural.events_outcome(), "DENIED_POLICY");
