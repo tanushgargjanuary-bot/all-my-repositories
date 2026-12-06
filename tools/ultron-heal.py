@@ -116,6 +116,58 @@ def extract_suggestions(messages):
     return fixes
 
 
+def extract_e0308_fixes(messages):
+    """Find 'E0308 mismatched types' errors where a child suggests borrowing.
+
+    When rustc reports E0308 and one of the diagnostic children contains a
+    suggestion like "consider borrowing here", we insert `&` at the exact
+    `byte_start` offset of that suggestion's span, turning the value into a
+    reference so the types match.
+    """
+    fixes = []
+    for msg in messages:
+        if not isinstance(msg, dict):
+            continue
+        if msg.get("reason") != "compiler-message":
+            continue
+        message = msg.get("message", {})
+        if not isinstance(message, dict) or message.get("level") != "error":
+            continue
+        # Only E0308: mismatched types.
+        if message.get("code", {}).get("code") != "E0308":
+            continue
+        error_text = message.get("message", "")
+        # Traverse children for a "consider borrowing here" suggestion.
+        for child in message.get("children", []):
+            if not isinstance(child, dict):
+                continue
+            for span in child.get("spans", []):
+                if not isinstance(span, dict):
+                    continue
+                for suggestion in span.get("suggestions", []):
+                    if not isinstance(suggestion, dict):
+                        continue
+                    if suggestion.get("applicability") != "MachineApplicable":
+                        continue
+                    suggestion_text = suggestion.get("suggested_replacement", "")
+                    if "borrow" not in suggestion_text.lower():
+                        continue
+                    byte_start = suggestion.get("byte_start", 0)
+                    byte_end = suggestion.get("byte_end", 0)
+                    file_name = span.get("file_name", "")
+                    if not file_name or byte_start < 0 or byte_end <= byte_start:
+                        continue
+                    fixes.append({
+                        "file_name": file_name,
+                        "byte_start": byte_start,
+                        "byte_end": byte_end,
+                        "suggested_replacement": "&",
+                        "error": error_text,
+                        "insert_mode": True,  # insert & at byte_start, don't replace
+                    })
+    return fixes
+
+
 def extract_semicolon_fixes(messages):
     """Find 'expected ;' errors and create line-based semicolon insertion fixes.
 
@@ -161,10 +213,12 @@ def extract_semicolon_fixes(messages):
 
 
 def apply_byte_fixes(fixes):
-    """Apply byte-span replacements to source files.
+    """Apply byte-span replacements or insertions to source files.
 
     Fixes within the same file are applied from highest byte_start to lowest,
-    so earlier byte positions remain valid after later replacements.
+    so earlier byte positions remain valid after later replacements/insertions.
+    If a fix has ``insert_mode`` set, the replacement text is inserted at
+    ``byte_start`` rather than replacing the span ``[byte_start, byte_end)``.
     """
     by_file = {}
     for fix in fixes:
@@ -185,9 +239,16 @@ def apply_byte_fixes(fixes):
             start = fix["byte_start"]
             end = fix["byte_end"]
             replacement = fix["suggested_replacement"].encode("utf-8")
-            if start < 0 or end > len(data) or start >= end:
+            insert_mode = fix.get("insert_mode", False)
+            if start < 0 or start > len(data):
                 continue
-            data[start:end] = replacement
+            if insert_mode:
+                # Insert `&` at byte_start without removing anything.
+                data[start:start] = replacement
+            else:
+                if end > len(data) or start >= end:
+                    continue
+                data[start:end] = replacement
             total_applied += 1
         files_touched.add(file_name)
 
@@ -260,7 +321,15 @@ def main():
             print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
             continue
 
-        # Pass 2: Semicolon fallback for `expected ;` errors
+        # Pass 2: E0308 mismatched-types — insert `&` at borrow suggestion.
+        e0308_fixes = extract_e0308_fixes(messages)
+        if e0308_fixes:
+            applied, files = apply_byte_fixes(e0308_fixes)
+            print(f"🔧 Applied {applied} E0308 borrow fixes to {files} file(s)")
+            print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
+            continue
+
+        # Pass 3: Semicolon fallback for `expected ;` errors
         semicolon_fixes = extract_semicolon_fixes(messages)
         if semicolon_fixes:
             applied, files = apply_semicolon_fixes(semicolon_fixes)

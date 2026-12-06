@@ -178,7 +178,7 @@ impl LeaseManager {
             expires_ns: now_ns.saturating_add(ttl),
         };
 
-        let mut slots = self.slots.lock().expect("lease table lock poisoned");
+        let mut slots = self.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match slots.get_mut(resource_uri) {
             Some(slot) => {
                 if let Some(existing) = &slot.lease {
@@ -211,7 +211,7 @@ impl LeaseManager {
     /// Refuses if the lease is stale: renewing a fence-tripped lease would let a superseded
     /// holder re-establish authority it has lost.
     pub fn renew(&self, lease: &Lease, now_ns: u64) -> Result<Lease, LeaseError> {
-        let mut slots = self.slots.lock().expect("lease table lock poisoned");
+        let mut slots = self.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let slot = slots.get_mut(&lease.resource_uri).ok_or(LeaseError::NotFound)?;
         if slot.generation != lease.generation {
             return Err(LeaseError::Stale {
@@ -233,7 +233,7 @@ impl LeaseManager {
     /// Release a lease. Idempotent: releasing twice is not an error, because a worker that
     /// died mid-cleanup will release again on restart.
     pub fn release(&self, lease: &Lease) {
-        let mut slots = self.slots.lock().expect("lease table lock poisoned");
+        let mut slots = self.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(slot) = slots.get_mut(&lease.resource_uri) {
             // Only clear if this lease is the current one. Clearing unconditionally would let
             // a superseded holder release the new holder's lease.
@@ -250,7 +250,7 @@ impl LeaseManager {
     /// acting until its TTL ran out.
     pub fn revoke(&self, resource_uri: &str, _reason: &str) -> bool {
         let generation = self.next_generation();
-        let mut slots = self.slots.lock().expect("lease table lock poisoned");
+        let mut slots = self.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match slots.get_mut(resource_uri) {
             Some(slot) => {
                 slot.lease = None;
@@ -280,7 +280,7 @@ impl LeaseManager {
     /// told "expired" and would re-acquire -- taking the resource from the holder that
     /// superseded it.
     pub fn is_valid(&self, lease: &Lease, now_ns: u64) -> Result<(), LeaseError> {
-        let slots = self.slots.lock().expect("lease table lock poisoned");
+        let slots = self.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let slot = slots.get(&lease.resource_uri).ok_or(LeaseError::NotFound)?;
         if slot.generation != lease.generation {
             return Err(LeaseError::Stale {

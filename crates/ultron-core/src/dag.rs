@@ -361,9 +361,15 @@ fn event_request(
     call: &UltronToolCall,
     proof: &CapabilityProof,
     timestamp_ns: i64,
-) -> CommitRequest {
-    let intent = call.intent.as_ref().expect("spine call includes intent");
-    let effect = call.effect.as_ref().expect("spine call includes effect");
+) -> Result<CommitRequest, SpineError> {
+    let intent = call
+        .intent
+        .as_ref()
+        .ok_or_else(|| SpineError::Protocol("spine call missing intent".into()))?;
+    let effect = call
+        .effect
+        .as_ref()
+        .ok_or_else(|| SpineError::Protocol("spine call missing effect".into()))?;
     CommitRequest {
         event: EventRecord {
             dag_node_id: intent.dag_node_id.clone(),
@@ -468,7 +474,10 @@ pub async fn run_spine(input: &str, database: impl AsRef<Path>) -> Result<SpineR
     let response = UltronToolResult::decode(response_bytes.as_slice())
         .map_err(|error| SpineError::Protocol(format!("invalid TOOL_RESULT: {error}")))?;
     let expected_hash = sha256(text.as_bytes());
-    let intent = call.intent.as_ref().expect("spine call includes intent");
+    let intent = call
+        .intent
+        .as_ref()
+        .ok_or_else(|| SpineError::Protocol("spine call missing intent".into()))?;
     if response.dag_node_id != intent.dag_node_id.as_deref().unwrap_or_default()
         || response.nonce != call.nonce
         || response.outcome != Outcome::Allowed as i32
@@ -489,9 +498,11 @@ pub async fn run_spine(input: &str, database: impl AsRef<Path>) -> Result<SpineR
     let receipt = committer
         .commit(event_request(
             &call,
-            call.proof.as_ref().expect("spine call includes proof"),
+            call.proof.as_ref().ok_or_else(|| {
+                SpineError::Protocol("spine call missing proof".into())
+            })?,
             timestamp_ns,
-        ))
+        )?)
         .await?;
     committer.shutdown().await?;
 

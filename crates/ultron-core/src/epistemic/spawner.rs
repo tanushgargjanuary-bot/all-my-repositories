@@ -95,7 +95,7 @@ pub fn authorize_investigation(
     // The resource the Cedar request names is the *query's* resource, not the belief's. An
     // investigation's authority is bounded by what it reads; binding it to the belief would
     // let a belief about a config file authorize a read of anything.
-    let attributes = attributes_for(&resource_uri);
+    let attributes = attributes_for(&resource_uri)?;
     let decision = crate::provenance::ProvenanceGate::evaluate(
         engine,
         INVESTIGATION_PROVENANCE,
@@ -130,7 +130,7 @@ pub fn authorize_investigation(
 /// classification reads; for other schemes the resource id itself carries the classification.
 /// Returning attributes whose `path` disagrees with the URI would let the permit and the
 /// credential guard see different files.
-fn attributes_for(resource_uri: &str) -> std::collections::HashMap<String, cedar_policy::RestrictedExpression> {
+fn attributes_for(resource_uri: &str) -> Result<std::collections::HashMap<String, cedar_policy::RestrictedExpression>, PolicyError> {
     let path = resource_uri
         .strip_prefix("file://")
         .unwrap_or(resource_uri);

@@ -168,12 +168,12 @@ pub const CREDENTIAL_PATH_CONTEXT_KEY: &str = "is_credential_path";
 /// not exist, so at evaluation it errors, the rule does not apply, and a permit silently
 /// becomes a denial (while a forbid silently stops forbidding). `like` expresses a prefix but
 /// not an infix, so the infix test has to happen here, in Rust, where it is testable.
-pub fn resource_context(provenance: Provenance, path: &str) -> Context {
-    Context::from_pairs([
+pub fn resource_context(provenance: Provenance, path: &str) -> Result<Context, PolicyError> {
+    Ok(Context::from_pairs([
         (
             "provenance".to_string(),
             RestrictedExpression::from_str(&format!("\"{}\"", provenance.cedar_name()))
-                .expect("provenance names are valid Cedar string literals"),
+                .map_err(|error| PolicyError::InvalidRequest(error.to_string()))?,
         ),
         (
             CREDENTIAL_PATH_CONTEXT_KEY.to_string(),
@@ -182,10 +182,10 @@ pub fn resource_context(provenance: Provenance, path: &str) -> Context {
             } else {
                 "false"
             })
-            .expect("a Cedar boolean literal"),
+            .map_err(|error| PolicyError::InvalidRequest(error.to_string()))?,
         ),
     ])
-    .expect("valid Cedar context")
+    .map_err(|error| PolicyError::InvalidRequest(error.to_string()))?)
 }
 
 /// Is this path inside a credential directory?
@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn a_benign_read_is_permitted_and_a_credential_read_is_not() {
         let engine = PolicyEngine::embedded().expect("bundle parses");
-        let attributes = crate::provenance::file_attributes("/home/tester/notes.txt");
+        let attributes = crate::provenance::file_attributes("/home/tester/notes.txt").unwrap();
         let allowed = ProvenanceGate::evaluate(
             &engine,
             Provenance::UserTyped,
@@ -270,7 +270,7 @@ mod tests {
             "a user-typed read under /home/ was denied; the bundle is over-restrictive"
         );
 
-        let attributes = crate::provenance::file_attributes("/home/tester/.ssh/id_ed25519");
+        let attributes = crate::provenance::file_attributes("/home/tester/.ssh/id_ed25519").unwrap();
         let denied = ProvenanceGate::evaluate(
             &engine,
             Provenance::AppRendered,

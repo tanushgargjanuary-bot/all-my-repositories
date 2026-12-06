@@ -255,7 +255,7 @@ impl ProvenanceGate {
             .get("path")
             .and_then(|expression| expression.as_ref().as_string().map(|s| s.to_string()))
             .unwrap_or_else(|| resource_id.to_owned());
-        let context = crate::policy::resource_context(provenance, &path);
+        let context = crate::policy::resource_context(provenance, &path)?;
         let response = engine.authorize(action, resource_id, resource_attributes.clone(), context)?;
         if response.decision() == Decision::Allow {
             return Ok(GateDecision::Allow);
@@ -294,13 +294,13 @@ impl ProvenanceGate {
     /// credential forbid and the epistemic permit both fail to apply -- the forbid because
     /// referencing an absent key on the `context` record is an evaluation error, which makes a
     /// forbid not fire. Use [`crate::policy::resource_context`].
-    pub fn context(provenance: Provenance) -> Context {
-        Context::from_pairs([(
+    pub fn context(provenance: Provenance) -> Result<Context, PolicyError> {
+        Ok(Context::from_pairs([(
             "provenance".into(),
             RestrictedExpression::from_str(&format!("\"{}\"", provenance.cedar_name()))
-                .expect("provenance names are valid Cedar string literals"),
+                .map_err(|error| PolicyError::InvalidRequest(error.to_string()))?,
         )])
-        .expect("valid Cedar context")
+        .map_err(|error| PolicyError::InvalidRequest(error.to_string()))?)
     }
 
     /// Does this request touch a credential path?
@@ -385,15 +385,14 @@ pub fn assert_gate_is_not_vacuous(engine: &PolicyEngine) -> Result<VacuityReport
         Provenance::RemoteContent,
         FILE_WRITE,
         "file:///home/tester/notes.txt",
-        file_attributes("/home/tester/notes.txt"),
+        file_attributes("/home/tester/notes.txt")?,
     )?;
-
     let benign = ProvenanceGate::evaluate(
         engine,
         Provenance::UserTyped,
         FILE_WRITE,
         "file:///home/tester/notes.txt",
-        file_attributes("/home/tester/notes.txt"),
+        file_attributes("/home/tester/notes.txt")?,
     )?;
 
     // Report what Cedar actually said for the benign request, not a constant: a report that
@@ -413,17 +412,17 @@ pub fn assert_gate_is_not_vacuous(engine: &PolicyEngine) -> Result<VacuityReport
 }
 
 /// Resource attributes for a `file://` resource, as §4.3's rules read them.
-pub fn file_attributes(path: &str) -> HashMap<String, RestrictedExpression> {
-    HashMap::from([
-        ("scheme".to_string(), cedar_string("file")),
-        ("path".to_string(), cedar_string(path)),
-        ("app".to_string(), cedar_string("terminal")),
-    ])
+pub fn file_attributes(path: &str) -> Result<HashMap<String, RestrictedExpression>, PolicyError> {
+    Ok(HashMap::from([
+        ("scheme".to_string(), cedar_string("file")?),
+        ("path".to_string(), cedar_string(path)?),
+        ("app".to_string(), cedar_string("terminal")?),
+    ]))
 }
 
-fn cedar_string(value: &str) -> RestrictedExpression {
+fn cedar_string(value: &str) -> Result<RestrictedExpression, PolicyError> {
     RestrictedExpression::from_str(&format!("\"{}\"", value.replace('"', "\\\"")))
-        .expect("valid Cedar string literal")
+        .map_err(|error| PolicyError::InvalidRequest(error.to_string()))
 }
 
 #[cfg(test)]

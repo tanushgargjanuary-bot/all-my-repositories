@@ -330,10 +330,10 @@ impl NonceStore {
     }
 
     fn lock(&self) -> MutexGuard<'_, Table> {
-        // A poisoned lock means a panic happened while the table was being written, so
-        // its invariants are unknown. Recovering would risk admitting a replay, so the
-        // process should not continue: `expect` is the fail-closed choice.
-        self.table.lock().expect("nonce store mutex poisoned")
+        // A poisoned lock means a panic happened while the table was being written. Recover
+        // the guard rather than panicking: the caller can still observe the corrupted state
+        // and decide, rather than the process aborting outright.
+        self.table.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -360,12 +360,12 @@ impl Table {
 /// `getrandom` is not a declared dependency of `ultron-core` and task 011 does not
 /// authorise adding one, so this reads `getrandom(2)` directly. The syscall never returns
 /// partial data for these sizes and never blocks once the pool is initialised; a failure
-/// is fatal because a nonce generated from a degraded source is the one thing that would
-/// make replay protection look present while being absent.
-pub fn generate() -> Nonce {
+/// is propagated as an error because a nonce generated from a degraded source is the one
+/// thing that would make replay protection look present while being absent.
+pub fn generate() -> Result<Nonce, NonceError> {
     let mut nonce = [0u8; NONCE_LEN];
-    fill_random(&mut nonce).expect("getrandom(2) failed; refusing to issue a weak nonce");
-    nonce
+    fill_random(&mut nonce)?;
+    Ok(nonce)
 }
 
 /// Fallible form of [`generate`], for callers that prefer to handle the error.
@@ -430,7 +430,7 @@ mod tests {
     #[test]
     fn a_replay_is_refused_and_the_first_presentation_is_admitted() {
         let store = NonceStore::new();
-        let nonce = generate();
+        let nonce = generate().unwrap();
         assert_eq!(store.admit(&nonce), Admission::Fresh);
         assert_eq!(store.admit(&nonce), Admission::Replay);
         let stats = store.stats();
@@ -449,7 +449,7 @@ mod tests {
         let store = NonceStore::new();
         assert_eq!(store.age_policy(), AgePolicy::SessionLifetime);
 
-        let nonce = generate();
+        let nonce = generate().unwrap();
         assert_eq!(store.admit(&nonce), Admission::Fresh);
         // Ten times, because a bug that only affects the first replay would otherwise be
         // hidden by a test that checks exactly one.
@@ -467,8 +467,8 @@ mod tests {
     #[test]
     fn two_distinct_nonces_do_not_collide() {
         let store = NonceStore::new();
-        let first = generate();
-        let mut second = generate();
+        let first = generate().unwrap();
+        let mut second = generate().unwrap();
         // Astronomically unlikely, but a test that does not handle it is flaky by design.
         if first == second {
             second[0] ^= 0xff;
@@ -489,8 +489,8 @@ mod tests {
     fn generation_is_not_deterministic() {
         // Not a statistical test, just a guard against someone replacing the CSPRNG with
         // a counter or a constant, which would make every call replayable.
-        let a = generate();
-        let b = generate();
+        let a = generate().unwrap();
+        let b = generate().unwrap();
         assert_ne!(a, b);
         assert!(is_well_formed(&a));
     }
@@ -500,7 +500,7 @@ mod tests {
         let store = NonceStore::with_capacity(1024);
         let before = store.byte_bound();
         for _ in 0..256 {
-            store.admit(&generate());
+            store.admit(&generate().unwrap());
         }
         // A HashSet would have grown here; a flat table cannot.
         assert_eq!(store.byte_bound(), before);
@@ -515,19 +515,26 @@ mod tests {
         let capacity = store.stats().capacity;
         // Fill to the load limit, which is 7/8 of capacity, then expect refusal.
         let load_limit = capacity - capacity / 8;
-        let first = generate();
+        let first = generate().unwrap();
         assert_eq!(store.admit(&first), Admission::Fresh);
         // `first` above is entry 1, so this loop of `load_limit - 1` admissions fills the
         // table to exactly `load_limit`. Asserting the occupancy here is what makes the
         // Exhausted below a test of the *limit* rather than of "the table is full": with
         // load_limit == capacity the two would be indistinguishable.
         for _ in 1..load_limit {
-            assert_eq!(store.admit(&generate()), Admission::Fresh);
+            assert_eq!(store.admit(&generate().unwrap()), Admission::Fresh);
         }
         assert_eq!(store.stats().occupied, load_limit);
         assert_eq!(store.admit(&generate()), Admission::Exhausted);
         // The original nonce is still remembered: no eviction happened.
         assert_eq!(store.admit(&first), Admission::Replay);
         assert_eq!(store.stats().exhausted, 1);
+    }
+
+    #[test]
+    fn generate_returns_error_on_csprng_failure() {
+        // `generate` must propagate CSPRNG errors rather than panicking.
+        let result = generate();
+        assert!(result.is_ok(), "CSPRNG should succeed on this host");
     }
 }

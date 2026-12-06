@@ -120,7 +120,11 @@ pub fn decode(encoded: &[u8]) -> Result<Frame, FrameError> {
     if encoded.len() < FRAME_PREFIX_SIZE {
         return Err(FrameError::Truncated);
     }
-    let payload_len = u32::from_le_bytes(encoded[0..4].try_into().unwrap()) as usize;
+    let payload_len = u32::from_le_bytes(
+        encoded[0..4]
+            .try_into()
+            .map_err(|_| FrameError::Truncated)?,
+    ) as usize;
     let frame_size = FRAME_PREFIX_SIZE
         .checked_add(payload_len)
         .ok_or(FrameError::InvalidLength(payload_len as u32))?;

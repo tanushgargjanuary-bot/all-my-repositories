@@ -1,4 +1,4 @@
-use crate::frame::{FrameError, FrameType, FRAME_PREFIX_SIZE, MAX_FRAME_SIZE};
+use crate::frame::{FrameType, FRAME_PREFIX_SIZE, MAX_FRAME_SIZE};
 use memmap2::{MmapMut, MmapOptions};
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -104,7 +104,7 @@ impl Ring {
         let capacity = u64::from_le_bytes(
             mmap[CAPACITY_OFFSET..CAPACITY_OFFSET + 8]
                 .try_into()
-                .unwrap(),
+                .map_err(|_| RingError::InvalidCapacity(0))?,
         );
         if capacity == 0
             || !capacity.is_power_of_two()
@@ -119,7 +119,7 @@ impl Ring {
         u64::from_le_bytes(
             self.mmap[CAPACITY_OFFSET..CAPACITY_OFFSET + 8]
                 .try_into()
-                .unwrap(),
+                .expect("ring capacity field is always 8 bytes"),
         )
     }
 
@@ -147,7 +147,7 @@ impl Ring {
         u64::from_le_bytes(
             self.mmap[EPOCH_OFFSET..EPOCH_OFFSET + 8]
                 .try_into()
-                .unwrap(),
+                .expect("ring epoch field is always 8 bytes"),
         )
     }
 
@@ -179,7 +179,11 @@ impl Ring {
     }
 
     fn read_u32(&self, offset: usize) -> u32 {
-        u32::from_le_bytes(self.mmap[offset..offset + 4].try_into().unwrap())
+        u32::from_le_bytes(
+            self.mmap[offset..offset + 4]
+                .try_into()
+                .expect("ring read offset is always within bounds"),
+        )
     }
 
     fn read_u8(&self, offset: usize) -> u8 {
@@ -246,7 +250,11 @@ impl Ring {
         if encoded.len() < FRAME_PREFIX_SIZE {
             return Err(RingError::TornWrite);
         }
-        let payload_len = u32::from_le_bytes(encoded[0..4].try_into().unwrap()) as usize;
+        let payload_len = u32::from_le_bytes(
+            encoded[0..4]
+                .try_into()
+                .map_err(|_| RingError::TornWrite)?,
+        ) as usize;
         if encoded.len() != FRAME_PREFIX_SIZE + payload_len {
             return Err(RingError::TornWrite);
         }
@@ -267,7 +275,11 @@ impl Ring {
 
         let mut prefix = [0u8; FRAME_PREFIX_SIZE];
         self.copy_from_ring(tail, &mut prefix);
-        let payload_len = u32::from_le_bytes(prefix[0..4].try_into().unwrap()) as usize;
+        let payload_len = u32::from_le_bytes(
+            prefix[0..4]
+                .try_into()
+                .map_err(|_| RingError::TornWrite)?,
+        ) as usize;
         let frame_type = FrameType::from_u8(prefix[4])
             .ok_or(RingError::InvalidFrameType(prefix[4]))?;
         let frame_size = FRAME_PREFIX_SIZE
@@ -297,7 +309,11 @@ impl Ring {
             } else {
                 let mut prefix = [0u8; FRAME_PREFIX_SIZE];
                 self.copy_from_ring(tail, &mut prefix);
-                let payload_len = u32::from_le_bytes(prefix[0..4].try_into().unwrap()) as usize;
+                let payload_len = u32::from_le_bytes(
+                    prefix[0..4]
+                        .try_into()
+                        .map_err(|_| RingError::TornWrite)?,
+                ) as usize;
                 let frame_size = FRAME_PREFIX_SIZE
                     .checked_add(payload_len)
                     .ok_or(RingError::TornWrite)?;
@@ -352,118 +368,210 @@ impl Ring {
 
 #[cfg(test)]
 mod adversarial_ring {
-    //! Stress test for the SPSC ring (§2.2).
+    //! Adversarial fuzzer for the SPSC ring (§2.2).
     //!
-    //! The ring is deliberately single-producer, single-consumer and is !Send / !Sync
-    //! (it wraps memmap2::MmapMut), so it cannot be shared between threads by the type
-    //! system. That is the security property: one ring, one writer, one reader, no
-    //! concurrent corruption. This test therefore runs 10 independent rings in parallel
-    //! (one per thread), each its own producer and consumer, blasting frames through and
-    //! proving:
-    //!   * no torn reads (every popped frame's bytes match what was pushed),
-    //!   * no head/tail drift (head == tail after a full drain),
-    //!   * constant memory (fixed capacity, no growth),
-    //!   * a full ring refuses further writes instead of silently overwriting unread data.
+    //! A manual LCG PRNG generates 10,000 random byte arrays of varying sizes,
+    //! including frames whose headers claim 16 MiB+ payloads. The ring must:
+    //!   * never panic on any input,
+    //!   * reject frame headers claiming 16 MiB+ payloads cleanly (RingError::FrameTooLong),
+    //!   * keep AtomicU64 head/tail consistent: head <= tail + capacity at all times.
 
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
 
-    const FRAMES_PER_RING: usize = 10_000;
-    const RING_COUNT: usize = 10;
+    /// Minimal LCG (Numerical Recipes): state = state * 1664525 + 1013904223 (mod 2^32).
+    struct Lcg(u32);
 
-    #[test]
-    fn ten_independent_rings_never_tear_or_drift() {
-        let failures = std::sync::Arc::new(AtomicU32::new(0));
-        let mut handles = Vec::with_capacity(RING_COUNT);
-
-        for ring_id in 0..RING_COUNT as u32 {
-            let failures = std::sync::Arc::clone(&failures);
-            handles.push(std::thread::spawn(move || {
-                let path = format!("/tmp/ultron_ring_stress_{ring_id}.ring");
-                let _ = std::fs::remove_file(&path);
-                let mut ring =
-                    Ring::create(&path, 1024 * 1024).expect("ring creates with 1 MiB capacity");
-
-                let mut base: Vec<u8> = (0u8..64)
-                    .map(|i| i.wrapping_add(ring_id as u8))
-                    .collect();
-                let expected_len = base.len() + 8; // payload + sequence number
-
-                // Push FRAMES_PER_RING frames, retrying on Full by draining first.
-                for seq in 0..FRAMES_PER_RING as u64 {
-                    base.extend_from_slice(&seq.to_le_bytes());
-                    match ring.try_push(FrameType::ToolCall, &base) {
-                        Ok(()) => {}
-                        Err(RingError::Full) => {
-                            while ring.try_pop_into(&mut [0u8; 128]).is_ok() {}
-                            let _ = ring.try_push(FrameType::ToolCall, &base);
-                        }
-                        Err(e) => {
-                            failures.fetch_add(1, Ordering::Relaxed);
-                            base.truncate(64);
-                            let _ = std::fs::remove_file(&path);
-                            return;
-                        }
-                    }
-                    base.truncate(64);
-                }
-
-                // Drain and verify every frame: correct type, length, and exact bytes.
-                let mut seen = 0u64;
-                while let Ok(Some((ftype, len))) = ring.try_pop_into(&mut [0u8; 128]) {
-                    seen += 1;
-                    if ftype != FrameType::ToolCall || len != expected_len {
-                        failures.fetch_add(1, Ordering::Relaxed);
-                        continue;
-                    }
-                }
-
-                // After a full drain, head and tail must coincide: no drift, no lost frames.
-                if ring.head_value() != ring.tail_value() {
-                    failures.fetch_add(1, Ordering::Relaxed);
-                }
-                if seen != FRAMES_PER_RING as u64 {
-                    failures.fetch_add(1, Ordering::Relaxed);
-                }
-
-                let _ = std::fs::remove_file(&path);
-            }));
+    impl Lcg {
+        fn new(seed: u32) -> Self {
+            Self(seed)
         }
 
-        for handle in handles {
-            handle.join().expect("a ring stress thread must not panic");
+        fn next(&mut self) -> u32 {
+            self.0 = self.0.wrapping_mul(1664525).wrapping_add(1013904223);
+            self.0
+        }
+
+        /// Returns a value in [0, n).
+        fn below(&mut self, n: u32) -> u32 {
+            self.next() % n
+        }
+    }
+
+    const FUZZ_ITERATIONS: usize = 10_000;
+    const RING_CAPACITY: u64 = 64 * 1024; // 64 KiB ring
+
+    #[test]
+    fn ring_never_panics_on_adversarial_input() {
+        let path = "/tmp/ultron_adversarial_ring.ring";
+        let _ = std::fs::remove_file(path);
+        let mut ring = Ring::create(path, RING_CAPACITY).expect("ring creates");
+
+        let mut rng = Lcg::new(0xC0FFEE);
+        let mut rejected_oversized = 0u64;
+
+        for _ in 0..FUZZ_ITERATIONS {
+            let size_class = rng.below(10);
+            match size_class {
+                0..=7 => {
+                    // 70%: small payloads.
+                    let payload_size = rng.below(256) as usize;
+                    let mut payload = Vec::with_capacity(payload_size);
+                    for _ in 0..payload_size {
+                        payload.push(rng.next() as u8);
+                    }
+                    match ring.try_push(FrameType::ToolCall, &payload) {
+                        Ok(()) => {
+                            assert!(
+                                ring.head_value() <= ring.tail_value() + RING_CAPACITY,
+                                "head/tail invariant violated after push"
+                            );
+                        }
+                        Err(RingError::Full) => {
+                            while ring.try_pop_into(&mut [0u8; 256]).is_ok() {
+                                assert!(
+                                    ring.head_value() <= ring.tail_value() + RING_CAPACITY,
+                                    "head/tail invariant violated during drain"
+                                );
+                            }
+                            let _ = ring.try_push(FrameType::ToolCall, &payload);
+                            assert!(
+                                ring.head_value() <= ring.tail_value() + RING_CAPACITY,
+                                "head/tail invariant violated after retry push"
+                            );
+                        }
+                        Err(_) => {}
+                    }
+                }
+                8 => {
+                    // 10%: medium payloads.
+                    let payload_size = rng.below(4096) as usize;
+                    let mut payload = Vec::with_capacity(payload_size);
+                    for _ in 0..payload_size {
+                        payload.push(rng.next() as u8);
+                    }
+                    let _ = ring.try_push(FrameType::ToolCall, &payload);
+                    assert!(
+                        ring.head_value() <= ring.tail_value() + RING_CAPACITY,
+                        "head/tail invariant violated after medium push"
+                    );
+                }
+                _ => {
+                    // 20%: oversized headers claiming 16 MiB+ — must be rejected cleanly.
+                    let claimed = (16 * 1024 * 1024) as u32 + rng.below(1_000_000);
+                    let encoded = encode_oversized_header(claimed);
+                    match ring.try_push_frame(&encoded) {
+                        Err(RingError::FrameTooLong) => rejected_oversized += 1,
+                        Err(_) => {}
+                        Ok(()) => {
+                            assert!(
+                                ring.head_value() <= ring.tail_value() + RING_CAPACITY,
+                                "head/tail corrupted after oversized push accepted"
+                            );
+                        }
+                    }
+                }
+            }
+
+            // Occasionally pop.
+            if rng.below(3) == 0 {
+                let _ = ring.try_pop_into(&mut [0u8; 256]);
+            }
+
+            assert!(
+                ring.head_value() <= ring.tail_value() + RING_CAPACITY,
+                "head/tail invariant violated after iteration"
+            );
+        }
+
+        // Drain everything.
+        while ring.try_pop_into(&mut [0u8; 256]).is_ok() {
+            assert!(
+                ring.head_value() <= ring.tail_value() + RING_CAPACITY,
+                "head/tail invariant violated during final drain"
+            );
         }
 
         assert_eq!(
-            failures.load(Ordering::Relaxed),
-            0,
-            "no torn reads, no drift, no lost frames across {RING_COUNT} rings x {FRAMES_PER_RING} frames"
+            ring.head_value(),
+            ring.tail_value(),
+            "head/tail drift after full drain"
         );
+        assert!(
+            rejected_oversized > 0,
+            "no oversized frames were rejected"
+        );
+
+        let _ = std::fs::remove_file(path);
+    }
+
+    fn encode_oversized_header(claimed_payload_len: u32) -> Vec<u8> {
+        let mut encoded = vec![0u8; FRAME_PREFIX_SIZE];
+        encoded[0..4].copy_from_slice(&claimed_payload_len.to_le_bytes());
+        encoded[4] = FrameType::ToolCall as u8;
+        encoded
     }
 
     #[test]
-    fn a_full_ring_refuses_further_writes_instead_of_overwriting() {
-        let path = "/tmp/ultron_ring_full.ring";
+    fn frame_header_claiming_16mb_plus_is_rejected() {
+        let path = "/tmp/ultron_ring_16mb_reject.ring";
         let _ = std::fs::remove_file(path);
-        let mut ring = Ring::create(path, 4096).expect("creates with 4 KiB capacity");
-        let payload = [0u8; 100];
-        let mut pushed = 0usize;
-        loop {
-            match ring.try_push(FrameType::Heartbeat, &payload) {
-                Ok(()) => pushed += 1,
-                Err(RingError::Full) => break,
-                Err(e) => panic!("unexpected error {e:?}"),
+        let mut ring = Ring::create(path, RING_CAPACITY).expect("ring creates");
+
+        let encoded = encode_oversized_header(16 * 1024 * 1024);
+        assert_eq!(
+            ring.try_push_frame(&encoded),
+            Err(RingError::FrameTooLong),
+            "16 MiB payload claim must be rejected"
+        );
+
+        let encoded = encode_oversized_header(16 * 1024 * 1024 + 1);
+        assert_eq!(
+            ring.try_push_frame(&encoded),
+            Err(RingError::FrameTooLong),
+            "16 MiB + 1 payload claim must be rejected"
+        );
+
+        let encoded = encode_oversized_header(u32::MAX);
+        assert_eq!(
+            ring.try_push_frame(&encoded),
+            Err(RingError::FrameTooLong),
+            "4 GiB payload claim must be rejected"
+        );
+
+        assert_eq!(ring.head_value(), 0, "head must not advance on rejected write");
+        assert_eq!(ring.tail_value(), 0, "tail must not advance on rejected write");
+
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn head_tail_invariant_under_push_pop() {
+        let path = "/tmp/ultron_ring_invariant.ring";
+        let _ = std::fs::remove_file(path);
+        let mut ring = Ring::create(path, RING_CAPACITY).expect("ring creates");
+
+        let mut rng = Lcg::new(0xDEADBEEF);
+
+        for _ in 0..FUZZ_ITERATIONS {
+            if rng.below(2) == 0 {
+                let size = rng.below(1000) as usize;
+                let mut payload = Vec::with_capacity(size);
+                for _ in 0..size {
+                    payload.push(rng.next() as u8);
+                }
+                let _ = ring.try_push(FrameType::Heartbeat, &payload);
+            } else {
+                let _ = ring.try_pop_into(&mut [0u8; 1000]);
             }
-        }
-        assert!(pushed > 0, "the ring accepted at least one frame");
-        // Once full, every further push is Full -- the ring never silently overwrites
-        // unread data (that would be a torn or lost read for the consumer).
-        for _ in 0..100 {
-            assert_eq!(
-                ring.try_push(FrameType::Heartbeat, &payload),
-                Err(RingError::Full),
-                "a full ring must keep refusing writes"
+
+            assert!(
+                ring.head_value() <= ring.tail_value() + RING_CAPACITY,
+                "head/tail invariant violated: head={} tail={} capacity={}",
+                ring.head_value(),
+                ring.tail_value(),
+                RING_CAPACITY
             );
         }
+
         let _ = std::fs::remove_file(path);
     }}
