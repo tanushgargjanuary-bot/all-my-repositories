@@ -1,3 +1,6 @@
+// Phase 3 (§2.6.1, §2.6.3): causal traversal and crypto-shred.
+pub mod causal;
+pub mod crypto_shred;
 pub mod queue;
 pub mod schema;
 

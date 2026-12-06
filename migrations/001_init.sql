@@ -56,6 +56,11 @@ CREATE TABLE beliefs (
   efe_current            REAL,
   bald_pending           REAL,
   source_event_id        INTEGER REFERENCES events(id),
+  -- Phase 3 note: §2.6.3 step 3 "sets crypto_key_id = NULL", which NOT NULL forbids.
+  -- Rather than drop the constraint (it is what makes a keyless write impossible, the
+  -- property §2.6.2's boot order relies on), a shredded row carries the 16-byte all-zero
+  -- sentinel. "Key already gone" is `crypto_key_id = zeroblob(16)`, not `IS NULL`.
+  -- A zero blob is safe: keyring.key_id is a SHA-256, and no SHA-256 is all zeros.
   crypto_key_id          BLOB NOT NULL,
   CHECK (state IN ('ACTIVE','SUPERSEDED','EXPIRED','ARCHIVED','PURGED')),
   CHECK (confidence >= 0.0 AND confidence <= 1.0),
