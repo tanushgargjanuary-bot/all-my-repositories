@@ -24,8 +24,14 @@ EPOCH_OFFSET = 32
 CONTROL = 0x01
 TOOL_CALL = 0x02
 SHUTDOWN = 0x07
+HEARTBEAT = 0x04
 U64_MASK = (1 << 64) - 1
 READY_PAYLOAD = b"\x08\x01\x20\x01"
+# §2.3: the HEARTBEAT payload is {timestamp_ns, rss_bytes, uptime_ns}. Written as three
+# little-endian u64s rather than a protobuf so a worker with no prost dependency can emit it;
+# the supervisor reads the fixed 24-byte layout. A protobuf encoding would need a schema and
+# a codegen step in the Python worker for one three-field message.
+HEARTBEAT_INTERVAL_S = 2.0
 
 
 class RingWriter:
@@ -94,13 +100,58 @@ class Worker:
     def handle(self, payload: bytes) -> bytes:
         raise NotImplementedError("worker subclasses must implement handle()")
 
+    def _heartbeat_payload(self) -> bytes:
+        """§2.3 HEARTBEAT = {timestamp_ns, rss_bytes, uptime_ns}, three little-endian u64s.
+
+        rss_bytes is read from /proc/self/status rather than via the supervisor's OOM
+        polling, so the worker reports its own footprint and the two checks are independent:
+        a worker that is scheduled but misbehaving still reports, and one whose /proc read
+        fails falls back to 0 rather than dying.
+        """
+        try:
+            with open("/proc/self/status", "r", encoding="ascii") as handle:
+                rss_kb = 0
+                for line in handle:
+                    if line.startswith("VmRSS:"):
+                        rss_kb = int(line.split()[1])
+                        break
+        except (OSError, ValueError, IndexError):
+            rss_kb = 0
+        return struct.pack(
+            "<QQQ",
+            time.monotonic_ns(),
+            rss_kb * 1024,
+            int((time.monotonic() - self._started_at) * 1e9),
+        )
+
     def run(self) -> None:
         with RingReader(self.ring_down, self.epoch) as down:
             up = RingWriter(self.ring_up, self.epoch)
+            self._started_at = time.monotonic()
+            next_heartbeat = self._started_at + HEARTBEAT_INTERVAL_S
             try:
                 up.write_frame(CONTROL, READY_PAYLOAD)
                 while True:
                     frame = down.read_frame()
+                    # Send a heartbeat on a wall-clock cadence, not on frame arrival: a worker
+                    # that is idle must still prove it is alive, and that is precisely the
+                    # case a SIGSTOP test creates. Doing it here means one loop, no thread,
+                    # and no lock against the ring writer (which is single-producer).
+                    now = time.monotonic()
+                    if now >= next_heartbeat:
+                        try:
+                            up.write_frame(HEARTBEAT, self._heartbeat_payload())
+                        except BufferError:
+                            # A full ring must not kill the worker: the supervisor's OOM and
+                            # timeout guards are the failure detectors, and a heartbeat that
+                            # cannot be queued is a symptom of backpressure, not a fault.
+                            pass
+                        # Advance by the interval rather than to `now`, so a late wakeup does
+                        # not silently halve the beat rate; if it fell far behind, resync so
+                        # the loop does not try to catch up with a burst of frames.
+                        next_heartbeat += HEARTBEAT_INTERVAL_S
+                        if next_heartbeat < now:
+                            next_heartbeat = now + HEARTBEAT_INTERVAL_S
                     if frame is None:
                         time.sleep(0.0001)
                         continue
