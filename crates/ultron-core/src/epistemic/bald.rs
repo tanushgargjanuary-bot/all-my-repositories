@@ -60,12 +60,14 @@ pub fn surprise(posterior: &BetaPosterior, observation_agrees: bool) -> f64 {
 /// Does this surprise cross the investigation threshold?
 ///
 /// `NaN` and `inf` are handled explicitly rather than left to comparison semantics.
+///
+/// Every non-finite surprise is fail-closed: it cannot cross the threshold, so no
+/// investigation is spawned on a value that means "unknown" or "unbounded".
 pub fn exceeds_threshold(surprise: f64) -> bool {
-    // `surprise > SURPRISE_THRESHOLD` is already false for NaN, which is the fail-closed
-    // direction, so the plain comparison is correct here. The explicit `is_nan` check exists
-    // to document that this was considered, and to keep the property if the comparison is
-    // ever rewritten as `!(surprise <= SURPRISE_THRESHOLD)` -- which would invert it.
-    if surprise.is_nan() {
+    // `f64::INFINITY > 2.5` is `true`, so an unchecked comparison would let an infinite
+    // surprise fire an investigation -- fail-open, the opposite of what we want. Reject
+    // every non-finite value up front: NaN, +inf and -inf all refuse.
+    if !surprise.is_finite() {
         return false;
     }
     surprise > SURPRISE_THRESHOLD
@@ -531,14 +533,15 @@ mod adversarial_extremes {
 
     use super::*;
     use crate::epistemic::spawner::should_investigate;
-    use serde_json;
 
     #[test]
     fn surprise_on_a_serialised_nan_posterior_is_zero_not_infinity() {
         // A posterior can arrive from a serialised frame (Deserialize bypasses from_parts).
         // {"alpha": NaN, "beta": 1.0} must yield surprise == 0.0, never +inf.
-        let posterior: BetaPosterior =
-            serde_json::from_str(r#"{"alpha":NaN,"beta":1.0}"#).expect("serde parses NaN");
+        // serde_json cannot parse the NaN literal, so we build the corrupt posterior
+        // directly through the test-only unchecked constructor -- that is exactly the
+        // state a tampered SQLite row would leave the struct in.
+        let posterior: BetaPosterior = BetaPosterior::from_parts_unchecked(f64::NAN, 1.0);
         assert!(!posterior.is_valid());
         assert_eq!(surprise(&posterior, false), 0.0);
         assert!(!exceeds_threshold(surprise(&posterior, true)));
@@ -584,8 +587,7 @@ mod adversarial_extremes {
 
     #[test]
     fn an_invalid_posterior_spawns_nothing() {
-        let posterior: BetaPosterior =
-            serde_json::from_str(r#"{"alpha":NaN,"beta":1.0}"#).expect("serde parses NaN");
+        let posterior: BetaPosterior = BetaPosterior::from_parts_unchecked(f64::NAN, 1.0);
         let ensemble = bootstrap_ensemble(&posterior);
         assert!(
             ensemble.is_empty(),

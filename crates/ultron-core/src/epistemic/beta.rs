@@ -97,6 +97,20 @@ impl BetaPosterior {
         Some(Self { alpha, beta })
     }
 
+    /// Test-only escape hatch: build a `BetaPosterior` without validating its pseudo-counts.
+    ///
+    /// `from_parts` rejects NaN/infinity/zero/negative, which is exactly the protection we
+    /// want in production. But the adversarial tests need to prove the system survives a
+    /// posterior that *already* holds a corrupt value -- e.g. one decoded straight out of a
+    /// SQLite row whose `crypto_key_id`/confidence was tampered with, where construction
+    /// validation can't help. `Deserialize` bypasses `from_parts`, so a corrupt serialised
+    /// posterior is the realistic path; this constructor lets the tests simulate it without
+    /// weakening the production guard.
+    #[cfg(test)]
+    pub fn from_parts_unchecked(alpha: f64, beta: f64) -> Self {
+        Self { alpha, beta }
+    }
+
     /// The raw pseudo-counts, for persistence and for tests that need to assert on them.
     ///
     /// Getters rather than public fields: reading is safe, constructing is not.

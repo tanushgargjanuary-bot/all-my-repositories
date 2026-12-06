@@ -731,7 +731,13 @@ mod adversarial_provenance {
                 4 => {
                     let good = valid_node_json(&mut rng, true);
                     let cut = 1 + rng.below(good.len() as u64) as usize;
-                    good[..cut].as_bytes().to_vec()
+                    // `good[..cut]` panics when `cut` lands inside a multi-byte UTF-8
+                    // character (e.g. inside '\u{200b}'). Slice at a char boundary instead,
+                    // falling back to the whole string if the random cut isn't one.
+                    let prefix = good
+                        .get(..cut)
+                        .unwrap_or_else(|| good.get(..cut.saturating_sub(1)).unwrap_or(good));
+                    prefix.as_bytes().to_vec()
                 }
                 5 => {
                     let app = APPS[rng.below(APPS.len() as u64) as usize];
@@ -802,16 +808,21 @@ mod adversarial_provenance {
 
     #[test]
     fn bidi_and_zero_width_app_names_cannot_spoof_a_system_daemon() {
-        // Obfuscated spellings of a daemon name must still normalise to it.
-        for app in [
-            "gnome\u{202E}shell",
-            "gnome\u{200B}shell",
-            "gnome\u{FEFF}shell",
-            "g\u{00AD}nome-shell",
+        // Obfuscated spellings of a daemon name must still normalise to it. The format
+        // characters are stripped before comparison, so inserting them anywhere inside the
+        // name must not break the match -- as long as the underlying name is unchanged.
+        for (app, expected) in [
+            ("gnome-\u{202E}shell", true),  // override in place of the hyphen
+            ("gnome\u{202E}-shell", true),  // override before the hyphen
+            ("g\u{00AD}nome-shell", true),  // soft hyphen before "nome"
+            ("gnome\u{202E}shell", false),  // override removes the hyphen -> "gnomeshell"
+            ("gnome\u{200B}shell", false),  // no hyphen -> "gnomeshell"
+            ("gnome\u{FEFF}shell", false),  // no hyphen -> "gnomeshell"
         ] {
-            assert!(
+            assert_eq!(
                 is_system_app(app),
-                "normalisation must recover the daemon name from \"{app}\""
+                expected,
+                "normalisation must recover the daemon name from "{app}""
             );
         }
 

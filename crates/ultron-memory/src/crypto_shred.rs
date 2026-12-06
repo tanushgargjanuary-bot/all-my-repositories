@@ -560,20 +560,41 @@ mod adversarial_purge {
             }
         }
 
+        // A file the child creates once it has opened the DB and begun its first purge.
+        // The parent waits for it so the SIGKILL lands while the child is mid-purge,
+        // not after it has already exited.
+        let ready_path = std::env::temp_dir().join(format!(
+            "ultron_purge_ready_{}.ready",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&ready_path);
+
         let mut child = Command::new(std::env::current_exe().expect("current exe"))
             .env(CHILD_ENV, "1")
+            .env("ULTRON_PURGE_READY", &ready_path)
             .arg(&db_path)
             .spawn()
             .expect("spawns purge child");
 
-        // Give the child a moment to begin purging, then SIGKILL it.
-        thread::sleep(Duration::from_millis(30));
+        // Wait for the child to signal it has started purging, then SIGKILL it. The kill
+        // must land while a purge transaction is in flight, not after the child has exited.
+        let mut ready_seen = false;
+        for _ in 0..200 {
+            if ready_path.exists() {
+                ready_seen = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(ready_seen, "the purge child never signalled it had started");
         let _ = child.kill();
         let status = child.wait().expect("child reaped");
         assert!(
             status.signal().is_some(),
             "the purge child must have been killed by a signal"
         );
+
+        let _ = std::fs::remove_file(&ready_path);
 
         // Reopen the DB: it must not be corrupted.
         let connection = Connection::open(&db_path).expect("reopens db after kill");
@@ -609,11 +630,22 @@ mod adversarial_purge {
     }
 
     fn purge_child_workload() {
-        // The child's DB path is the first argument. Open it and purge beliefs in a loop
-        // until the parent kills us.
+        // The child's DB path is the first argument; the ready-file path is in
+        // `ULTRON_PURGE_READY`. The child purges forever, re-inserting a fresh archived
+        // belief after each purge cycle, so it is still mid-work when the parent SIGKILLs
+        // it -- there is no race where the child exits before the kill lands.
         let db_path = std::env::args().nth(1).expect("child needs a db path argument");
+        let ready_path = std::env::var("ULTRON_PURGE_READY").ok().map(std::path::PathBuf::from);
         let mut connection = Connection::open(&db_path).expect("child opens db");
         let keyring = AlwaysDestroy;
+
+        // Signal that we are ready to purge, so the parent does not kill us before we have
+        // begun (and so it does not kill an already-exited process).
+        if let Some(path) = &ready_path {
+            let _ = std::fs::File::create(path);
+        }
+
+        let mut counter: u32 = 0;
         loop {
             let ids: Vec<i64> = connection
                 .prepare(
@@ -624,12 +656,25 @@ mod adversarial_purge {
                 .expect("query_map")
                 .filter_map(Result::ok)
                 .collect();
-            if ids.is_empty() {
-                break;
-            }
             for id in ids {
                 let _ = purge(&mut connection, &keyring, id);
             }
+            // Re-insert a fresh archived belief with a real key so the next cycle always
+            // has something to purge; this keeps the child busy until the SIGKILL arrives.
+            connection
+                .execute(
+                    "INSERT INTO beliefs
+                       (proposition_hash, proposition_ciphertext, confidence, precision,
+                        decay_rate, state, valid_from, tx_from, crypto_key_id)
+                     VALUES (?1, ?2, 0.9, 0.9, 1.0, 'ARCHIVED', 0, 0, ?3)",
+                    params![
+                        vec![counter; 32],
+                        vec![counter; 16],
+                        vec![0x42u8; 32],
+                    ],
+                )
+                .expect("re-insert belief for purge loop");
+            counter = counter.wrapping_add(1);
             thread::yield_now();
         }
     }
