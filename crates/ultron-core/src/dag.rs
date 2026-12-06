@@ -370,7 +370,7 @@ fn event_request(
         .effect
         .as_ref()
         .ok_or_else(|| SpineError::Protocol("spine call missing effect".into()))?;
-    CommitRequest {
+    Ok(CommitRequest {
         event: EventRecord {
             dag_node_id: intent.dag_node_id.clone(),
             intent_hash: sha256(&intent.encode_to_vec()),
@@ -382,7 +382,7 @@ fn event_request(
             provenance: "USER_TYPED".into(),
         },
         belief: None,
-    }
+    })
 }
 
 pub async fn run_spine(input: &str, database: impl AsRef<Path>) -> Result<SpineResult, SpineError> {

@@ -168,6 +168,58 @@ def extract_e0308_fixes(messages):
     return fixes
 
 
+def extract_e0308_ok_fixes(messages):
+    """Find 'E0308 mismatched types' errors where a child suggests wrapping in `Ok(...)`.
+
+    When rustc reports E0308 and one of the diagnostic children contains a
+    suggestion like "try wrapping the expression in `Ok`", we apply it as a
+    byte-span replacement even though the applicability is `MaybeIncorrect`.
+    This is the pattern for converting a value-expression into a `Result`.
+    """
+    fixes = []
+    for msg in messages:
+        if not isinstance(msg, dict):
+            continue
+        if msg.get("reason") != "compiler-message":
+            continue
+        message = msg.get("message", {})
+        if not isinstance(message, dict) or message.get("level") != "error":
+            continue
+        # Only E0308: mismatched types.
+        if message.get("code", {}).get("code") != "E0308":
+            continue
+        error_text = message.get("message", "")
+        # Traverse children for an "Ok" wrapping suggestion.
+        for child in message.get("children", []):
+            if not isinstance(child, dict):
+                continue
+            for span in child.get("spans", []):
+                if not isinstance(span, dict):
+                    continue
+                for suggestion in span.get("suggestions", []):
+                    if not isinstance(suggestion, dict):
+                        continue
+                    suggestion_text = suggestion.get("suggested_replacement", "")
+                    if "ok" not in suggestion_text.lower():
+                        continue
+                    # Apply regardless of applicability: MaybeIncorrect is fine
+                    # for an Ok(...) wrapper suggestion because rustc computes
+                    # the exact replacement text.
+                    byte_start = suggestion.get("byte_start", 0)
+                    byte_end = suggestion.get("byte_end", 0)
+                    file_name = span.get("file_name", "")
+                    if not file_name or byte_start < 0 or byte_end <= byte_start:
+                        continue
+                    fixes.append({
+                        "file_name": file_name,
+                        "byte_start": byte_start,
+                        "byte_end": byte_end,
+                        "suggested_replacement": suggestion_text,
+                        "error": error_text,
+                    })
+    return fixes
+
+
 def extract_semicolon_fixes(messages):
     """Find 'expected ;' errors and create line-based semicolon insertion fixes.
 
@@ -326,6 +378,16 @@ def main():
         if e0308_fixes:
             applied, files = apply_byte_fixes(e0308_fixes)
             print(f"🔧 Applied {applied} E0308 borrow fixes to {files} file(s)")
+            print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
+            continue
+
+        # Pass 2b: E0308 mismatched-types — wrap expression in `Ok(...)`.
+        # rustc marks these `MaybeIncorrect`, but the replacement text is exact
+        # so we apply them anyway.
+        e0308_ok_fixes = extract_e0308_ok_fixes(messages)
+        if e0308_ok_fixes:
+            applied, files = apply_byte_fixes(e0308_ok_fixes)
+            print(f"🔧 Applied {applied} E0308 Ok-wrap fixes to {files} file(s)")
             print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
             continue
 
