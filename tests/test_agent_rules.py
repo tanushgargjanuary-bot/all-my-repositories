@@ -178,3 +178,86 @@ class RepoVettingDocTests(unittest.TestCase):
             self.assertIn(section, text)
         self.assertIn("AGPL", text)
         self.assertIn("not a paper", text.lower())
+
+
+class Phase1ExecutionOverrideTests(unittest.TestCase):
+    """2026-12-05: Phase 1 needs to compile, test, and use fixture policies.
+
+    The audit-phase rules ("only main", "never execute code", "don't modify
+    policies") halted the build. AGENTS.md now has a Phase 1 Execution Override.
+    These checks pin the *boundary* of that override, because an override that
+    is only prose will widen on its own.
+
+    What is pinned:
+
+    * the override section exists and names the feature branch;
+    * the shipped policy bundle is NOT modified by tests — the vacuous-gate-4
+      finding must be fixed with a fixture, never by editing ultron-base.cedar;
+    * no production code path can reach a test fixture policy.
+    """
+
+    AGENTS = ROOT / "AGENTS.md"
+    SHIPPED_POLICY = ROOT / "policy" / "ultron-base.cedar"
+
+    def test_the_override_section_exists(self):
+        text = self.AGENTS.read_text(encoding="utf-8")
+        self.assertIn("## Phase 1 Execution Override", text,
+                      "The Phase 1 Execution Override section was removed. Without it "
+                      "agents halt on the audit-phase main-branch rule.")
+        self.assertIn("arena/f980ec06-all-my-repositories", text,
+                      "The override must name the authorised feature branch explicitly.")
+
+    def test_the_override_authorises_building_and_testing(self):
+        text = self.AGENTS.read_text(encoding="utf-8")
+        for phrase in ("cargo build", "cargo test"):
+            self.assertIn(phrase, text,
+                          f"The override no longer authorises `{phrase}`.")
+
+    def test_the_override_still_forbids_editing_the_shipped_policy(self):
+        """The one place the override is restricted, and the reason it exists.
+
+        Making a test pass by editing the artifact under test is the failure
+        mode docs/AGENT_MISTAKE_LOG.md records. The override authorises a
+        *fixture* bundle, never this file.
+        """
+        text = self.AGENTS.read_text(encoding="utf-8")
+        self.assertIn("Not authorised", text,
+                      "The override lost its boundary. It must authorise fixture "
+                      "policies while refusing edits to the shipped bundle.")
+        self.assertIn("policy/ultron-base.cedar", text,
+                      "The override must name policy/ultron-base.cedar as off-limits.")
+
+    def test_the_shipped_policy_is_byte_stable(self):
+        """Pin the shipped bundle so a 'temporary permit' cannot land quietly.
+
+        If a file.write permit is ever added to the shipped policy, that is a
+        §4.3/§7 decision by the owner, and this assertion is the thing that
+        forces it to be a deliberate, reviewed act rather than a drive-by edit.
+        """
+        import hashlib
+        digest = hashlib.sha256(self.SHIPPED_POLICY.read_bytes()).hexdigest()
+        self.assertEqual(
+            digest,
+            "d68a020e8c641eaa634c72159132e1125926f1e8e5b68628c761ddb015f44587",
+            "policy/ultron-base.cedar changed. If this is a deliberate policy "
+            "amendment (blueprint §4.3/§7), update this digest in the same commit "
+            "and say so. If it was to make a test pass, revert it and use a "
+            "fixture bundle instead -- see the Phase 1 Execution Override in "
+            "AGENTS.md.",
+        )
+
+    def test_no_production_code_reaches_a_test_fixture_policy(self):
+        """A fixture that production can load is not a fixture."""
+        offenders = []
+        for path in (ROOT / "crates").rglob("*.rs"):
+            # Tests may use fixtures; the library may not.
+            if "/tests/" in path.as_posix() or path.name.endswith("_test.rs"):
+                continue
+            source = path.read_text(encoding="utf-8", errors="replace")
+            if "fixture" in source.lower() and ".cedar" in source:
+                offenders.append(path.as_posix())
+        self.assertEqual(
+            offenders, [],
+            "Production code references a fixture policy. Fixtures must be loaded "
+            "only from test code: " + ", ".join(offenders),
+        )

@@ -96,7 +96,92 @@ Target repositories remain authoritative for their own source code and provider 
 - Deny unknown identity, target, scope or approval.
 - No production write adapter, autonomous merge, deployment, deletion or permission change is authorised by this design.
 
+## Phase 1 Execution Override
+
+**Status: active.** This section overrides the "Main-branch workflow" section below for
+Phase 1 of the ULTRON v1.4.2 build. It exists because the rules below were written for the
+audit phase, where the risk was mutating an authoritative repository. Phase 1 is a build
+phase with a compiler and a test suite, and the audit-phase rules halt it. Where the two
+conflict, this section wins.
+
+**Scope.** The Phase 1 Rust workspace (`crates/`, `proto/`, `migrations/`, `policy/`) and
+the `tests/phase1/` gate scripts, on the branch named in item 1. Nothing outside that.
+
+### 1. Feature branches are the working branch
+
+Agents are authorised to work, commit and push **directly** to the feature branch
+`arena/f980ec06-all-my-repositories`. This is the current working branch and its commits are
+authoritative for Phase 1 work.
+
+- Do **not** merge to `main`, do **not** retarget `main`, and do **not** open a pull request
+  to `main` without the owner asking for it.
+- Do **not** force-push, `reset --hard`, or rewrite history on the feature branch. Rebase
+  conflicts: abort and stop.
+- The "work directly on `main`, no feature branches" rule below does **not** apply during
+  Phase 1. Branching is the mechanism by which Phase 1 work stays reviewable.
+- Commit in small, scoped, working increments — one task, one commit where practical.
+
+### 2. Compiling and running tests is authorised
+
+Agents are authorised to run `cargo build`, `cargo test`, `cargo clippy` and `cargo fmt` in
+this workspace, and to run the `tests/phase1/*.sh` gate scripts.
+
+This is a deliberate, explicit exception to two audit-phase rules:
+
+- *"Do not execute untrusted code or install dependencies without an approved isolated
+  process."* Building and testing this repository's **own** first-party source is not
+  executing untrusted code. The audit-phase rule was about running code **from discovered
+  third-party repositories during discovery**, which remains forbidden.
+- *"Never execute repository code during discovery."* Same distinction: discovery is still
+  read-only. Compilation is a build step, not discovery.
+
+Operating limits that still apply: no network access to install new crates beyond the
+workspace's declared dependencies; no running code from another repository; no `sudo`; no
+writing outside the workspace and `/tmp`.
+
+### 3. Test fixtures may be modified — the shipped policy bundle may not
+
+Agents are authorised to create and modify **test fixtures** so that a test can actually
+exercise the mechanism it claims to test. The immediate case: `gate 4`'s deny is currently
+vacuous because the shipped bundle has no `file.write` permit at all, so a test needs a
+fixture bundle that *does* permit a benign write in order to prove the deny is
+provenance-specific rather than universal.
+
+The boundary is the part that matters, and it is narrow on purpose:
+
+- **Authorised:** a **separate fixture bundle** — its own file, loaded explicitly by the
+  test and only by the test. `PolicyEngine::from_files` already accepts an arbitrary set, so
+  no production code needs to change to support this.
+- **Not authorised:** editing `policy/ultron-base.cedar` to make a test pass. That file is
+  the shipped policy; its SHA-256 is what `CapabilityProof.policy_hash` commits to, and
+  `tests/phase1/gate_*` reference it by name. Changing it to satisfy a test would make the
+  test pass by changing the thing under test — the exact mistake this repository's
+  `docs/AGENT_MISTAKE_LOG.md` exists to prevent.
+- A fixture permit must be **labelled in the file as test-only**, must **never** be reachable
+  from production code, and the test that uses it must say why it is safe.
+
+**What a fixture does not settle.** Proving the mechanism works with a fixture permit leaves
+open whether a permanent `file.write` permit belongs in the shipped bundle. That is a policy
+decision under §4.3 and §7 of the blueprint, and it is the owner's, not an agent's. Do not
+resolve it by editing the bundle.
+
+`tests/test_agent_rules.py` enforces this boundary mechanically, because a rule that only
+exists in prose gets ignored.
+
+### Precedence
+
+This section supersedes, during Phase 1 only: the "Main-branch workflow" section in full,
+and the two "do not execute" clauses in "Mandatory safety rules" as they apply to building
+this repository's own source.
+
+It does **not** supersede: "Never weaken a security control to make a task easier"; the
+prohibition on secrets; the untrusted-input rule; the rule that merge, deploy, deletion and
+permission changes need explicit owner approval; or anything in `docs/SECURITY.md` about
+credentials, data protection or approvals.
+
 ## Main-branch workflow
+
+> **During Phase 1 this section is overridden — see "Phase 1 Execution Override" above.**
 
 - Work directly on `main`. Do not create feature, phase, fix or documentation branches.
 - Treat the latest `main` commit as the only authoritative project state.
