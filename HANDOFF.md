@@ -115,5 +115,9 @@
   The memory failure is the adversarial purge test's assertion that the child
   process was terminated by a signal.
 - These are runtime behavior/test failures, outside the compiler-only scope.
-  No commit or push was made. Do not report the Rust suite as passing until
-  these failures are addressed and reverified.
+  The compiler fixes were committed and pushed to
+  `arena/f980ec06-all-my-repositories` after correcting the local commit author
+  metadata following GitHub's private-email rejection. The commit also includes
+  the 1,000 generated `tests/phase1/canonical_dump/` files because the owner
+  explicitly requested staging all pending changes. Do not report the Rust
+  suite as passing until the six runtime failures are addressed and reverified.
