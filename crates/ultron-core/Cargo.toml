@@ -6,5 +6,12 @@ edition = "2021"
 [dependencies]
 cedar-policy = "=4.15.0"
 ed25519-dalek = "=2.2.0"
+prost = "0.12"
 sha2 = "=0.10.9"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json"] }
+ultron-ipc = { path = "../ultron-ipc" }
+ultron-memory = { path = "../ultron-memory" }
+ultron-proto = { path = "../ultron-proto" }
 zeroize = "=1.8.2"
