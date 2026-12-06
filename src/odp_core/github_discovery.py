@@ -27,6 +27,7 @@ _THREAD_STATE = threading.local()
 
 
 API_ROOT = "https://api.github.com"
+USER_AGENT = "odp-core-discovery/0.1 (+https://github.com/tanushgargjanuary-bot/all-my-repositories)"
 
 
 class DiscoveryError(ProviderError):
@@ -294,7 +295,12 @@ class GitHubReadOnlyClient:
             raise DiscoveryError("refused non-GitHub API URL")
         headers = {"Accept": "application/vnd.github+json",
                    "X-GitHub-Api-Version": "2022-11-28",
-                   "Authorization": "Bearer " + self._token}
+                   "Authorization": "Bearer " + self._token,
+                   # GitHub rejects requests without a User-Agent with HTTP 403
+                   # ("forbidden by administrative rules"). urllib adds one
+                   # implicitly; http.client does not, so the keep-alive transport
+                   # must send it explicitly.
+                   "User-Agent": USER_AGENT}
         cached = self._cache.get(url) if self._cache is not None else None
         if cached is not None:
             etag, cached_body, cached_headers = cached
