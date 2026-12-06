@@ -141,3 +141,90 @@
   workspace targets; `ultron-core` reports 114 passed and `ultron-memory`
   reports 12 passed. Existing compiler warnings remain.
 - The purge test fix and this handoff update are currently uncommitted.
+
+## 10. Contained-work session on a Windows host — 2026-12-06
+
+Owner instruction for this session: keep everything inside the one project
+folder on disk; do not spread files around. Docker is not installed on this
+host and was not installed, and Kubernetes was not introduced (the product
+documents already list premature Kubernetes as a non-goal). All build output
+stayed in the gitignored `target/` folder inside this repository, and the
+throwaway builder check described below was also kept inside `target/` and
+removed afterwards. No new crate dependencies were added.
+
+### Task 1 — CDP browser launch (implemented, Linux verification still pending)
+
+- `crates/ultron-cdp/src/lib.rs`: the launch configuration now passes
+  `--disable-dev-shm-usage` on every platform, and `--no-sandbox` on Linux
+  only. The Linux-only gate is deliberate: `--no-sandbox` was requested for
+  the "Chrome as root in a Linux container" crash, and on a desktop it would
+  weaken the browser's own protection for no benefit.
+- The same change replaces `.headless()` with
+  `.headless_mode(HeadlessMode::True)`: measured against the resolved
+  `chromiumoxide` 0.6.0 source, there is no `headless()` builder method
+  (the default mode is already headless-true), so the previous call could
+  not compile against the version Cargo resolves today.
+- Verification honestly labelled: a standalone snippet using the exact same
+  builder pattern compiled and ran ("config built") inside `target/`. The
+  workspace suite and the focused `ultron-cdp` test do **not** compile on
+  this Windows host — before and after this change, identically — because
+  `ultron-ipc`'s seccomp-notify module is Linux-only and ungated (41 errors
+  on Windows). `Cargo.lock` updates produced by running Cargo here were
+  restored each time. Full `cargo test` evidence on a Linux host is still
+  required; do not report this test as passing until then.
+- The Python agent-rules tests were run contained on this host: all pass
+  except one pre-existing Windows line-ending failure — the shipped policy
+  digest check hashes the working file, which Windows checked out with
+  CRLF endings (`i/lf w/crlf`); the policy file itself is untouched in
+  this session and its pinned digest was not changed to force a pass.
+
+### Task 2 — `ultron-platform` cross-platform crate (parked, not implemented)
+
+Measured against the live tree, the request's premises do not hold, so
+building it as specified would have certified a guess:
+
+- There is no `confine_process()`, `limit_memory()` or `move_cursor()` in
+  `ultron-core` to extract. Linux confinement lives in `ultron-supervisor`
+  (Landlock sandbox + `/proc`-based OOM guard) and `ultron-ipc`
+  (seccomp user-notify), not in core.
+- A `move_cursor()` host-pointer operation contradicts a structural
+  property of `ultron-core`'s Gamescope module: the host cursor never
+  moves, and no host-pointer type exists on purpose.
+- No `Platform` trait or `windows-rs` usage exists anywhere in code or
+  docs, and the Phase 1 override forbids network imports of crates beyond
+  the workspace's declared dependencies.
+- The real cross-platform blocker is measurable instead: the ungated
+  Linux-only modules in `ultron-ipc` (and `ultron-supervisor`) do not
+  compile on Windows at all. Fixing that is a large, separate change the
+  owner has not named. Owner decision needed (plain choices given in chat):
+  park Task 2 as-is, or name the real Windows-port task around gating
+  those Linux modules.
+
+### Task 3 — `tools/sync_memory.py` committing `ultron.db` (parked, not implemented)
+
+Also measured, and in conflict with accepted rules:
+
+- There is no `ultron.db` in this repository; runtime databases live
+  outside source control (e.g. `/dev/shm/ultron/db` in the supervisor's
+  memory-worker rules), and `.gitignore` states databases are never
+  committed. The blueprint's single-writer invariant for the memory
+  database would also be violated by a shutdown-time `git add` of a live
+  database file.
+- Committing a live SQLite file to git history risks a corrupt or partial
+  copy, leaks private operational data into every clone, and dual-boot
+  copies of a binary database cannot be merged.
+- No Ultron shutdown hook that would call such a script was found.
+- Safer existing path: the `odp backup` / `odp verify-backup` /
+  `odp restore` operations already in the README. Owner decision needed:
+  use backup/export instead of git-committing the database (recommended),
+  or explicitly accept the git-sync risks with a named database path and
+  trigger.
+
+### Git
+
+- Work stayed on `arena/f980ec06-all-my-repositories` per the Phase 1
+  override: small scoped commits, no merge to `main`, no PR, no force-push.
+- This section and the CDP fix are committed separately and pushed to that
+  branch after a fetch/expected-head check. Python CI alone runs in GitHub
+  Actions for this repository; there is no Rust CI job, so a green online
+  run is not Rust verification evidence.
