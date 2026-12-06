@@ -133,8 +133,10 @@ def extract_e0308_fixes(messages):
         message = msg.get("message", {})
         if not isinstance(message, dict) or message.get("level") != "error":
             continue
-        # Only E0308: mismatched types.
-        if message.get("code", {}).get("code") != "E0308":
+        # Only E0308: mismatched types. Use `or {}` because rustc emits
+        # `"code": null` for pure syntax errors, which would make `.get("code")`
+        # return `None` and crash on the second `.get("code")`.
+        if (message.get("code") or {}).get("code") != "E0308":
             continue
         error_text = message.get("message", "")
         # Traverse children for a "consider borrowing here" suggestion.
@@ -185,8 +187,10 @@ def extract_e0308_ok_fixes(messages):
         message = msg.get("message", {})
         if not isinstance(message, dict) or message.get("level") != "error":
             continue
-        # Only E0308: mismatched types.
-        if message.get("code", {}).get("code") != "E0308":
+        # Only E0308: mismatched types. Use `or {}` because rustc emits
+        # `"code": null` for pure syntax errors, which would make `.get("code")`
+        # return `None` and crash on the second `.get("code")`.
+        if (message.get("code") or {}).get("code") != "E0308":
             continue
         error_text = message.get("message", "")
         # Traverse children for an "Ok" wrapping suggestion.
@@ -356,64 +360,71 @@ def print_errors(messages):
 
 
 def main():
-    for attempt in range(1, MAX_RETRIES + 1):
+    output = ""
+    try:
+        for attempt in range(1, MAX_RETRIES + 1):
+            success, output = run_check()
+            if success:
+                print("✅ ALL TESTS PASSED")
+                return 0
+
+            messages = parse_messages(output)
+
+            # Pass 1: MachineApplicable byte-span fixes (cascading — apply all
+            # fixable errors across all files, even if some errors are unfixable)
+            fixes = extract_suggestions(messages)
+            if fixes:
+                applied, files = apply_byte_fixes(fixes)
+                print(f"🔧 Applied {applied} machine fixes to {files} file(s)")
+                print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
+                continue
+
+            # Pass 2: E0308 mismatched-types — insert `&` at borrow suggestion.
+            e0308_fixes = extract_e0308_fixes(messages)
+            if e0308_fixes:
+                applied, files = apply_byte_fixes(e0308_fixes)
+                print(f"🔧 Applied {applied} E0308 borrow fixes to {files} file(s)")
+                print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
+                continue
+
+            # Pass 2b: E0308 mismatched-types — wrap expression in `Ok(...)`.
+            # rustc marks these `MaybeIncorrect`, but the replacement text is exact
+            # so we apply them anyway.
+            e0308_ok_fixes = extract_e0308_ok_fixes(messages)
+            if e0308_ok_fixes:
+                applied, files = apply_byte_fixes(e0308_ok_fixes)
+                print(f"🔧 Applied {applied} E0308 Ok-wrap fixes to {files} file(s)")
+                print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
+                continue
+
+            # Pass 3: Semicolon fallback for `expected ;` errors
+            semicolon_fixes = extract_semicolon_fixes(messages)
+            if semicolon_fixes:
+                applied, files = apply_semicolon_fixes(semicolon_fixes)
+                print(f"🔧 Applied {applied} semicolon fixes to {files} file(s)")
+                print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
+                continue
+
+            # Nothing we can fix
+            print("❌ Unfixable errors remain")
+            print_errors(messages)
+            return 1
+
+        # Final check after exhausting retries
         success, output = run_check()
         if success:
             print("✅ ALL TESTS PASSED")
             return 0
 
-        messages = parse_messages(output)
-
-        # Pass 1: MachineApplicable byte-span fixes (cascading — apply all
-        # fixable errors across all files, even if some errors are unfixable)
-        fixes = extract_suggestions(messages)
-        if fixes:
-            applied, files = apply_byte_fixes(fixes)
-            print(f"🔧 Applied {applied} machine fixes to {files} file(s)")
-            print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
-            continue
-
-        # Pass 2: E0308 mismatched-types — insert `&` at borrow suggestion.
-        e0308_fixes = extract_e0308_fixes(messages)
-        if e0308_fixes:
-            applied, files = apply_byte_fixes(e0308_fixes)
-            print(f"🔧 Applied {applied} E0308 borrow fixes to {files} file(s)")
-            print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
-            continue
-
-        # Pass 2b: E0308 mismatched-types — wrap expression in `Ok(...)`.
-        # rustc marks these `MaybeIncorrect`, but the replacement text is exact
-        # so we apply them anyway.
-        e0308_ok_fixes = extract_e0308_ok_fixes(messages)
-        if e0308_ok_fixes:
-            applied, files = apply_byte_fixes(e0308_ok_fixes)
-            print(f"🔧 Applied {applied} E0308 Ok-wrap fixes to {files} file(s)")
-            print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
-            continue
-
-        # Pass 3: Semicolon fallback for `expected ;` errors
-        semicolon_fixes = extract_semicolon_fixes(messages)
-        if semicolon_fixes:
-            applied, files = apply_semicolon_fixes(semicolon_fixes)
-            print(f"🔧 Applied {applied} semicolon fixes to {files} file(s)")
-            print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
-            continue
-
-        # Nothing we can fix
         print("❌ Unfixable errors remain")
+        messages = parse_messages(output)
         print_errors(messages)
         return 1
-
-    # Final check after exhausting retries
-    success, output = run_check()
-    if success:
-        print("✅ ALL TESTS PASSED")
-        return 0
-
-    print("❌ Unfixable errors remain")
-    messages = parse_messages(output)
-    print_errors(messages)
-    return 1
+    except Exception as error:
+        print(f"❌ ultron-heal.py internal error: {error}")
+        print("Raw compiler output follows for diagnosis:")
+        print(output)
+        return 1
 
 
 if __name__ == "__main__":
