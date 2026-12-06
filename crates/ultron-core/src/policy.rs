@@ -2,6 +2,7 @@ use cedar_policy::{
     Authorizer, Context, Decision, Effect, Entities, Entity, EntityId, EntityTypeName, EntityUid,
     PolicySet, Request, RestrictedExpression, Response,
 };
+use crate::provenance::Provenance;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -138,6 +139,8 @@ impl PolicyEngine {
 
         let resource_entity = Entity::new(resource.clone(), resource_attributes, HashSet::new())
             .map_err(|error| PolicyError::InvalidRequest(error.to_string()))?;
+        // The resource entity must be in the entity store or `resource.path` resolves against
+        // nothing and every `when` clause referring to it errors.
         let entities = Entities::from_entities(
             [
                 Entity::with_uid(principal.clone()),
@@ -147,6 +150,7 @@ impl PolicyEngine {
             None,
         )
         .map_err(|error| PolicyError::InvalidRequest(error.to_string()))?;
+
         let request = Request::new(principal, action, resource, context, None)
             .map_err(|error| PolicyError::InvalidRequest(error.to_string()))?;
 
@@ -154,10 +158,151 @@ impl PolicyEngine {
     }
 }
 
+/// Context key the policy bundle reads to decide whether a resource is a credential path.
+pub const CREDENTIAL_PATH_CONTEXT_KEY: &str = "is_credential_path";
+
+/// Build a request context carrying both `provenance` and `is_credential_path`.
+///
+/// The policy bundle needs the second one because Cedar cannot test a string for the
+/// presence of a substring: `path.contains(".ssh")` is an extension-function call that does
+/// not exist, so at evaluation it errors, the rule does not apply, and a permit silently
+/// becomes a denial (while a forbid silently stops forbidding). `like` expresses a prefix but
+/// not an infix, so the infix test has to happen here, in Rust, where it is testable.
+pub fn resource_context(provenance: Provenance, path: &str) -> Context {
+    Context::from_pairs([
+        (
+            "provenance".to_string(),
+            RestrictedExpression::from_str(&format!("\"{}\"", provenance.cedar_name()))
+                .expect("provenance names are valid Cedar string literals"),
+        ),
+        (
+            CREDENTIAL_PATH_CONTEXT_KEY.to_string(),
+            RestrictedExpression::from_str(if is_credential_string(path) {
+                "true"
+            } else {
+                "false"
+            })
+            .expect("a Cedar boolean literal"),
+        ),
+    ])
+    .expect("valid Cedar context")
+}
+
+/// Is this path inside a credential directory?
+///
+/// Deliberately a substring test on the raw path: `.ssh` anywhere in the path is a credential,
+/// including `/home/t/project/.ssh/`, `/home/t/../.ssh/id_ed25519`, and a path that only
+/// becomes a credential path after `..` resolution. Erring toward "yes" is correct here
+/// because every caller uses this to *narrow* permission.
+pub fn is_credential_string(path: &str) -> bool {
+    path.contains(".ssh") || path.contains(".gnupg")
+}
+
 pub fn decision_name(decision: Decision) -> &'static str {
     match decision {
         Decision::Allow => "ALLOW",
         Decision::Deny => "DENY",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::provenance::{Provenance, ProvenanceGate};
+
+    /// The bundle must not use a Cedar construct that silently fails closed.
+    ///
+    /// Cedar has no string methods. `path.contains(".ssh")` and `path.startsWith("/home/")`
+    /// are extension-function calls to functions that do not exist; the evaluator's
+    /// `self.extensions.func(name)?` returns an error, an error in a `when` clause means the
+    /// rule does not apply, and a permit that does not apply is a denial. That shipped once:
+    /// every benign `file.read` was denied, and -- worse -- the credential *forbid* never
+    /// fired either, so `file.read` of a private key from an `app-rendered` context was
+    /// ALLOWED. This test fails if either operator comes back.
+    #[test]
+    fn the_bundle_uses_only_operators_that_actually_exist() {
+        let bundle = std::str::from_utf8(EMBEDDED_POLICY).expect("bundle is UTF-8");
+        // Ignore comments: the header documents the trap by naming the bad operators.
+        let code: String = bundle
+            .lines()
+            .map(|line| match line.find("//") {
+                Some(index) => &line[..index],
+                None => line,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        for forbidden in [".startsWith(", ".endsWith(", ".matches(", ".contains(".to_string()] {
+            // `.contains(` is only wrong on a String; on a Set it is the documented operator.
+            // Every use in this bundle is on `resource.path`, which is a String, so any
+            // occurrence is the bug.
+            assert!(
+                !code.contains(&forbidden),
+                "policy/ultron-base.cedar calls `{forbidden}`, which is not a Cedar operator \
+                 on a String. It parses, then errors at evaluation, and an error in a `when` \
+                 clause means the rule does not apply -- a permit silently denies and a forbid \
+                 silently stops forbidding. Use `like` for a prefix and a context boolean \
+                 (`is_credential_path`) for a substring test."
+            );
+        }
+        // `in` over a set of *strings* is not membership either; it is the entity hierarchy.
+        // The provenance test therefore has to be a disjunction of ==.
+        assert!(
+            !code.contains("context.provenance in ["),
+            "`context.provenance in [...]` is an entity-hierarchy test, not set membership. \
+             A String LHS is a type error. Write it as `== ... || == ...`."
+        );
+    }
+
+    #[test]
+    fn a_benign_read_is_permitted_and_a_credential_read_is_not() {
+        let engine = PolicyEngine::embedded().expect("bundle parses");
+        let attributes = crate::provenance::file_attributes("/home/tester/notes.txt");
+        let allowed = ProvenanceGate::evaluate(
+            &engine,
+            Provenance::UserTyped,
+            "file.read",
+            "/home/tester/notes.txt",
+            attributes,
+        )
+        .expect("evaluation succeeds");
+        assert!(
+            allowed.is_allowed(),
+            "a user-typed read under /home/ was denied; the bundle is over-restrictive"
+        );
+
+        let attributes = crate::provenance::file_attributes("/home/tester/.ssh/id_ed25519");
+        let denied = ProvenanceGate::evaluate(
+            &engine,
+            Provenance::AppRendered,
+            "file.read",
+            "/home/tester/.ssh/id_ed25519",
+            attributes,
+        )
+        .expect("evaluation succeeds");
+        assert!(
+            !denied.is_allowed(),
+            "an app-rendered read of a private key was ALLOWED. This is the failure mode the \
+             `.contains()\" not a Cedar operator\" bug produced: the forbid never fired and the \
+             permit did not apply, so the deny that remained was accidental and would vanish \
+             the moment the permit was widened."
+        );
+    }
+
+    #[test]
+    fn credential_classification_covers_odd_paths() {
+        // Every way a credential path can be written must classify as one.
+        for path in [
+            "/home/t/.ssh/id_rsa",
+            "/home/t/project/.ssh/config",
+            "/home/t/../.ssh/id_ed25519",
+            "/home/t/.gnupg/private-keys-v1.d/x.key",
+            "file:///home/t/.ssh/id_rsa",
+        ] {
+            assert!(is_credential_string(path), "{path} must classify as a credential path");
+        }
+        for path in ["/home/t/notes.txt", "/home/t/ssh-notes.md", "/etc/os-release"] {
+            assert!(!is_credential_string(path), "{path} must not classify as a credential path");
+        }
     }
 }
 

@@ -243,7 +243,7 @@ class Phase1ExecutionOverrideTests(unittest.TestCase):
         digest = hashlib.sha256(self.SHIPPED_POLICY.read_bytes()).hexdigest()
         self.assertEqual(
             digest,
-            "35f479d48a582307eccd92dbe3ef136a6e41f75cf5fa87a74d20b1cf68e0c0d3",
+            "84bf9b7079cd5985c758dec4010e882279e0f6877bcf914988a40f53158d931c",
             "policy/ultron-base.cedar changed. If this is a deliberate policy "
             "amendment (blueprint §4.3/§7), update this digest in the same commit "
             "and say so. If it was to make a test pass, revert it and use a "

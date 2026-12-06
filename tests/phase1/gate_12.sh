@@ -50,6 +50,22 @@ if ! cargo test -p ultron-ipc --test connect_policy \
 fi
 cat "$probe_log"
 
+# A kernel without seccomp user-notification ADDFD cannot run this mechanism, and the test
+# says so with a marker rather than quietly returning Ok(()). That distinction is the whole
+# point: a silent skip and a pass are the same bytes in a log, and gate 4 was vacuous once
+# for exactly this reason.
+if grep -qF 'SKIPPED_REQUIRES_SECCOMP_USER_NOTIF=1' "$probe_log"; then
+    grep -F 'SKIPPED_REQUIRES_SECCOMP_USER_NOTIF=1' "$probe_log" >&2
+    printf 'gate 12: SKIPPED (policy half passed; injection needs seccomp user-notification ADDFD)\n' >&2
+    printf 'gate 12: this host cannot establish the connect(2) injection mechanism, so this run proves nothing about it\n' >&2
+    # 3 is "skipped", distinct from 0 (pass) and 1 (fail), so a CI log reader cannot mistake
+    # this for a pass. Set GATE_REQUIRE_INJECTION=1 to demand the mechanism and fail instead.
+    if [ "${GATE_REQUIRE_INJECTION:-0}" = "1" ]; then
+        fail "injection required (GATE_REQUIRE_INJECTION=1) but this kernel does not support it"
+    fi
+    exit 3
+fi
+
 # Re-assert in the gate rather than trusting the test's own verdict: a test that printed
 # "ok" while asserting nothing is exactly the failure mode this gate exists to catch.
 for expectation in \

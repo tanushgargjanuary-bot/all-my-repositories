@@ -481,7 +481,14 @@ const BPF_RET_K: u16 = 0x06;
 // Offsets into struct seccomp_data.
 const OFF_NR: u32 = 0;
 const OFF_ARCH: u32 = 4;
+// seccomp_data.args[] starts at byte 16 and each entry is 8 bytes:
+//   args[0] @ 16, args[1] @ 24, args[2] @ 32.
+// For socket(domain, type, protocol) the field we need is args[1] = TYPE. Note that there
+// is no OFF_ARG1 constant for connect(2) -- connect is (fd, sockaddr, addrlen) and it is
+// args[1]/args[2] there -- which is exactly how the type check ended up on the wrong
+// argument and denied SOCK_STREAM.
 const OFF_ARG0: u32 = 16;
+const OFF_ARG1: u32 = 24;
 const OFF_ARG2: u32 = 32;
 
 const SOCK_TYPE_MASK: u32 = 0xf;
@@ -652,47 +659,76 @@ fn build_filter(mode: FilterMode) -> Result<Vec<SockFilter>, ConnectError> {
     }
 
     // --- socket(2) handling ---
+    //
+    // socket(2) is `socket(int domain, int type, int protocol)`, so seccomp_data.args is
+    // (domain, type, protocol). The socket *type* is args[1], at byte offset 24.
+    //
+    // An earlier version loaded OFF_ARG2 here and compared it against SOCK_DGRAM/SOCK_RAW.
+    // That reads the PROTOCOL field, so the type test never matched anything meaningful and
+    // the fall-through deny below refused every AF_INET/AF_INET6 socket including
+    // SOCK_STREAM -- which gate 13 caught with "SOCK_STREAM was denied for a DenyAll
+    // worker; the filter is over-broad". Confirmed by simulating the assembled program.
     program.push(Op::Label("socket"));
-    // UDP and raw sockets are refused for every worker, supervised or not. Landlock at
-    // ABI 4 constrains TCP connect only; UDP would otherwise be an unmediated channel
-    // (this is precisely gate 13).
     program.push(Op::Stmt {
         code: BPF_LD_W_ABS,
-        k: OFF_ARG2,
+        k: OFF_ARG1,
     });
+    // SOCK_TYPE_MASK strips SOCK_CLOEXEC/SOCK_NONBLOCK, which the caller may OR in. Without
+    // this mask `socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)` would not compare equal to
+    // SOCK_STREAM and would be denied for the wrong reason.
     program.push(Op::Stmt {
         code: BPF_ALU_AND_K,
         k: SOCK_TYPE_MASK,
     });
-    program.push(Op::Jeq {
-        k: SOCK_DGRAM,
-        target: "deny",
-    });
-    program.push(Op::Jeq {
-        k: SOCK_RAW,
-        target: "deny",
-    });
 
     if mode == FilterMode::DenyAll {
-        // No network whatsoever: refuse even a TCP socket before it exists.
+        // UDP and raw are refused (gate 13: Landlock covers no UDP at ABI 4), and TCP is
+        // ALLOWED TO BE CREATED -- a DenyAll worker has no connect() path because the
+        // connect branch above denies it, so refusing the socket too would only break
+        // processes that create a TCP socket for purposes that never reach the network.
+        // That is the "over-broad" failure gate 13 names.
+        program.push(Op::Jeq {
+            k: SOCK_DGRAM,
+            target: "deny",
+        });
+        program.push(Op::Jeq {
+            k: SOCK_RAW,
+            target: "deny",
+        });
+        program.push(Op::Stmt {
+            code: BPF_RET_K,
+            k: SECCOMP_RET_ALLOW,
+        });
+    } else {
+        // Supervised: the only socket that can ever reach the supervisor is a stream socket
+        // on an inet domain, so anything else is refused in the kernel. A datagram socket
+        // would otherwise be creatable and then have its connect() notified, which is the
+        // hole gate 13 exists to close.
+        program.push(Op::Jeq {
+            k: SOCK_STREAM,
+            target: "socket_domain",
+        });
+        program.push(ret_errno(libc::EACCES));
+        program.push(Op::Label("socket_domain"));
         program.push(Op::Stmt {
             code: BPF_LD_W_ABS,
             k: OFF_ARG0,
         });
         program.push(Op::Jeq {
             k: AF_INET as u32,
-            target: "deny",
+            target: "socket_allow",
         });
         program.push(Op::Jeq {
             k: AF_INET6 as u32,
-            target: "deny",
+            target: "socket_allow",
+        });
+        program.push(ret_errno(libc::EACCES));
+        program.push(Op::Label("socket_allow"));
+        program.push(Op::Stmt {
+            code: BPF_RET_K,
+            k: SECCOMP_RET_ALLOW,
         });
     }
-
-    program.push(Op::Stmt {
-        code: BPF_RET_K,
-        k: SECCOMP_RET_ALLOW,
-    });
     // The single terminal deny path, reached from connect (deny-all mode) and from
     // socket (every mode, for datagram and raw).
     program.push(Op::Label("deny"));
@@ -1237,6 +1273,56 @@ fn tracing_drop(error: &ConnectError) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn socket_type_is_read_from_arg1_not_arg2() {
+        // Regression test for the over-broad DenyAll filter that gate 13 caught with
+        // "SOCK_STREAM was denied for a DenyAll worker".
+        //
+        // socket(2) is (domain, type, protocol), so the type lives at seccomp_data offset 24.
+        // The bug loaded OFF_ARG2 (32, the protocol field); protocol 0 never equals
+        // SOCK_DGRAM or SOCK_RAW, so control fell through to the deny path and every TCP
+        // socket was refused. This test pins the load offsets, which is the part a future
+        // edit could silently get wrong again.
+        assert_eq!(OFF_ARG0, 16, "seccomp_data.args[0] is the socket domain");
+        assert_eq!(OFF_ARG1, 24, "seccomp_data.args[1] is the socket type");
+        assert_eq!(OFF_ARG2, 32, "seccomp_data.args[2] is the socket protocol");
+
+        // And confirm the program actually loads OFF_ARG1 after the socket(2) match, for
+        // both modes. Walk the assembled instructions rather than asserting on source text.
+        for mode in [FilterMode::Supervised, FilterMode::DenyAll] {
+            let program = build_filter(mode).expect("filter assembles");
+            let loads: Vec<u32> = program
+                .iter()
+                .filter(|instruction| instruction.code == BPF_LD_W_ABS)
+                .map(|instruction| instruction.k)
+                .collect();
+            assert!(
+                loads.contains(&OFF_ARG1),
+                "the {mode:?} filter never loads the socket type from args[1]; \
+                 a filter that omits it cannot tell SOCK_STREAM from SOCK_DGRAM"
+            );
+            // args[2] may legitimately be read by the connect(2) path, which is
+            // (fd, sockaddr, addrlen) -- args[2] is the address length there. What must not
+            // happen is arg2 being the *only* argument compared against SOCK_DGRAM/SOCK_RAW.
+            let type_load_index = program
+                .iter()
+                .position(|instruction| {
+                    instruction.code == BPF_LD_W_ABS && instruction.k == OFF_ARG1
+                })
+                .expect("type load present");
+            let mask_after = program
+                .iter()
+                .skip(type_load_index)
+                .take(3)
+                .any(|instruction| instruction.code == BPF_ALU_AND_K);
+            assert!(
+                mask_after,
+                "the {mode:?} filter loads the socket type but never masks it with \
+                 SOCK_TYPE_MASK, so SOCK_CLOEXEC would defeat the comparison"
+            );
+        }
+    }
 
     #[test]
     fn layout_is_abi_exact() {

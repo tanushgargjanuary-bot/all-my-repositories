@@ -241,7 +241,15 @@ impl ProvenanceGate {
             return Ok(GateDecision::StructuralDeny { reason });
         }
 
-        let context = ProvenanceGate::context(provenance);
+        // `is_credential_path` must be in the context: the bundle cannot compute it itself
+        // (Cedar has no string methods, and `like` is prefix-only). Derive it from the `path`
+        // attribute when present, else from the resource id, so the answer the policy sees and
+        // the answer the denial classification below uses can never disagree.
+        let path = resource_attributes
+            .get("path")
+            .and_then(|expression| expression.as_ref().as_string().map(str::to_owned))
+            .unwrap_or_else(|| resource_id.to_owned());
+        let context = crate::policy::resource_context(provenance, &path);
         let response = engine.authorize(action, resource_id, resource_attributes.clone(), context)?;
         if response.decision() == Decision::Allow {
             return Ok(GateDecision::Allow);
@@ -256,8 +264,15 @@ impl ProvenanceGate {
             .filter(|policy_id| engine.is_forbid_policy(policy_id))
             .collect();
 
+        // Order matters, and it is not arbitrary: when a request is both remote-content and
+        // a credential path (two forbids fire), the audit code must name the provenance
+        // condition, because that is the one a reader must be able to verify from the source
+        // of the action alone. CredentialPath is reserved for a forbid that fired for a
+        // non-remote provenance, which is the only case where the path is the whole story.
         let reason = if forbid_ids.is_empty() {
             DenialCode::NoPermit
+        } else if provenance == Provenance::RemoteContent {
+            DenialCode::RemoteContentWrite
         } else if Self::is_credential_path(resource_id, &resource_attributes) {
             DenialCode::CredentialPath
         } else {
@@ -266,7 +281,13 @@ impl ProvenanceGate {
         Ok(GateDecision::PolicyDeny { reason })
     }
 
-    /// The Cedar request context. `provenance` is the only field §4.3's rules read.
+    /// A bare context carrying only `provenance`.
+    ///
+    /// Kept for callers that genuinely have no resource path, but `evaluate` does NOT use it:
+    /// the bundle reads `is_credential_path` too, and a context missing that key makes the
+    /// credential forbid and the epistemic permit both fail to apply -- the forbid because
+    /// referencing an absent key on the `context` record is an evaluation error, which makes a
+    /// forbid not fire. Use [`crate::policy::resource_context`].
     pub fn context(provenance: Provenance) -> Context {
         Context::from_pairs([(
             "provenance".into(),
@@ -287,7 +308,7 @@ impl ProvenanceGate {
         let attribute_says_credentials = attributes
             .get("path")
             .and_then(|expression| expression.as_ref().as_string())
-            .map(|path| path.contains(".ssh") || path.contains(".gnupg"))
+            .map(|path| crate::policy::is_credential_string(path.as_str()))
             .unwrap_or(false);
         attribute_says_credentials || Self::resource_id_is_credential(resource_id)
     }

@@ -35,6 +35,7 @@ for test_name in \
     remote_content_and_file_write_is_denied_with_the_specific_code \
     every_mutating_action_is_refused_for_remote_content_without_cedar \
     epistemic_investigation_may_read_but_not_touch_credentials \
+    user_typed_file_read_under_home_is_allowed \
     user_typed_file_write_under_home_is_allowed_but_not_in_credentials \
     the_cedar_name_is_hyphenated_because_the_bundle_says_so
 do
@@ -48,6 +49,9 @@ if ! grep -q "test the_gate_is_not_vacuous ... ok" "$log"; then
     printf 'gate 4: FAIL: the gate is vacuous -- it would pass with the forbid deleted.\n' >&2
     printf 'gate 4: the bundle is denying every file.write, so the remote-content deny is\n' >&2
     printf 'gate 4: coming from the absence of a permit, not from the forbid.\n' >&2
+    printf 'gate 4: or the bundle uses a Cedar operator that does not exist (`.contains()`\n' >&2
+    printf 'gate 4: on a String, or `in` over strings), in which case the rule silently\n' >&2
+    printf 'gate 4: does not apply -- check `the_bundle_uses_only_operators_that_actually_exist`\n' >&2
     printf 'gate 4: the bundle gained a user-typed file.write permit on 2026-12-05\n' >&2
     printf 'gate 4: (owner-authorised) precisely to make this gate meaningful; if it has\n' >&2
     printf 'gate 4: been removed, that is the regression -- restore it.\n' >&2
