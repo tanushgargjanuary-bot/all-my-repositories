@@ -30,3 +30,4 @@ docs/prototypes/P3_bpftime/*.o
 docs/prototypes/**/*.http-cache.sqlite3
 *.http-cache.sqlite3
 *.blob-cache.sqlite3
+target/

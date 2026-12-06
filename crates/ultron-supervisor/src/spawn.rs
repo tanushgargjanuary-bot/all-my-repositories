@@ -1,3 +1,4 @@
+use crate::sandbox::{self, SandboxConfig, SandboxError};
 use crate::subreaper::{
     enable_child_subreaper, reap_adopted_children, register_child, unregister_child,
 };
@@ -22,6 +23,7 @@ const DEFAULT_TERM_GRACE: Duration = Duration::from_millis(250);
 pub enum SpawnError {
     Io(io::Error),
     Ring(String),
+    Sandbox(SandboxError),
     InvalidReady(String),
     ChildExited { pid: u32, status: ExitStatus },
     ReadyTimeout { pid: u32 },
@@ -34,6 +36,7 @@ impl std::fmt::Display for SpawnError {
         match self {
             Self::Io(error) => write!(formatter, "process handoff I/O error: {error}"),
             Self::Ring(error) => write!(formatter, "process handoff ring error: {error}"),
+            Self::Sandbox(error) => write!(formatter, "{error}"),
             Self::InvalidReady(error) => write!(formatter, "invalid worker READY frame: {error}"),
             Self::ChildExited { pid, status } => {
                 write!(formatter, "worker {pid} exited before READY: {status}")
@@ -60,6 +63,12 @@ impl From<io::Error> for SpawnError {
     }
 }
 
+impl From<SandboxError> for SpawnError {
+    fn from(error: SandboxError) -> Self {
+        Self::Sandbox(error)
+    }
+}
+
 pub struct WorkerSpec {
     program: PathBuf,
     args: Vec<OsString>,
@@ -67,6 +76,7 @@ pub struct WorkerSpec {
     ready_timeout: Duration,
     term_grace: Duration,
     ring_capacity: u64,
+    sandbox: SandboxConfig,
 }
 
 impl WorkerSpec {
@@ -78,6 +88,7 @@ impl WorkerSpec {
             ready_timeout: Duration::from_secs(30),
             term_grace: DEFAULT_TERM_GRACE,
             ring_capacity: RING_CAPACITY,
+            sandbox: SandboxConfig::default(),
         }
     }
 
@@ -105,6 +116,19 @@ impl WorkerSpec {
         self.ring_capacity = capacity;
         self
     }
+
+    pub fn sandbox(mut self, sandbox: SandboxConfig) -> Self {
+        self.sandbox = sandbox;
+        self
+    }
+
+    fn python_paths(&self) -> Vec<PathBuf> {
+        self.environment
+            .iter()
+            .filter(|(key, _)| key == OsStr::new("PYTHONPATH"))
+            .flat_map(|(_, value)| std::env::split_paths(value))
+            .collect()
+    }
 }
 
 struct RingDirectory {
@@ -124,6 +148,7 @@ impl RingDirectory {
             NEXT_ID.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&path)?;
+        fs::create_dir(path.join("tmp"))?;
         Ok(Self { path })
     }
 
@@ -133,6 +158,10 @@ impl RingDirectory {
 
     fn up(&self) -> PathBuf {
         self.path.join("ring-up")
+    }
+
+    fn temporary(&self) -> PathBuf {
+        self.path.join("tmp")
     }
 }
 
@@ -160,8 +189,28 @@ pub struct WorkerHandle {
 
 impl WorkerHandle {
     pub async fn spawn(spec: WorkerSpec) -> Result<Self, SpawnError> {
+        Self::spawn_with_probe(spec, sandbox::abi_version).await
+    }
+
+    pub(crate) async fn spawn_with_probe<F>(
+        spec: WorkerSpec,
+        abi_probe: F,
+    ) -> Result<Self, SpawnError>
+    where
+        F: FnOnce() -> Result<u32, SandboxError>,
+    {
         enable_child_subreaper()?;
+        let abi = abi_probe()?;
+        sandbox::validate_abi(spec.sandbox.class, abi)?;
         let directory = RingDirectory::create()?;
+        let ruleset = sandbox::prepare_ruleset(
+            &spec.sandbox,
+            &directory.path,
+            &directory.temporary(),
+            &spec.program,
+            &spec.python_paths(),
+            abi,
+        )?;
         let mut down = Ring::create(directory.down(), spec.ring_capacity)
             .map_err(|error| SpawnError::Ring(error.to_string()))?;
         let mut up = Ring::create(directory.up(), spec.ring_capacity)
@@ -188,6 +237,8 @@ impl WorkerHandle {
         for (key, value) in spec.environment {
             command.env(key, value);
         }
+        command.env("TMPDIR", directory.temporary());
+        sandbox::apply_before_exec(&mut command, ruleset);
 
         let child = command.spawn()?;
         let pid = child
