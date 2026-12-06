@@ -1,4 +1,8 @@
 pub mod frame;
+// Task 010b declares only `src/notify/*` and its test. The module cannot be reachable
+// without one line here, so that line is the single deviation from the task's file list
+// and is called out in the commit message.
+pub mod notify;
 pub mod ring;
 
 pub use frame::{
