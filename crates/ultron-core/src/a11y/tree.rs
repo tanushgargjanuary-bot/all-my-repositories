@@ -2,7 +2,7 @@
 //!
 //! Implemented as a *pure function over a snapshot* rather than a walker over a live AT-SPI2
 //! tree. That choice is what makes gates 7 and 8 testable: a 4-app corpus becomes four
-//! fixture snapshots, and "inject a malformed node" becomes a construction the type system
+//! recorded snapshots, and "inject a malformed node" becomes a construction the type system
 //! cannot prevent and the classifier must therefore survive.
 
 use serde::{Deserialize, Serialize};
