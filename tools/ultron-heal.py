@@ -8,12 +8,14 @@ applies them as byte-span replacements to the source files.
 Strategy:
   1. Run `cargo check --message-format=json`
   2. Parse JSON lines for compiler-error messages
-  3. Extract spans with MachineApplicable suggestions
-     (file_name, byte_start, byte_end, suggested_replacement)
-  4. Apply byte-span replacements to the source files
-  5. Re-run `cargo check`, repeat up to MAX_RETRIES times
-  6. Fallback: if cargo check fails but no MachineApplicable suggestions exist,
-     print the exact compiler error and exit cleanly (no invented fixes)
+  3. Extract MachineApplicable suggestions from spans AND their nested
+     `children` arrays (e.g. "consider changing this to be `mut`")
+  4. For `expected ;` errors with no suggestion, fall back to appending `;`
+     to the end of the reported line
+  5. Apply all fixable changes, re-run `cargo check`, repeat up to
+     MAX_RETRIES times
+  6. Fallback: print the raw compiler error JSON and exit cleanly when no
+     fixable suggestions exist (no invented fixes)
 
 Environment variables:
     MAX_RETRIES   Maximum fix attempts (optional, defaults to 5)
@@ -54,45 +56,93 @@ def parse_messages(output_text):
     return messages
 
 
-def extract_suggestions(messages):
-    """Extract MachineApplicable suggestions from compiler messages.
+def traverse_spans(spans, fixes):
+    """Recursively traverse spans and their children to find MachineApplicable suggestions.
 
-    Returns a list of dicts with:
-        file_name, byte_start, byte_end, suggested_replacement
+    rustc nests suggestions inside `spans[].suggestions` and also inside
+    `spans[].children[].spans[].suggestions` (e.g. "consider changing this
+    to be `mut`"). This recurses through both to find every applicable fix.
+    """
+    for span in spans:
+        for suggestion in span.get("suggestions", []):
+            if suggestion.get("applicability") == "MachineApplicable":
+                fixes.append({
+                    "file_name": span.get("file_name", ""),
+                    "byte_start": suggestion.get("byte_start", 0),
+                    "byte_end": suggestion.get("byte_end", 0),
+                    "suggested_replacement": suggestion.get("suggested_replacement", ""),
+                })
+        traverse_children(span.get("children", []), fixes)
+
+
+def traverse_children(children, fixes):
+    """Recursively traverse diagnostic children to find suggestions in their spans."""
+    for child in children:
+        traverse_spans(child.get("spans", []), fixes)
+        traverse_children(child.get("children", []), fixes)
+
+
+def extract_suggestions(messages):
+    """Extract all MachineApplicable suggestions from compiler messages.
+
+    Descends into nested `children` so suggestions like "consider changing
+    this to be `mut`" (which live in children, not primary spans) are found.
     """
     fixes = []
     for msg in messages:
         if msg.get("reason") != "compiler-message":
             continue
         message = msg.get("message", {})
+        if isinstance(message, dict) and message.get("level") != "error":
+            continue
+        # Top-level spans
+        traverse_spans(msg.get("spans", []), fixes)
+        # Message object spans
         if isinstance(message, dict):
-            if message.get("level") != "error":
-                continue
-        # Collect spans from both top-level and message.spans
-        spans = list(msg.get("spans", []))
-        if isinstance(message, dict):
-            spans.extend(message.get("spans", []))
-        for span in spans:
-            for suggestion in span.get("suggestions", []):
-                if suggestion.get("applicability") != "MachineApplicable":
-                    continue
-                fixes.append(
-                    {
-                        "file_name": span.get("file_name", ""),
-                        "byte_start": suggestion.get("byte_start", 0),
-                        "byte_end": suggestion.get("byte_end", 0),
-                        "suggested_replacement": suggestion.get(
-                            "suggested_replacement", ""
-                        ),
-                    }
-                )
+            traverse_spans(message.get("spans", []), fixes)
     return fixes
 
 
-def apply_fixes(fixes):
+def extract_semicolon_fixes(messages):
+    """Find 'expected ;' errors and create line-based semicolon insertion fixes.
+
+    rustc sometimes reports `expected ;` without a MachineApplicable suggestion.
+    In that case we parse the line number from the span and append `;` to the
+    end of that source line as a heuristic fix.
+    """
+    fixes = []
+    seen = set()
+    for msg in messages:
+        if msg.get("reason") != "compiler-message":
+            continue
+        message = msg.get("message", {})
+        if isinstance(message, dict) and message.get("level") != "error":
+            continue
+        error_text = message.get("message", "")
+        if "expected `;`" not in error_text:
+            continue
+        # Collect candidate spans from all levels
+        candidate_spans = list(msg.get("spans", []))
+        if isinstance(message, dict):
+            candidate_spans.extend(message.get("spans", []))
+        for span in candidate_spans:
+            line_start = span.get("line_start", 0)
+            file_name = span.get("file_name", "")
+            key = (file_name, line_start)
+            if line_start > 0 and file_name and key not in seen:
+                seen.add(key)
+                fixes.append({
+                    "file_name": file_name,
+                    "line": line_start,
+                    "error": error_text,
+                })
+                break  # One fix per error message
+    return fixes
+
+
+def apply_byte_fixes(fixes):
     """Apply byte-span replacements to source files.
 
-    Returns (total_applied, files_touched).
     Fixes within the same file are applied from highest byte_start to lowest,
     so earlier byte positions remain valid after later replacements.
     """
@@ -126,14 +176,47 @@ def apply_fixes(fixes):
     return total_applied, len(files_touched)
 
 
-def print_errors(messages):
-    """Print the exact compiler error messages."""
-    for msg in messages:
-        if msg.get("reason") != "compiler-message":
+def apply_semicolon_fixes(fixes):
+    """Append a semicolon to the end of specified source lines."""
+    applied = 0
+    files_touched = set()
+    by_file = {}
+    for fix in fixes:
+        by_file.setdefault(fix["file_name"], []).append(fix)
+
+    for file_name, file_fixes in by_file.items():
+        try:
+            with open(file_name, "r") as f:
+                lines = f.readlines()
+        except (OSError, IOError):
             continue
-        message = msg.get("message", {})
-        if isinstance(message, dict) and message.get("level") == "error":
-            print(f"   {message.get('message', 'unknown error')}")
+
+        # Sort line numbers descending so edits don't shift later lines
+        line_numbers = sorted(set(f["line"] for f in file_fixes), reverse=True)
+        for line_no in line_numbers:
+            idx = line_no - 1  # 1-based to 0-based
+            if idx < 0 or idx >= len(lines):
+                continue
+            line = lines[idx]
+            stripped = line.rstrip("\n")
+            if stripped and not stripped.endswith(";"):
+                lines[idx] = stripped + ";\n"
+                applied += 1
+        files_touched.add(file_name)
+
+        with open(file_name, "w") as f:
+            f.writelines(lines)
+
+    return applied, len(files_touched)
+
+
+def print_errors(messages):
+    """Print the raw compiler error JSON so we can see why it's unfixable."""
+    for msg in messages:
+        if msg.get("reason") == "compiler-message":
+            message = msg.get("message", {})
+            if isinstance(message, dict) and message.get("level") == "error":
+                print(json.dumps(msg, indent=2))
 
 
 def main():
@@ -144,16 +227,28 @@ def main():
             return 0
 
         messages = parse_messages(output)
+
+        # Pass 1: MachineApplicable byte-span fixes (cascading — apply all
+        # fixable errors across all files, even if some errors are unfixable)
         fixes = extract_suggestions(messages)
+        if fixes:
+            applied, files = apply_byte_fixes(fixes)
+            print(f"🔧 Applied {applied} machine fixes to {files} file(s)")
+            print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
+            continue
 
-        if not fixes:
-            print("❌ Unfixable errors remain")
-            print_errors(messages)
-            return 1
+        # Pass 2: Semicolon fallback for `expected ;` errors
+        semicolon_fixes = extract_semicolon_fixes(messages)
+        if semicolon_fixes:
+            applied, files = apply_semicolon_fixes(semicolon_fixes)
+            print(f"🔧 Applied {applied} semicolon fixes to {files} file(s)")
+            print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
+            continue
 
-        applied, files = apply_fixes(fixes)
-        print(f"🔧 Applied {applied} machine fixes to {files} file(s)")
-        print(f"🔄 Attempt {attempt}/{MAX_RETRIES}: retrying...")
+        # Nothing we can fix
+        print("❌ Unfixable errors remain")
+        print_errors(messages)
+        return 1
 
     # Final check after exhausting retries
     success, output = run_check()
