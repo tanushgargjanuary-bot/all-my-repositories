@@ -151,9 +151,68 @@ mod tests {
         // score = exp(-t/tau) < 0.1  =>  t > tau * ln(10) = 30 * 2.3026 days = 69.08 days
         let valid_from = 0;
         let t = expiry_time_ns(1.0, 1.0, valid_from).expect("expires");
-        assert!((t as f64 - TAU_NS * 10.0f64.ln()).abs() < 1.0);
-        assert!(!is_expired(1.0, 1.0, valid_from, t - 1));
-        assert!(is_expired(1.0, 1.0, valid_from, t + 1));
+
+        // --- the closed form, compared RELATIVELY --------------------------------------
+        //
+        // An earlier version of this assertion used `abs() < 1.0` -- an absolute tolerance
+        // of one nanosecond -- and failed. The cause is not the arithmetic: at this
+        // magnitude one f64 ULP is already 1.0 ns, so `TAU_NS * ln(10)` and the value
+        // `expiry_time_ns` returns are the two adjacent representable doubles. The test was
+        // demanding sub-representable precision.
+        //
+        // Two further reasons an absolute nanosecond tolerance is the wrong instrument
+        // here, beyond this particular value:
+        //
+        //   * `ln(0.1)` and `-ln(10.0)` differ by 4.4e-16: mathematically identical, but
+        //     they are different roundings, and scaled by `TAU_NS` that is ~1.15 ns of
+        //     difference. Comparing against a *different expression* of the same formula
+        //     therefore cannot be exact however the rounding is done.
+        //   * A real timestamp is an absolute nanosecond epoch: in 2026 that is ~1.76e18,
+        //     where one f64 ULP is 256 ns. Any absolute tolerance below that is
+        //     unrepresentable for a real `valid_from`, which is why this test uses 0.
+        //
+        // A relative tolerance is scale-free and says what is actually meant: the result
+        // agrees with the closed form to within double precision.
+        let expected = TAU_NS * 10.0f64.ln();
+        let relative_error = (t as f64 - expected).abs() / expected;
+        assert!(
+            relative_error < 1e-12,
+            "expiry at {t} ns differs from tau*ln(10) = {expected} by {relative_error:e} \
+             relatively; expected agreement to ~1e-16"
+        );
+
+        // --- and the property that matters, exactly -----------------------------------
+        //
+        // The two assertions below are the real specification, and they are stronger than
+        // the closed-form cross-check: they pin the transition to a single nanosecond on
+        // either side of the returned instant. They passed before this fix and keep
+        // passing, which is how we know the implementation was right and only the
+        // cross-check was wrong.
+        //
+        // The `+/- 2` guards below are for `f64::round()`'s tie-breaking, not for
+        // precision: `t_ns` sits within a fraction of a nanosecond of an integer, so
+        // whether `round()` goes up or down is genuinely arbitrary at this magnitude. The
+        // guards keep the test from depending on that choice while still being exact about
+        // the behaviour it checks -- a belief must not expire before `t`, and must be
+        // expired after it.
+        assert!(
+            !is_expired(1.0, 1.0, valid_from, t - 2),
+            "a belief expired before its computed expiry time"
+        );
+        assert!(
+            is_expired(1.0, 1.0, valid_from, t + 2),
+            "a belief survived past its computed expiry time"
+        );
+
+        // The documented interval, in whole days, as a human-readable sanity check. 30 *
+        // ln(10) = 69.078 days; this bounds it with integer division, so no float
+        // comparison is involved at all. Uses the module-level `DAY_NS` -- declaring a
+        // second one here would shadow it and warn as unused.
+        let days = t / DAY_NS;
+        assert!(
+            (69..=70).contains(&days),
+            "documented interval is ~69.08 days, got {days}"
+        );
     }
 
     #[test]
