@@ -730,14 +730,23 @@ mod adversarial_provenance {
                 3 => (0..rng.below(200)).map(|_| rng.next() as u8).collect(),
                 4 => {
                     let good = valid_node_json(&mut rng, true);
-                    let cut = 1 + rng.below(good.len() as u64) as usize;
-                    // `good[..cut]` panics when `cut` lands inside a multi-byte UTF-8
-                    // character (e.g. inside '\u{200b}'). Slice at a char boundary instead,
-                    // falling back to the whole string if the random cut isn't one.
-                    let prefix = good
-                        .get(..cut)
-                        .unwrap_or_else(|| good.get(..cut.saturating_sub(1)).unwrap_or(good));
-                    prefix.as_bytes().to_vec()
+                    // Truncate at a random character boundary strictly inside the string.
+                    // A proper prefix of a JSON object is incomplete (missing its closing
+                    // brace), so serde rejects it and the frame fails closed to
+                    // RemoteContent. Never hand back the complete, valid string: that would
+                    // look like a well-formed node and classify as trusted.
+                    let len = good.len();
+                    let prefix = if len < 3 {
+                        &good[..0]
+                    } else {
+                        let mut cut = 1 + (rng.next() as usize) % (len - 2);
+                        cut = cut.min(len - 1);
+                        while cut > 0 && !good.is_char_boundary(cut) {
+                            cut -= 1;
+                        }
+                        cut
+                    };
+                    good[..prefix].as_bytes().to_vec()
                 }
                 5 => {
                     let app = APPS[rng.below(APPS.len() as u64) as usize];
