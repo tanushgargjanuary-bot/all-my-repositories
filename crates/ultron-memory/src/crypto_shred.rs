@@ -573,6 +573,8 @@ mod adversarial_purge {
             .env(CHILD_ENV, "1")
             .env("ULTRON_PURGE_READY", &ready_path)
             .arg(&db_path)
+            // Capture stderr so we can diagnose why the child dies if it never signals.
+            .stderr(std::process::Stdio::piped())
             .spawn()
             .expect("spawns purge child");
 
@@ -585,6 +587,18 @@ mod adversarial_purge {
                 break;
             }
             thread::sleep(Duration::from_millis(10));
+        }
+        if !ready_seen {
+            // Child never signalled -- drain its stderr to diagnose the failure.
+            if let Some(mut stderr) = child.stderr.take() {
+                let mut output = String::new();
+                use std::io::Read;
+                let _ = stderr.read_to_string(&mut output);
+                if !output.is_empty() {
+                    eprintln!("child stderr before failure:\n{output}");
+                }
+            }
+            let _ = child.kill();
         }
         assert!(ready_seen, "the purge child never signalled it had started");
         let _ = child.kill();
@@ -636,18 +650,19 @@ mod adversarial_purge {
         // it -- there is no race where the child exits before the kill lands.
         let db_path = std::env::args().nth(1).expect("child needs a db path argument");
         let ready_path = std::env::var("ULTRON_PURGE_READY").ok().map(std::path::PathBuf::from);
-        let mut connection = Connection::open(&db_path).expect("child opens db");
-        let keyring = AlwaysDestroy;
-
-        // Signal that we are ready to purge, so the parent does not kill us before we have
-        // begun (and so it does not kill an already-exited process).
-        // `sync_all()` flushes the file creation to disk so the parent's `exists()` check
-        // can see it immediately; without it, the file may exist in the page cache but not
-        // yet be visible to the parent process -- a classic cross-process visibility race.
+        // Signal that we are ready to purge BEFORE opening the DB. This way the ready
+        // file signals "the child process started successfully" rather than "the child
+        // opened the database". If Connection::open() panics (e.g. a lingering SQLite
+        // lock from the parent), we still know the child started and can diagnose from
+        // its stderr. `sync_all()` flushes the file creation to disk so the parent's
+        // `exists()` check can see it immediately.
         if let Some(path) = &ready_path {
             let file = std::fs::File::create(path).expect("creates ready file");
             file.sync_all().expect("flushes ready file to disk");
         }
+
+        let mut connection = Connection::open(&db_path).expect("child opens db");
+        let keyring = AlwaysDestroy;
 
         let mut counter: u32 = 0;
         loop {
