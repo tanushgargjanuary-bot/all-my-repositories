@@ -238,10 +238,18 @@ impl NonceStore {
         // Window expiry, when enabled: the oldest entries become forgettable, so instead
         // of a scan we treat an entry older than the window as not present. The slot is
         // then reused, which is what makes occupancy bounded under a window.
-        let expired_before = match self.age_policy {
-            AgePolicy::SessionLifetime => u64::MAX,
+        // `None` means "nothing is ever expired", which is the SessionLifetime policy.
+        //
+        // This was `u64::MAX` and it was a real bug: with a sentinel, the "still valid"
+        // test is `admitted_at >= u64::MAX`, which is false for every nonce except one
+        // admitted at the maximum sequence number — so every replay fell through to the
+        // `TooOld` arm and `Replay` was unreachable under the default policy. An `Option`
+        // makes "no expiry" a case the compiler forces you to handle, instead of an
+        // extreme value you have to reason about.
+        let expired_before: Option<u64> = match self.age_policy {
+            AgePolicy::SessionLifetime => None,
             AgePolicy::Window { max_age_admissions } => {
-                table.sequence.saturating_sub(max_age_admissions)
+                Some(table.sequence.saturating_sub(max_age_admissions))
             }
         };
 
@@ -277,12 +285,19 @@ impl NonceStore {
                 table.stats_counter_admitted += 1;
                 return Admission::Fresh;
             }
-            if slot.nonce == *nonce && slot.admitted_at >= expired_before {
-                table.stats_replays += 1;
-                return Admission::Replay;
-            }
-            if slot.nonce == *nonce && slot.admitted_at < expired_before {
-                // Outside the window: forget it and reuse the slot. Reporting `TooOld`
+            if slot.nonce == *nonce {
+                // The nonce is in the table. Whether that is a replay or an expired slot
+                // is decided by ONE comparison against an Option, so the two arms cannot
+                // disagree and neither can be reached with the other's condition.
+                let is_expired = match expired_before {
+                    None => false,
+                    Some(boundary) => slot.admitted_at < boundary,
+                };
+                if !is_expired {
+                    table.stats_replays += 1;
+                    return Admission::Replay;
+                }
+                // Outside the age window: forget it and reuse the slot. Reporting `TooOld`
                 // rather than `Fresh` keeps the caller honest about what happened.
                 table.stats_counter_admitted += 1;
                 table.sequence += 1;
@@ -421,6 +436,32 @@ mod tests {
         let stats = store.stats();
         assert_eq!(stats.admitted, 1);
         assert_eq!(stats.replays, 1);
+    }
+
+    #[test]
+    fn a_replay_under_the_default_policy_is_never_reported_as_expired() {
+        // Regression test for a real bug: `expired_before` was `u64::MAX` for
+        // SessionLifetime, so "still valid" was `admitted_at >= u64::MAX`, which is false
+        // for every nonce. Every replay therefore fell through to the expired arm and
+        // returned TooOld, and the Replay arm was unreachable under the DEFAULT policy --
+        // the only policy production uses. The age-window test still passed, which is why
+        // this went unnoticed.
+        let store = NonceStore::new();
+        assert_eq!(store.age_policy(), AgePolicy::SessionLifetime);
+
+        let nonce = generate();
+        assert_eq!(store.admit(&nonce), Admission::Fresh);
+        // Ten times, because a bug that only affects the first replay would otherwise be
+        // hidden by a test that checks exactly one.
+        for attempt in 0..10 {
+            assert_eq!(
+                store.admit(&nonce),
+                Admission::Replay,
+                "replay {attempt} under SessionLifetime was not reported as Replay"
+            );
+        }
+        assert_eq!(store.stats().replays, 10);
+        assert_eq!(store.stats().admitted, 1);
     }
 
     #[test]
