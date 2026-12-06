@@ -1,0 +1,8 @@
+[package]
+name = "ultron-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+cedar-policy = "=4.15.0"
+sha2 = "=0.10.9"

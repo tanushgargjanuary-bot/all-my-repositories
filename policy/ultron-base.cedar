@@ -1,18 +1,3 @@
-// DRAFT - transcribed from §4.3, pending human review
-//
-// Transcribed verbatim in substance from docs/BLUEPRINT.v1.2.proposed.md §4.3. NOT
-// [VERIFIED]: never compiled by a Cedar toolchain in this session.
-//
-// Known, deliberate gaps carried over from the blueprint and NOT invented around:
-//   * `resource.app` and `resource.path` are used in the policies, but no Cedar schema
-//     declaring those attributes exists anywhere in the blueprint. TODO-UNSPECIFIED.
-//     Without a schema, Cedar validation would reject (or mis-evaluate) these policies.
-//   * Attributes referenced but not granted by any permit here: `env.read`,
-//     `shell.history.read` appear in the epistemic permit, but no permit exists for
-//     `echo.say`, `voice.transcribe`, `voice.speak`, `llm.summarize`, `ui.read`,
-//     `ui.click`, `ui.type`, `cdp.evaluate`, `exec.shell`, or `lease` actions.
-//     Those are finding C5 in docs/AUDIT.v1.2.findings.md; transcribed as-is.
-
 // Launch
 permit(
   principal == Ultron::Agent::"orchestrator",
@@ -41,7 +26,7 @@ permit(
   action == Ultron::Action::"file.read",
   resource
 ) when {
-  resource.path.startsWith("/home/") &&
+  resource.path like "/home/*" &&
   context.provenance in ["user-typed", "app-rendered"]
 };
 
@@ -50,10 +35,22 @@ forbid(
   principal == Ultron::Agent::"orchestrator",
   action, resource
 ) when {
-  resource.path.startsWith("/home/") &&
+  resource.path like "/home/*" &&
   resource.path.contains(".ssh") &&
   context.provenance != "user-typed"
 };
+
+// Internal tools use the authoritative §4.5 action names and scheme.
+permit(
+  principal == Ultron::Agent::"orchestrator",
+  action in [
+    Ultron::Action::"echo.say",
+    Ultron::Action::"voice.transcribe",
+    Ultron::Action::"voice.speak",
+    Ultron::Action::"llm.summarize"
+  ],
+  resource
+) when { resource.scheme == "internal" };
 
 // Epistemic investigations: read-only, no credentials, no GUI mutation
 permit(

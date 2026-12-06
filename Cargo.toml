@@ -3,5 +3,6 @@ members = [
     "crates/ultron-ipc",
     "crates/ultron-proto",
     "crates/ultron-memory",
+    "crates/ultron-core",
 ]
 resolver = "2"
