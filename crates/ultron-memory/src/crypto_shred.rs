@@ -265,7 +265,7 @@ pub fn purge(
 /// a `rusqlite::Connection` pointing at an unlinked inode.
 pub fn compact_into(connection: &Connection, target: &Path) -> Result<PathBuf, MemoryError> {
     if target.exists() {
-        std::fs::remove_file(target).map_err(MemoryError::Storage)?;
+        std::fs::remove_file(target).map_err(|e| MemoryError::Storage(e.to_string()))?;
     }
     // `VACUUM INTO` refuses a path that already exists, which is why the removal above is not
     // optional; a stale `.compact` from a crashed purge would otherwise block forever.
@@ -502,6 +502,7 @@ mod adversarial_purge {
     //! consistent and every key either fully destroyed or fully intact -- never partial.
 
     use super::*;
+    use std::os::unix::process::ExitStatusExt;
     use std::process::Command;
     use std::thread;
     use std::time::Duration;
@@ -534,15 +535,15 @@ mod adversarial_purge {
             std::process::id()
         ));
         let _ = std::fs::remove_file(&db_path);
+        let mut ids = Vec::new();
 
         {
             let mut connection = Connection::open(&db_path).expect("opens db");
             connection
                 .execute_batch(include_str!("../../../migrations/001_init.sql"))
                 .expect("schema applies");
-            let mut ids = Vec::new();
             let key = vec![0x42u8; 32];
-            for i in 0..8u32 {
+            for i in 0..8u8 {
                 connection
                     .execute(
                         "INSERT INTO beliefs
@@ -559,7 +560,7 @@ mod adversarial_purge {
             }
         }
 
-        let child = Command::new(std::env::current_exe().expect("current exe"))
+        let mut child = Command::new(std::env::current_exe().expect("current exe"))
             .env(CHILD_ENV, "1")
             .arg(&db_path)
             .spawn()

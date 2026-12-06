@@ -373,18 +373,20 @@ mod adversarial_ring {
 
     #[test]
     fn ten_independent_rings_never_tear_or_drift() {
-        let failures = AtomicU32::new(0);
+        let failures = std::sync::Arc::new(AtomicU32::new(0));
         let mut handles = Vec::with_capacity(RING_COUNT);
 
         for ring_id in 0..RING_COUNT as u32 {
-            let failures = &failures;
+            let failures = std::sync::Arc::clone(&failures);
             handles.push(std::thread::spawn(move || {
                 let path = format!("/tmp/ultron_ring_stress_{ring_id}.ring");
                 let _ = std::fs::remove_file(&path);
                 let mut ring =
                     Ring::create(&path, 1024 * 1024).expect("ring creates with 1 MiB capacity");
 
-                let mut base: Vec<u8> = (0..64).map(|i| (i.wrapping_add(ring_id as u8)) as u8).collect();
+                let mut base: Vec<u8> = (0u8..64)
+                    .map(|i| i.wrapping_add(ring_id as u8))
+                    .collect();
                 let expected_len = base.len() + 8; // payload + sequence number
 
                 // Push FRAMES_PER_RING frames, retrying on Full by draining first.

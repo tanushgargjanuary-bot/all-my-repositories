@@ -1989,6 +1989,8 @@ dependencies = [
  "ed25519-dalek",
  "libc",
  "prost",
+ "serde",
+ "serde_json",
  "sha2",
  "tokio",
  "tracing",

@@ -675,7 +675,10 @@ mod adversarial_provenance {
                 if i > 0 {
                     s.push(',');
                 }
-                s.push_str(&format!(""{}"", ROLES[rng.below(ROLES.len() as u64) as usize]));
+                s.push_str(&format!(
+                    "\"{}\"",
+                    ROLES[rng.below(ROLES.len() as u64) as usize]
+                ));
                 i += 1;
             }
             s.push(']');
@@ -689,7 +692,7 @@ mod adversarial_provenance {
             format!("{}", rng.next() % 10_000_000_000)
         };
         format!(
-            r#{{"app":"{}","role":"{}","ancestors":{},"is_focused":{},"ns_since_keyboard_event":{}}}#,
+            r#"{{"app":"{}","role":"{}","ancestors":{},"is_focused":{},"ns_since_keyboard_event":{}}}"#,
             app, role, ancestors, focused, kb
         )
     }
@@ -734,7 +737,7 @@ mod adversarial_provenance {
                     let app = APPS[rng.below(APPS.len() as u64) as usize];
                     let role = ROLES[rng.below(ROLES.len() as u64) as usize];
                     format!(
-                        r#{{"app":"{}","role":"{}","ancestors":[],"is_focused":false,"ns_since_keyboard_event":null}}#,
+                        r#"{{"app":"{}","role":"{}","ancestors":[],"is_focused":false,"ns_since_keyboard_event":null}}"#,
                         app, role
                     )
                     .into_bytes()
@@ -779,7 +782,7 @@ mod adversarial_provenance {
             frame.push(b'{');
             j += 1;
         }
-        frame.extend_from_slice(b"{"app":"x"}");
+        frame.extend_from_slice(br#"{"app":"x"}"#);
         let mut k = 0u64;
         while k < 1_001u64 {
             frame.push(b'}');
@@ -808,7 +811,7 @@ mod adversarial_provenance {
         ] {
             assert!(
                 is_system_app(app),
-                "normalisation must recover the daemon name from "{app}""
+                "normalisation must recover the daemon name from \"{app}\""
             );
         }
 

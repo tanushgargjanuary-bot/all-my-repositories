@@ -100,3 +100,20 @@
 - The worktree also contains pre-existing uncommitted changes in `policy.rs`,
   `provenance.rs` and `connect_policy.rs`; they were not staged or altered for
   this Cedar fix.
+
+## 7. Phase 2/3 Rust compile verification — 2026-12-06
+- Fixed malformed Rust string literals in the accessibility-tree adversarial
+  tests, a storage-error conversion, test-only `BetaPosterior` construction
+  through its validated constructor, and type/scope/thread-capture errors in
+  the workspace tests.
+- `cargo test --no-fail-fast` now compiles the workspace, but does not pass:
+  `ultron-core` has 109 passing and 5 failing tests; `ultron-memory` has 11
+  passing and 1 failing test. Other reported targets passed.
+- Core failures include the daemon-name normalization expectation, a fuzz
+  generator panic on a non-character boundary, two NaN deserialization
+  expectations rejected by serde_json, and the non-finite threshold assertion.
+  The memory failure is the adversarial purge test's assertion that the child
+  process was terminated by a signal.
+- These are runtime behavior/test failures, outside the compiler-only scope.
+  No commit or push was made. Do not report the Rust suite as passing until
+  these failures are addressed and reverified.

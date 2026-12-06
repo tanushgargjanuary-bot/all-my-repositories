@@ -408,10 +408,8 @@ mod tests {
         // probability is exactly that and check the threshold is not crossed (strict `>`).
         let probability = (-SURPRISE_THRESHOLD).exp();
         let alpha = 1.0 - probability;
-        let posterior = BetaPosterior {
-            alpha,
-            beta: probability,
-        };
+        let posterior = BetaPosterior::from_parts(alpha, probability)
+            .expect("the boundary pseudo-counts must be valid");
         let value = surprise(&posterior, false);
         assert!((value - SURPRISE_THRESHOLD).abs() < 1e-9, "got {value}");
         assert!(!exceeds_threshold(value), "the comparison is strict");
