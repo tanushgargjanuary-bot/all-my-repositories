@@ -56,50 +56,63 @@ def parse_messages(output_text):
     return messages
 
 
-def traverse_spans(spans, fixes):
-    """Recursively traverse spans and their children to find MachineApplicable suggestions.
+def _collect_suggestions_from_span(span, fixes):
+    """Extract MachineApplicable suggestions from a single span, then recurse
+    into that span's own `children` (diagnostic children nested inside a span)."""
+    if not isinstance(span, dict):
+        return
+    for suggestion in span.get("suggestions", []):
+        if not isinstance(suggestion, dict):
+            continue
+        if suggestion.get("applicability") == "MachineApplicable":
+            fixes.append({
+                "file_name": span.get("file_name", ""),
+                "byte_start": suggestion.get("byte_start", 0),
+                "byte_end": suggestion.get("byte_end", 0),
+                "suggested_replacement": suggestion.get("suggested_replacement", ""),
+            })
+    _collect_suggestions_from_children(span.get("children", []), fixes)
 
-    rustc nests suggestions inside `spans[].suggestions` and also inside
-    `spans[].children[].spans[].suggestions` (e.g. "consider changing this
-    to be `mut`"). This recurses through both to find every applicable fix.
-    """
-    for span in spans:
-        for suggestion in span.get("suggestions", []):
-            if suggestion.get("applicability") == "MachineApplicable":
-                fixes.append({
-                    "file_name": span.get("file_name", ""),
-                    "byte_start": suggestion.get("byte_start", 0),
-                    "byte_end": suggestion.get("byte_end", 0),
-                    "suggested_replacement": suggestion.get("suggested_replacement", ""),
-                })
-        traverse_children(span.get("children", []), fixes)
 
-
-def traverse_children(children, fixes):
-    """Recursively traverse diagnostic children to find suggestions in their spans."""
+def _collect_suggestions_from_children(children, fixes):
+    """Recursively traverse diagnostic `children` to find suggestions in their
+    spans and grandchildren. rustc nests "consider changing this to be `mut`"
+    style suggestions inside `message.children[].spans[].suggestions`."""
+    if not isinstance(children, list):
+        return
     for child in children:
-        traverse_spans(child.get("spans", []), fixes)
-        traverse_children(child.get("children", []), fixes)
+        if not isinstance(child, dict):
+            continue
+        for span in child.get("spans", []):
+            _collect_suggestions_from_span(span, fixes)
+        _collect_suggestions_from_children(child.get("children", []), fixes)
 
 
 def extract_suggestions(messages):
     """Extract all MachineApplicable suggestions from compiler messages.
 
-    Descends into nested `children` so suggestions like "consider changing
-    this to be `mut`" (which live in children, not primary spans) are found.
+    Descends into `message.children` (and spans' nested children) so
+    suggestions like "consider changing this to be `mut`" are found even when
+    they live inside diagnostic children rather than top-level spans.
     """
     fixes = []
     for msg in messages:
+        if not isinstance(msg, dict):
+            continue
         if msg.get("reason") != "compiler-message":
             continue
         message = msg.get("message", {})
+        # Only process error-level diagnostics
         if isinstance(message, dict) and message.get("level") != "error":
             continue
         # Top-level spans
-        traverse_spans(msg.get("spans", []), fixes)
-        # Message object spans
+        for span in msg.get("spans", []):
+            _collect_suggestions_from_span(span, fixes)
+        # Message object spans + their nested children
         if isinstance(message, dict):
-            traverse_spans(message.get("spans", []), fixes)
+            for span in message.get("spans", []):
+                _collect_suggestions_from_span(span, fixes)
+            _collect_suggestions_from_children(message.get("children", []), fixes)
     return fixes
 
 
@@ -113,19 +126,26 @@ def extract_semicolon_fixes(messages):
     fixes = []
     seen = set()
     for msg in messages:
+        if not isinstance(msg, dict):
+            continue
         if msg.get("reason") != "compiler-message":
             continue
         message = msg.get("message", {})
-        if isinstance(message, dict) and message.get("level") != "error":
+        if not isinstance(message, dict) or message.get("level") != "error":
             continue
         error_text = message.get("message", "")
         if "expected `;`" not in error_text:
             continue
         # Collect candidate spans from all levels
-        candidate_spans = list(msg.get("spans", []))
+        candidate_spans = []
+        for span in msg.get("spans", []):
+            candidate_spans.append(span)
         if isinstance(message, dict):
-            candidate_spans.extend(message.get("spans", []))
+            for span in message.get("spans", []):
+                candidate_spans.append(span)
         for span in candidate_spans:
+            if not isinstance(span, dict):
+                continue
             line_start = span.get("line_start", 0)
             file_name = span.get("file_name", "")
             key = (file_name, line_start)
@@ -159,6 +179,7 @@ def apply_byte_fixes(fixes):
         except (OSError, IOError):
             continue
 
+        # Sort descending by byte_start so earlier positions stay valid
         file_fixes.sort(key=lambda f: f["byte_start"], reverse=True)
         for fix in file_fixes:
             start = fix["byte_start"]
@@ -213,6 +234,8 @@ def apply_semicolon_fixes(fixes):
 def print_errors(messages):
     """Print the raw compiler error JSON so we can see why it's unfixable."""
     for msg in messages:
+        if not isinstance(msg, dict):
+            continue
         if msg.get("reason") == "compiler-message":
             message = msg.get("message", {})
             if isinstance(message, dict) and message.get("level") == "error":
