@@ -87,14 +87,24 @@ impl CdpWorker {
     ///
     /// Returns the target id of the created page.
     pub async fn launch(&mut self) -> Result<String, CdpError> {
-        let (browser, mut handler) = chromiumoxide::Browser::launch(
-            chromiumoxide::browser::BrowserConfig::builder()
-                .headless()
-                .build()
-                .map_err(|e| CdpError::Launch(e.to_string()))?,
-        )
-        .await
-        .map_err(|e| CdpError::Launch(e.to_string()))?;
+        // Chrome refuses to run as root in a Linux container unless its own
+        // sandbox is off, and /dev/shm there is usually too small for normal
+        // shared memory. Both flags fix that container case. `--no-sandbox`
+        // is Linux-only: it weakens the browser's own protection, so it must
+        // not be passed on a desktop (e.g. Windows) launch.
+        let config_builder = chromiumoxide::browser::BrowserConfig::builder()
+            .headless_mode(chromiumoxide::browser::HeadlessMode::True);
+        #[cfg(target_os = "linux")]
+        let config_builder = config_builder.arg("--no-sandbox");
+        let config = config_builder
+            .arg("--disable-dev-shm-usage")
+            .build()
+            .map_err(|e| CdpError::Launch(e.to_string()))?;
+
+        let (browser, mut handler) =
+            chromiumoxide::Browser::launch(config)
+                .await
+                .map_err(|e| CdpError::Launch(e.to_string()))?;
 
         // Spawn the handler task so the browser keeps running.
         tokio::spawn(async move {
