@@ -1,4 +1,7 @@
 pub mod dag;
+// Phase 3 (§3.7): the epistemic engine. Declared here for the same reason as the Phase 1
+// modules -- an undeclared module is unreachable no matter how complete it is.
+pub mod epistemic;
 // Task 012 declares only `src/effect.rs` and its test; unreachable without this line.
 pub mod effect;
 // Task 011 declares only `src/nonce.rs` and its test; the module is unreachable without

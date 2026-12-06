@@ -13,6 +13,7 @@ libc = "0.2"
 cedar-policy = "=4.15.0"
 ed25519-dalek = "=2.2.0"
 prost = "0.12"
+serde = { version = "1", features = ["derive"] }
 sha2 = "=0.10.9"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tracing = "0.1"
