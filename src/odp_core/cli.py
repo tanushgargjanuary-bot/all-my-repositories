@@ -13,7 +13,7 @@ from .config import Settings
 from .diagnostics import configure_logging, log_event
 from .discovery_adapters import GitHubDiscoveryAdapter, LocalFilesystemDiscoveryAdapter
 from .errors import ODPError, ProviderError
-from .github_discovery import GitHubReadOnlyClient, ResponseCache
+from .github_discovery import GitHubReadOnlyClient, ResponseCache, BlobCache
 from .github_writes import GitHubPullRequestAdapter
 from .operations import (create_backup, health_check, restore_backup,
                          verify_backup, consistency_check, resolve_interrupted_action)
@@ -294,6 +294,18 @@ def _response_cache(args, suffix: str = ".http-cache.sqlite3") -> ResponseCache 
     return ResponseCache(path=str(base) + suffix)
 
 
+def _blob_cache(args) -> BlobCache | None:
+    """Content-addressed blob cache for repository inspection.
+
+    Git blobs are immutable, so a tree SHA seen before needs no HTTP request.
+    ``--no-cache`` disables it.
+    """
+    if getattr(args, "no_cache", False):
+        return None
+    base = Path(args.db).expanduser().resolve(strict=False)
+    return BlobCache(path=str(base) + ".blob-cache.sqlite3")
+
+
 def _discover_github(args) -> int:
     token = os.environ.get(args.token_env, "")
     if not token.strip():
@@ -378,7 +390,8 @@ def _inspect_github(args) -> int:
     ):
         raise ValueError("--revision must be a full immutable Git commit SHA")
     client = GitHubReadOnlyClient(token, {full_name}, timeout=args.timeout,
-                                   cache=_response_cache(args))
+                                   cache=_response_cache(args),
+                                   blob_cache=_blob_cache(args))
     if revision is None:
         branch = metadata.get("default_branch")
         if not isinstance(branch, str) or not branch:

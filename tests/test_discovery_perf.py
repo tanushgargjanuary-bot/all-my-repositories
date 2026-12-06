@@ -4,6 +4,7 @@ These assert *behaviour equivalence*, not just speed: the optimised path must
 return byte-identical results to the serial path. A faster wrong answer is not
 an optimisation.
 """
+import base64
 import json
 import threading
 import time
@@ -11,7 +12,7 @@ import unittest
 from urllib.parse import parse_qs, urlparse
 
 from odp_core.github_discovery import (GitHubReadOnlyClient, ResponseCache,
-                                       DiscoveryError)
+                                       BlobCache, DiscoveryError)
 
 
 def page_of(n, count=100, page=1):
@@ -175,3 +176,119 @@ class SafetyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------- OPT-1 / OPT-2
+
+def git_sha(body: bytes) -> str:
+    import hashlib
+    h = hashlib.sha1()
+    h.update(b"blob " + str(len(body)).encode() + b"\x00")
+    h.update(body)
+    return h.hexdigest()
+
+
+class LastPagePlanningTests(unittest.TestCase):
+    """rel="last" lets the client know the page count instead of guessing."""
+
+    def test_last_link_avoids_the_speculative_page(self):
+        class LastTransport:
+            def __init__(self):
+                self.calls = 0
+            def __call__(self, url, headers, timeout):
+                self.calls += 1
+                page = int(parse_qs(urlparse(url).query).get("page", ["1"])[0])
+                if page > 4:
+                    return 200, {}, b"[]"
+                links = []
+                if page < 4:
+                    links.append(f'<https://api.github.com/user/repos?per_page=100'
+                                 f'&page={page + 1}>; rel="next"')
+                links.append('<https://api.github.com/user/repos?per_page=100'
+                             '&page=4>; rel="last"')
+                return 200, {"Link": ", ".join(links)}, \
+                    json.dumps(page_of(page, page=page)).encode()
+        transport = LastTransport()
+        result = GitHubReadOnlyClient("tok", None, transport=transport,
+                                      max_pages=20, max_workers=4).discover()
+        self.assertEqual(result.pages, 4)
+        self.assertEqual(len(result.repositories), 400)
+        # exactly 4 requests: no speculative page 5
+        self.assertEqual(transport.calls, 4)
+
+    def test_rel_last_over_max_pages_still_reports_partial(self):
+        class T:
+            def __call__(self, url, headers, timeout):
+                link = ('<https://api.github.com/user/repos?page=2>; rel="next", '
+                        '<https://api.github.com/user/repos?page=50>; rel="last"')
+                return 200, {"Link": link}, json.dumps(page_of(1)).encode()
+        result = GitHubReadOnlyClient("tok", None, transport=T(), max_pages=3).discover()
+        self.assertTrue(result.partial)
+        self.assertEqual(result.pages, 3)
+
+    def test_rel_link_parsing_handles_absent_and_malformed_headers(self):
+        client = GitHubReadOnlyClient("tok")
+        self.assertIsNone(client._rel_link("", "last"))
+        self.assertIsNone(client._rel_link("garbage", "last"))
+        self.assertEqual(
+            client._rel_link('<https://api.github.com/x?page=9>; rel="last"', "last"),
+            "https://api.github.com/x?page=9")
+        self.assertEqual(client._page_number("https://api.github.com/x?page=9"), 9)
+        self.assertIsNone(client._page_number(None))
+
+
+class BlobCacheTests(unittest.TestCase):
+    """Git blobs are immutable, so a known SHA needs no request at all."""
+
+    def _tree_and_files(self, n=6):
+        files = {f".github/workflows/w{i}.yml": f"name: ci{i}".encode() for i in range(n)}
+        files["README.md"] = b"# hello"
+        tree = {"truncated": False,
+                "tree": [{"path": p, "type": "blob", "mode": "100644",
+                          "size": len(b), "sha": git_sha(b)} for p, b in files.items()]}
+        return tree, files
+
+    def test_second_inspection_makes_only_the_tree_request(self):
+        tree, files = self._tree_and_files()
+        calls = {"n": 0}
+        from urllib.parse import unquote
+        def transport(url, headers, timeout):
+            calls["n"] += 1
+            if "/git/trees/" in url:
+                return 200, {}, json.dumps(tree).encode()
+            path = unquote(url.split("/contents/")[1].split("?")[0])
+            body = files[path]
+            return 200, {}, json.dumps({"type": "file", "encoding": "base64",
+                                        "sha": git_sha(body),
+                                        "content": base64.b64encode(body).decode()}).encode()
+        blob = BlobCache()
+        client = GitHubReadOnlyClient("tok", None, transport=transport, blob_cache=blob)
+        first = client.inspect_repository("o/r", "a" * 40)
+        after_cold = calls["n"]
+        second = client.inspect_repository("o/r", "b" * 40)
+        self.assertEqual(calls["n"] - after_cold, 1)          # tree only
+        self.assertEqual({k: v["content"] for k, v in first["files"].items()},
+                         {k: v["content"] for k, v in second["files"].items()})
+
+    def test_corrupted_cache_entry_is_rejected_not_served(self):
+        body = b"# hello"
+        sha = git_sha(body)
+        cache = BlobCache()
+        cache.put(sha, body)
+        self.assertEqual(cache.get(sha), body)
+        cache._memory[sha] = (b"EVIL", 4)          # simulate tampering / bit rot
+        self.assertIsNone(cache.get(sha))
+        self.assertGreaterEqual(cache.stats["corrupt"], 1)
+
+    def test_blob_entries_are_shared_across_repositories(self):
+        body = b"shared content"
+        sha = git_sha(body)
+        cache = BlobCache()
+        cache.put(sha, body)
+        # keyed by SHA alone, so a different repo with the same blob hits the cache
+        self.assertEqual(cache.get(sha), body)
+
+    def test_blob_cache_verification_rejects_a_wrong_key(self):
+        cache = BlobCache()
+        cache.put(git_sha(b"real"), b"impostor")
+        self.assertIsNone(cache.get(git_sha(b"real")))

@@ -118,6 +118,99 @@ class ResponseCache:
                     "persistent": 1 if self._db is not None else 0}
 
 
+class BlobCache:
+    """Content-addressed cache for Git blob contents.
+
+    Git blobs are immutable: a blob's SHA *is* the hash of its bytes, so the same
+    SHA anywhere in any repository at any commit means the same content. The tree
+    response already contains each file's blob SHA, so a cached SHA means **zero
+    HTTP requests** for that file -- cheaper than an ETag, which still costs a
+    round trip.
+
+    Verification: a cached entry is re-hashed on read and treated as a miss if the
+    digest does not match the key, so a corrupted or tampered cache can never
+    return wrong content. Entries are keyed by SHA alone, which is why this shares
+    content across repositories and commits for free.
+
+    Confidentiality: like ResponseCache this can hold private source in plaintext.
+    It lives in memory unless a path is supplied.
+    """
+
+    SCHEMA = ("CREATE TABLE IF NOT EXISTS blob_cache ("
+              "sha TEXT PRIMARY KEY, body BLOB NOT NULL, stored_at REAL NOT NULL)")
+
+    def __init__(self, path: str | None = None, max_bytes: int = 64 * 1024 * 1024):
+        self._lock = threading.Lock()
+        self._memory: dict[str, tuple[bytes, int]] = {}   # sha -> (body, size)
+        self._bytes = 0
+        self._max_bytes = max_bytes
+        self._db = None
+        self.stats = {"hits": 0, "misses": 0, "corrupt": 0}
+        if path is not None:
+            self._db = sqlite3.connect(path, check_same_thread=False)
+            self._db.execute(self.SCHEMA)
+            self._db.commit()
+
+    @staticmethod
+    def _verify(sha: str, body: bytes) -> bool:
+        """A blob's SHA-1 is the hash of b"blob <len>\\0" + content."""
+        h = __import__("hashlib").sha1()
+        h.update(b"blob " + str(len(body)).encode() + b"\x00")
+        h.update(body)
+        return h.hexdigest() == sha
+
+    def get(self, sha: str) -> bytes | None:
+        with self._lock:
+            hit = self._memory.get(sha)
+            if hit is not None:
+                body = hit[0]
+                if self._verify(sha, body):
+                    self.stats["hits"] += 1
+                    return body
+                self.stats["corrupt"] += 1
+                del self._memory[sha]
+                return None
+            if self._db is None:
+                self.stats["misses"] += 1
+                return None
+            row = self._db.execute(
+                "SELECT body FROM blob_cache WHERE sha = ?", (sha,)).fetchone()
+        if row is None:
+            self.stats["misses"] += 1
+            return None
+        body = row[0]
+        if not self._verify(sha, body):
+            self.stats["corrupt"] += 1
+            return None
+        self.put(sha, body)
+        self.stats["hits"] += 1
+        return body
+
+    def put(self, sha: str, body: bytes) -> None:
+        if len(body) > self._max_bytes:
+            return
+        with self._lock:
+            if sha in self._memory:
+                return
+            # simple bound: evict oldest insertions when over budget
+            while self._bytes + len(body) > self._max_bytes and self._memory:
+                oldest = next(iter(self._memory))
+                self._bytes -= len(self._memory.pop(oldest)[0])
+            self._memory[sha] = (body, len(body))
+            self._bytes += len(body)
+            if self._db is not None:
+                self._db.execute(
+                    "INSERT OR REPLACE INTO blob_cache (sha, body, stored_at) "
+                    "VALUES (?, ?, ?)", (sha, body, time.time()))
+                self._db.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
+
+
 @dataclass(frozen=True, slots=True)
 class DiscoveryResult:
     repositories: tuple[dict[str, Any], ...]
@@ -131,6 +224,7 @@ class GitHubReadOnlyClient:
                  transport: Callable[[str, dict[str, str], int], tuple[int, dict[str, str], bytes]] | None = None,
                  max_pages: int = 10, timeout: int = 10,
                  cache: "ResponseCache | None" = None,
+                 blob_cache: "BlobCache | None" = None,
                  max_workers: int = 4):
         if not token or not token.strip():
             raise ValueError("a read-only GitHub token is required")
@@ -149,6 +243,7 @@ class GitHubReadOnlyClient:
             raise ValueError("max_workers must be between 1 and 8")
         self._max_workers = max_workers
         self._cache = cache
+        self._blob_cache = blob_cache
         self.last_pages = 0
         self.stats = {"requests": 0, "cache_hits": 0, "not_modified": 0}
 
@@ -249,13 +344,38 @@ class GitHubReadOnlyClient:
         raise RateLimitError("GitHub rate limit reached")
 
     @staticmethod
-    def _next_link(link_header: str) -> str | None:
+    def _rel_link(link_header: str, rel: str) -> str | None:
+        """Extract one RFC 5988 relation from a Link header.
+
+        GitHub sends ``rel="last"`` alongside ``rel="next"`` on the first page, which
+        tells us the exact page count up front. Without it we had to speculate past the
+        end of the list and pay for an empty page on every run.
+        """
+        if not link_header:
+            return None
+        needle = f'rel="{rel}"'
         for item in link_header.split(","):
-            if 'rel="next"' in item:
+            if needle in item:
                 left = item.find("<")
                 right = item.find(">", left + 1)
                 if left >= 0 and right > left:
                     return item[left + 1:right]
+        return None
+
+    @staticmethod
+    def _next_link(link_header: str) -> str | None:
+        return GitHubReadOnlyClient._rel_link(link_header, "next")
+
+    @staticmethod
+    def _page_number(url: str | None) -> int | None:
+        if not url:
+            return None
+        for part in urlparse(url).query.split("&"):
+            if part.startswith("page="):
+                try:
+                    return int(part[5:])
+                except ValueError:
+                    return None
         return None
 
 
@@ -283,7 +403,22 @@ class GitHubReadOnlyClient:
             raise DiscoveryError("repository tree exceeds the configured entry limit")
         from .portfolio_workflows import inspect_repository_tree
 
+        # The tree already gave us each file's blob SHA. Git blobs are immutable and
+        # content-addressed, so a SHA we have seen before needs no HTTP request at all.
+        blob_sha = {entry["path"]: entry["sha"] for entry in payload["tree"]
+                    if isinstance(entry, dict) and entry.get("type") == "blob"
+                    and isinstance(entry.get("path"), str) and isinstance(entry.get("sha"), str)}
+
         def read_file(path: str) -> str:
+            sha = blob_sha.get(path)
+            if self._blob_cache is not None and sha:
+                cached = self._blob_cache.get(sha)
+                if cached is not None:
+                    try:
+                        return cached.decode("utf-8")
+                    except UnicodeDecodeError as exc:
+                        raise DiscoveryError(
+                            "selected repository file is not valid UTF-8 text") from exc
             url = (API_ROOT + "/repos/" + quote(owner, safe="") + "/" +
                    quote(name, safe="") + "/contents/" + quote(path, safe="/") +
                    "?ref=" + quote(revision, safe=""))
@@ -294,8 +429,15 @@ class GitHubReadOnlyClient:
                 raise DiscoveryError("selected repository file is not returned as base64 text")
             try:
                 raw = base64.b64decode(item["content"], validate=False)
+            except ValueError as exc:
+                raise DiscoveryError("selected repository file is not returned as base64 text") from exc
+            if self._blob_cache is not None:
+                # prefer the server's SHA; the tree SHA should match, but the
+                # response is authoritative for the bytes we actually received
+                self._blob_cache.put(str(item.get("sha") or sha or ""), raw)
+            try:
                 return raw.decode("utf-8")
-            except (ValueError, UnicodeDecodeError) as exc:
+            except UnicodeDecodeError as exc:
                 raise DiscoveryError("selected repository file is not valid UTF-8 text") from exc
 
         try:
@@ -350,6 +492,40 @@ class GitHubReadOnlyClient:
         pages: list[list[Any]] = [self._as_page(payload)]
         visited = 1
 
+        # If the server told us the last page, plan exactly that many and never
+        # speculate past the end. This removes one full-price request per run.
+        last_page = self._page_number(self._rel_link(headers.get("Link", ""), "last"))
+        if last_page is not None and last_page > 1:
+            if last_page > self._max_pages:
+                warnings.append("page limit reached; inventory may be incomplete")
+                partial = True
+                last_page = self._max_pages
+            planned = max(0, last_page - 1)
+            remaining_budget = planned
+            cursor = 1
+            while remaining_budget > 0:
+                wave = min(self._max_workers, remaining_budget)
+                targets = [self._link_for_page(first_url, cursor + i + 1)
+                           for i in range(wave)]
+                results = self._fetch_pages(targets)
+                stop = False
+                for payload_i, _headers_i, error in results:
+                    if error is not None:
+                        warnings.append(error)
+                        partial = True
+                        stop = True
+                        break
+                    pages.append(self._as_page(payload_i))
+                    visited += 1
+                    cursor += 1
+                    remaining_budget -= 1
+                if stop:
+                    break
+            self.last_pages = len(pages)
+            return self._collect(found, pages, warnings, partial)
+
+
+
         while True:
             next_url = self._next_link(headers.get("Link", ""))
             if not next_url:
@@ -403,6 +579,10 @@ class GitHubReadOnlyClient:
             if stop:
                 break
 
+        return self._collect(found, pages, warnings, partial)
+
+    def _collect(self, found: dict[str, dict[str, Any]], pages: list[list[Any]],
+                 warnings: list[str], partial: bool) -> DiscoveryResult:
         for entries in pages:
             for repo in entries:
                 if not isinstance(repo, dict):
