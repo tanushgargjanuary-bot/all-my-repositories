@@ -25,3 +25,7 @@ docs/prototypes/P1_bpma/*.sqlite
 docs/prototypes/P1_bpma/checkpoints/
 docs/prototypes/P1_bpma/__pycache__/
 docs/prototypes/P3_bpftime/*.o
+
+# ETag response cache (discovery performance); safe to delete, never holds a token
+docs/prototypes/**/*.http-cache.sqlite3
+*.http-cache.sqlite3

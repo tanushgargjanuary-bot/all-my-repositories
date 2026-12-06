@@ -7,7 +7,10 @@ downloads source, creates refs, opens PRs or writes to GitHub.
 from __future__ import annotations
 
 import base64
+import http.client
 import json
+import sqlite3
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -16,6 +19,11 @@ from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
 from .errors import ProviderError
+
+# One keep-alive connection per thread. urllib opens a fresh TLS connection for
+# every request, which costs a full handshake (~100 ms) before the first byte of
+# a 200 ms API call. Reusing the connection removes that handshake entirely.
+_THREAD_STATE = threading.local()
 
 
 API_ROOT = "https://api.github.com"
@@ -29,6 +37,87 @@ class RateLimitError(DiscoveryError):
     pass
 
 
+class ResponseCache:
+    """ETag cache for GitHub GET responses.
+
+    Why this is the largest win: GitHub charges an unchanged page against the
+    hourly quota unless the request is conditional. Sending ``If-None-Match``
+    with the stored ETag turns a re-fetch into a ``304 Not Modified`` with an
+    empty body -- no quota spent, no bandwidth, so a repeat sweep is nearly free.
+
+    Confidentiality: the in-memory cache disappears with the process. The
+    optional SQLite backend persists responses, which means **private repository
+    metadata is written to disk in plaintext**, so it is opt-in and must only be
+    pointed at a path the caller already protects. Nothing here stores a token.
+    """
+
+    SCHEMA = ("CREATE TABLE IF NOT EXISTS http_cache ("
+              "url TEXT PRIMARY KEY, etag TEXT NOT NULL, "
+              "body BLOB NOT NULL, headers TEXT NOT NULL DEFAULT '{}', "
+              "stored_at REAL NOT NULL)")
+
+    def __init__(self, path: str | None = None, ttl: float = 900.0):
+        self._ttl = ttl
+        self._lock = threading.Lock()
+        self._memory: dict[str, tuple[str, bytes, dict, float]] = {}
+        self._db = None
+        if path is not None:
+            self._db = sqlite3.connect(path, check_same_thread=False)
+            self._db.execute(self.SCHEMA)
+            self._db.commit()
+
+    def get(self, url: str) -> tuple[str, bytes, dict] | None:
+        now = time.monotonic()
+        with self._lock:
+            hit = self._memory.get(url)
+            if hit is not None:
+                etag, body, headers, stored = hit
+                if now - stored <= self._ttl:
+                    return etag, body, headers
+                del self._memory[url]
+            if self._db is None:
+                return None
+            row = self._db.execute(
+                "SELECT etag, body, headers, stored_at FROM http_cache WHERE url = ?",
+                (url,)).fetchone()
+        if row is None:
+            return None
+        etag, body, raw_headers, stored = row
+        if now - float(stored) > self._ttl:
+            return None
+        try:
+            headers = json.loads(raw_headers or "{}")
+        except (TypeError, ValueError):
+            headers = {}
+        with self._lock:
+            self._memory[url] = (etag, body, headers, float(stored))
+        return etag, body, headers
+
+    def put(self, url: str, etag: str, body: bytes,
+            headers: dict[str, str] | None = None) -> None:
+        now = time.monotonic()
+        headers = headers or {}
+        with self._lock:
+            self._memory[url] = (etag, body, headers, now)
+            if self._db is not None:
+                self._db.execute(
+                    "INSERT OR REPLACE INTO http_cache "
+                    "(url, etag, body, headers, stored_at) VALUES (?, ?, ?, ?, ?)",
+                    (url, etag, body, json.dumps(headers), now))
+                self._db.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
+
+    def stats(self) -> dict[str, int]:
+        with self._lock:
+            return {"memory_entries": len(self._memory),
+                    "persistent": 1 if self._db is not None else 0}
+
+
 @dataclass(frozen=True, slots=True)
 class DiscoveryResult:
     repositories: tuple[dict[str, Any], ...]
@@ -40,7 +129,9 @@ class DiscoveryResult:
 class GitHubReadOnlyClient:
     def __init__(self, token: str, allowlist: set[str] | None = None, *,
                  transport: Callable[[str, dict[str, str], int], tuple[int, dict[str, str], bytes]] | None = None,
-                 max_pages: int = 10, timeout: int = 10):
+                 max_pages: int = 10, timeout: int = 10,
+                 cache: "ResponseCache | None" = None,
+                 max_workers: int = 4):
         if not token or not token.strip():
             raise ValueError("a read-only GitHub token is required")
         if allowlist is not None and (not allowlist or any(not self._valid_full_name(x) for x in allowlist)):
@@ -52,7 +143,14 @@ class GitHubReadOnlyClient:
         self._transport = transport or self._http_get
         self._max_pages = max_pages
         self._timeout = timeout
+        # Concurrency is capped low on purpose. GitHub's secondary rate limits
+        # punish bursts, so 4 in flight finishes ~4x sooner without tripping them.
+        if not 1 <= max_workers <= 8:
+            raise ValueError("max_workers must be between 1 and 8")
+        self._max_workers = max_workers
+        self._cache = cache
         self.last_pages = 0
+        self.stats = {"requests": 0, "cache_hits": 0, "not_modified": 0}
 
     @staticmethod
     def _valid_full_name(value: str) -> bool:
@@ -60,14 +158,40 @@ class GitHubReadOnlyClient:
         return len(parts) == 2 and all(p and p not in {".", ".."} for p in parts)
 
     def _http_get(self, url: str, headers: dict[str, str], timeout: int):
-        req = Request(url, headers=headers, method="GET")
+        """GET with a reused keep-alive connection.
+
+        Falls back to urllib if the pooled connection is rejected, so a proxy or
+        an unusual environment degrades to the old behaviour instead of failing.
+        """
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or parsed.hostname != "api.github.com":
+            raise DiscoveryError("refused non-GitHub API URL")
+        conn = getattr(_THREAD_STATE, "conn", None)
         try:
-            with urlopen(req, timeout=timeout) as response:
-                return response.status, dict(response.headers), response.read()
-        except HTTPError as exc:
-            return exc.code, dict(exc.headers), exc.read()
-        except URLError as exc:
-            raise DiscoveryError("GitHub network request failed") from exc
+            if conn is None:
+                conn = http.client.HTTPSConnection(parsed.hostname, timeout=timeout)
+                _THREAD_STATE.conn = conn
+            path = parsed.path + (("?" + parsed.query) if parsed.query else "")
+            conn.request("GET", path, headers=headers)
+            response = conn.getresponse()
+            body = response.read()
+            return response.status, {k: v for k, v in response.getheaders()}, body
+        except (http.client.HTTPException, OSError, URLError) as exc:
+            try:
+                if conn is not None:
+                    conn.close()
+            except Exception:
+                pass
+            _THREAD_STATE.conn = None
+            # one retry on a fresh connection before giving up
+            try:
+                with urlopen(Request(url, headers=headers, method="GET"),
+                             timeout=timeout) as response:
+                    return response.status, dict(response.headers), response.read()
+            except HTTPError as http_exc:
+                return http_exc.code, dict(http_exc.headers), http_exc.read()
+            except URLError:
+                raise DiscoveryError("GitHub network request failed") from exc
 
     def _get_json(self, url: str) -> tuple[Any, dict[str, str]]:
         parsed = urlparse(url)
@@ -76,13 +200,35 @@ class GitHubReadOnlyClient:
         headers = {"Accept": "application/vnd.github+json",
                    "X-GitHub-Api-Version": "2022-11-28",
                    "Authorization": "Bearer " + self._token}
+        cached = self._cache.get(url) if self._cache is not None else None
+        if cached is not None:
+            etag, cached_body, cached_headers = cached
+            headers["If-None-Match"] = etag
         for attempt in range(3):
+            self.stats["requests"] += 1
             status, response_headers, body = self._transport(url, headers, self._timeout)
+            if status == 304 and cached is not None:
+                # Unchanged since the stored copy: no quota was spent. The body and
+                # the headers both come from the cache -- crucially the Link header,
+                # without which pagination would stop after the first page.
+                try:
+                    self.stats["not_modified"] += 1
+                    self.stats["cache_hits"] += 1
+                    merged = dict(cached_headers)
+                    merged.update(response_headers)   # live headers win when present
+                    return json.loads(cached_body.decode("utf-8")), merged
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise DiscoveryError("cached GitHub response is invalid JSON") from exc
             if status == 200:
                 try:
-                    return json.loads(body.decode("utf-8")), response_headers
+                    payload = json.loads(body.decode("utf-8"))
                 except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                     raise DiscoveryError("GitHub returned invalid JSON") from exc
+                if self._cache is not None:
+                    etag = response_headers.get("ETag") or response_headers.get("etag")
+                    if etag:
+                        self._cache.put(url, etag, body, response_headers)
+                return payload, response_headers
             if status in (403, 429):
                 remaining = response_headers.get("X-RateLimit-Remaining")
                 retry_after = response_headers.get("Retry-After")
@@ -176,22 +322,89 @@ class GitHubReadOnlyClient:
         return sha.lower()
 
     def discover(self) -> DiscoveryResult:
-        url = API_ROOT + "/user/repos?per_page=100&sort=updated&direction=desc"
+        """List every repository visible to the token.
+
+        The old implementation waited for page N before requesting N+1, so a
+        12-page sweep cost 12 sequential round-trips of ~200 ms each.
+
+        GitHub's Link header only reveals the *next* page, so the number of pages
+        is not known up front. Strategy: fetch page 1 alone (that is unavoidable),
+        then speculatively fetch a wave of the following pages concurrently. Any
+        page past the real end returns an empty list, so surplus requests are
+        wasted but harmless. Pages are merged in ascending order and the results
+        are identical to the serial version.
+
+        ``max_workers=1`` keeps the original strictly-serial behaviour.
+        """
+        first_url = API_ROOT + "/user/repos?per_page=100&sort=updated&direction=desc"
         found: dict[str, dict[str, Any]] = {}
         warnings: list[str] = []
         partial = False
-        pages = 0
-        for page in range(self._max_pages):
-            try:
-                payload, headers = self._get_json(url)
-            except RateLimitError as exc:
-                warnings.append(str(exc))
+
+        try:
+            payload, headers = self._get_json(first_url)
+        except RateLimitError as exc:
+            self.last_pages = 0
+            return DiscoveryResult((), True, (str(exc),), 0)
+
+        pages: list[list[Any]] = [self._as_page(payload)]
+        visited = 1
+
+        while True:
+            next_url = self._next_link(headers.get("Link", ""))
+            if not next_url:
+                break
+            parsed = urlparse(next_url)
+            if (parsed.scheme != "https" or parsed.hostname != "api.github.com"
+                    or parsed.path != "/user/repos"):
+                raise DiscoveryError(
+                    "refused pagination link outside the GitHub repository-list endpoint")
+            if visited >= self._max_pages:
+                warnings.append("page limit reached; inventory may be incomplete")
                 partial = True
                 break
-            pages += 1
-            if not isinstance(payload, list):
-                raise DiscoveryError("unexpected repository-list response")
-            for repo in payload:
+
+            remaining = self._max_pages - visited
+            wave = min(self._max_workers, remaining)
+            if wave <= 1:
+                # strictly serial: follow the Link header exactly as before
+                try:
+                    payload, headers = self._get_json(next_url)
+                except RateLimitError as exc:
+                    warnings.append(str(exc))
+                    partial = True
+                    break
+                pages.append(self._as_page(payload))
+                visited += 1
+                # `headers` now describes the page just fetched
+                continue
+
+            # speculative wave: page 1 is known; ask for the next `wave` pages at once
+            targets = [self._link_for_page(first_url, visited + i + 1) for i in range(wave)]
+            results = self._fetch_pages(targets)
+            stop = False
+            for payload_i, headers_i, error in results:
+                if error is not None:
+                    warnings.append(error)
+                    partial = True
+                    stop = True
+                    break
+                visited += 1
+                body = self._as_page(payload_i)
+                if not body:
+                    # past the end: an empty page ends enumeration
+                    stop = True
+                    break
+                pages.append(body)
+                headers = headers_i
+                if not self._next_link(headers_i.get("Link", "")):
+                    stop = True
+                    break
+            if stop:
+                break
+
+        for entries in pages:
+            for repo in entries:
                 if not isinstance(repo, dict):
                     warnings.append("skipped malformed repository entry")
                     partial = True
@@ -219,16 +432,36 @@ class GitHubReadOnlyClient:
                     "description": repo.get("description"),
                     "owner": (repo.get("owner") or {}).get("login"),
                 }
-            next_url = self._next_link(headers.get("Link", ""))
-            if not next_url:
-                break
-            parsed = urlparse(next_url)
-            if parsed.scheme != "https" or parsed.hostname != "api.github.com" or parsed.path != "/user/repos":
-                raise DiscoveryError("refused pagination link outside the GitHub repository-list endpoint")
-            if page == self._max_pages - 1:
-                warnings.append("page limit reached; inventory may be incomplete")
-                partial = True
-                break
-            url = next_url
-        self.last_pages = pages
-        return DiscoveryResult(tuple(found[k] for k in sorted(found)), partial, tuple(warnings), pages)
+
+        self.last_pages = len(pages)
+        return DiscoveryResult(tuple(found[k] for k in sorted(found)), partial,
+                               tuple(warnings), self.last_pages)
+
+    @staticmethod
+    def _as_page(payload: Any) -> list[Any]:
+        if not isinstance(payload, list):
+            raise DiscoveryError("unexpected repository-list response")
+        return payload
+
+    def _fetch_pages(self, urls: list[str]):
+        """Fetch several pages concurrently, preserving order."""
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(self._max_workers, len(urls))) as pool:
+            return list(pool.map(self._safe_page, urls))
+
+    @staticmethod
+    def _link_for_page(first_url: str, page: int) -> str:
+        base, _, query = first_url.partition("?")
+        params = [p for p in query.split("&") if p and not p.startswith("page=")]
+        params.append("page=" + str(page))
+        return base + "?" + "&".join(params)
+
+    def _safe_page(self, url: str):
+        """Fetch one page, capturing rate-limit failures as data, not exceptions."""
+        try:
+            payload, headers = self._get_json(url)
+            return payload, headers, None
+        except RateLimitError as exc:
+            return None, {}, str(exc)
+        except DiscoveryError as exc:
+            return None, {}, str(exc)
