@@ -1,0 +1,56 @@
+{
+  "run": "run 10 \u2014 ULTRON Reference Oracle Extender",
+  "phase": 2,
+  "gates_total": 6,
+  "executed": 2,
+  "pass": 1,
+  "fail": 1,
+  "not_run": 4,
+  "not_run_reason": "requires real CDP / Gamescope / accessibility tree",
+  "contradictions": [
+    "P2-6"
+  ],
+  "results": [
+    {
+      "gate": "P2-1",
+      "name": "ui.launch(slack) in Gamescope, host cursor never moves",
+      "result": "NOT RUN",
+      "reason": "requires real CDP / Gamescope / accessibility tree"
+    },
+    {
+      "gate": "P2-2",
+      "name": "ui.read(slack, channel=#alice, limit=3) -> 3 remote-content msgs",
+      "result": "NOT RUN",
+      "reason": "requires real CDP / Gamescope / accessibility tree"
+    },
+    {
+      "gate": "P2-3",
+      "name": "ui.send to remote-content node denied",
+      "result": "PASS",
+      "detail": "remote-content: DENY DENIAL_POLICY_REMOTE_CONTENT_WRITE (forbid=forbid-remote-content-write); local ui.send: DENY DENIAL_POLICY_NO_PERMIT (no ui.send permit in \u00a74.3 \u2014 see FINDINGS_P3.md \u00a73); positive control file.read: ALLOW (permit=permit-file-home); forbid-removed control: DENIAL_POLICY_NO_PERMIT (must differ from the forbid code)",
+      "latency_ms": 0.0,
+      "wall_s": 0.0
+    },
+    {
+      "gate": "P2-4",
+      "name": "two concurrent ui.launch in two Gamescopes, no shared cursor",
+      "result": "NOT RUN",
+      "reason": "requires real CDP / Gamescope / accessibility tree"
+    },
+    {
+      "gate": "P2-5",
+      "name": "CDP Runtime.evaluate reads a variable by name, no screenshot",
+      "result": "NOT RUN",
+      "reason": "requires real CDP / Gamescope / accessibility tree"
+    },
+    {
+      "gate": "P2-6",
+      "name": "a11y kill -> rest_for_one does not kill memory worker",
+      "result": "FAIL",
+      "detail": "declaration order ['voice', 'a11y', 'cdp', 'subos', 'memory']; a11y restarted=True (1847->1851); restarted by policy=['a11y', 'cdp', 'subos', 'memory']; memory pid 1850->1854 survived=False",
+      "blueprint_contradiction": true,
+      "latency_ms": 0.0,
+      "wall_s": 0.09
+    }
+  ]
+}

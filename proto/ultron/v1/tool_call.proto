@@ -1,0 +1,176 @@
+// DRAFT - transcribed from §4.1, pending human review
+// F2 (v1.4 FINAL): `rationale`, `dag_node_id`, `parent_intent_id` are `optional` so that
+// explicit-absent differs from explicit-empty in the canonical encoding.
+//
+// Transcribed from docs/BLUEPRINT.v1.2.proposed.md §4.1 (UltronToolCall) and §4.2
+// (UltronToolResult). Contents are NOT [VERIFIED]: this file is a first draft of a
+// contract that has never been compiled. Two messages referenced by §2.2 and §2.8 are
+// not specified in the blueprint beyond their field names; they are included as
+// placeholders and marked TODO-UNSPECIFIED so the gap is visible rather than implied.
+//
+// Wire-compatibility rule (§4.1): prost (Rust) and protobuf (Python) must produce
+// byte-identical canonical bytes. Nothing in this file may use `map<>`, `float`, or
+// implicit field presence on a signed message.
+
+syntax = "proto3";
+
+package ultron.v1;
+
+// ---------------------------------------------------------------- §4.1 tool calls
+
+message UltronToolCall {
+  Intent intent = 1;
+  CapabilityProof proof = 2;
+  EffectCommitment effect = 3;
+  bytes nonce = 4;              // 16 bytes, CSPRNG
+  int64 timestamp_ns = 5;       // CLOCK_MONOTONIC
+  string schema_version = 6;    // "ultron.v1"
+}
+
+message Intent {
+  string tool_name = 1;
+  string resource_uri = 2;
+  bytes arguments_hash = 3;
+  Provenance provenance = 4;
+  // F2 (v1.4): explicit presence. proto3 implicit presence makes "absent" and
+  // "empty string" serialize identically, which silently removes these three fields
+  // from the parity spike's variant space (S2) and from the signed byte stream.
+  optional string rationale = 5;
+  optional string dag_node_id = 6;
+  optional string parent_intent_id = 7;
+}
+
+enum Provenance {
+  PROVENANCE_UNSPECIFIED = 0;
+  PROVENANCE_USER_TYPED = 1;
+  PROVENANCE_APP_RENDERED = 2;
+  PROVENANCE_REMOTE_CONTENT = 3;
+  PROVENANCE_SYSTEM_NOTIFICATION = 4;
+  PROVENANCE_EPISTEMIC_INVESTIGATION = 5;
+}
+
+message CapabilityProof {
+  bytes issuer_public_key = 1;    // Ed25519, 32 bytes (== ULTRON_ORCH_PUBKEY)
+  bytes signature = 2;
+  bytes policy_hash = 3;          // SHA-256 of Cedar bundle
+  repeated bytes attenuation = 4; // reserved (Phase 4)
+}
+
+message EffectCommitment {
+  bytes pre_state_hash = 1;
+  bytes post_state_hash = 2;
+  SyscallClass syscall_class = 3;
+  string effectuation_tier = 4;   // "T0".."T4"
+  int64 estimated_duration_ns = 5;
+}
+
+enum SyscallClass {
+  SYSCALL_CLASS_UNSPECIFIED = 0;
+  SYSCALL_CLASS_READ = 1;
+  SYSCALL_CLASS_WRITE = 2;
+  SYSCALL_CLASS_EXEC = 3;
+  SYSCALL_CLASS_NETWORK = 4;
+  SYSCALL_CLASS_INPUT = 5;
+}
+
+// -------------------------------------------------------------- §4.2 tool results
+
+message UltronToolResult {
+  string dag_node_id = 1;
+  bytes nonce = 2;
+  Outcome outcome = 3;
+  bytes actual_post_state_hash = 4;
+  DenialReason denial_reason = 5;    // enum, not string (§4.2 taxonomy rule)
+  int64 duration_ns = 6;
+  bytes result_payload_hash = 7;
+}
+
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_ALLOWED = 1;
+  OUTCOME_DENIED = 2;
+  OUTCOME_FAILED = 3;
+  OUTCOME_VOICE_TRANSCRIPT = 4;
+}
+
+enum DenialReason {
+  DENIAL_UNSPECIFIED = 0;
+  DENIAL_POLICY_REMOTE_CONTENT_WRITE = 1;
+  DENIAL_POLICY_CREDENTIAL_PATH = 2;
+  DENIAL_POLICY_APP_NOT_ALLOWED = 3;
+  DENIAL_POLICY_PROVENANCE_MISMATCH = 4;
+  DENIAL_PROOF_STALE_NONCE = 5;
+  DENIAL_PROOF_BAD_SIGNATURE = 6;
+  DENIAL_PROOF_POLICY_HASH_MISMATCH = 7;
+  DENIAL_EFFECT_PRE_HASH_MISMATCH = 8;
+  DENIAL_EFFECT_POST_HASH_MISMATCH = 9;
+  DENIAL_LEASE_STALE = 10;
+  DENIAL_LEASE_HELD = 11;
+  FAILED_WORKER_CRASH = 20;
+  FAILED_WORKER_TIMEOUT = 21;
+  FAILED_WORKER_OOM = 22;
+  FAILED_WORKER_UNRESPONSIVE = 23;
+}
+
+// ------------------------------------------------- §2.2 CONTROL frame payload (partial)
+//
+// §2.2 says the CONTROL frame carries `WorkerControl` and that the tensor ack is a
+// CONTROL frame with an `ack_offset`. v1.2 (§2.2, P1) adds a slab `generation`, which is
+// not in the v1.1 text. The rest of WorkerControl is not specified anywhere in the
+// blueprint: TODO-UNSPECIFIED. Only the fields the document implies are declared here.
+
+message WorkerControl {
+  WorkerControlKind kind = 1;
+  // Tensor slab ack (§2.2 P1). Valid only when kind == WORKER_CONTROL_KIND_TENSOR_ACK.
+  uint64 ack_offset = 2;
+  uint64 ack_generation = 3;
+  // Worker readiness (§2.2 ring lifecycle step 4).
+  bool ready = 4;
+}
+
+enum WorkerControlKind {
+  WORKER_CONTROL_KIND_UNSPECIFIED = 0;
+  WORKER_CONTROL_KIND_READY = 1;
+  WORKER_CONTROL_KIND_TENSOR_ACK = 2;
+  WORKER_CONTROL_KIND_SHUTDOWN = 3;
+}
+
+// ------------------------------------------------- §2.8 telemetry (shape only)
+//
+// §2.8 gives the oneof but not the members' fields: TODO-UNSPECIFIED for each arm.
+// The oneof membership is transcribed exactly.
+
+message TelemetryEvent {
+  int64 ts_ns = 1;
+  oneof kind {
+    DagNodeStarted node_started = 2;
+    DagNodeFinished node_finished = 3;
+    DagCompleted dag_completed = 4;
+    WorkerStateChange worker_state = 5;
+    PolicyDecision policy_decision = 6;
+    EpistemicEvent epistemic = 7;
+    HudPanelUpdate hud_update = 8;
+  }
+}
+
+// TODO-UNSPECIFIED: §2.8 names these types as oneof arms but never defines their fields.
+message DagNodeStarted {}
+message DagNodeFinished {}
+message DagCompleted {}
+message WorkerStateChange {}
+message PolicyDecision {}
+message EpistemicEvent {}
+message HudPanelUpdate {}
+
+// ---------------------------------------------------------------- §2.2 TENSOR frame
+//
+// §2.2 defines TENSOR as `{dlpack_desc, shm_offset, nbytes}` and v1.2 (P1) adds
+// `generation`. It is carried as a frame payload, not as part of a tool call; declared
+// here because P1's ack protocol is unverifiable without it.
+
+message TensorDescriptor {
+  bytes dlpack_desc = 1;
+  uint64 shm_offset = 2;
+  uint64 nbytes = 3;
+  uint64 generation = 4;   // v1.2 (P1): mismatch => frame discarded, never dereferenced
+}

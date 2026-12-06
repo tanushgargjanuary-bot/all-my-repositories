@@ -1,0 +1,24 @@
+P1@100k — split model re-validation
+================================================================
+events            100000
+audit rows        145154
+belief rows       56989 (live projection)
+build time        59.7 s
+
+reconstructions   1000/1000 bit-identical
+replay latency    p50 79.53 ms, p99 169.76 ms
+
+  REJECTED  a SUPERSEDE->SUPPORTS (illegal): SUPPORTS has no ACTIVE target after supersession; active_row_exists=False
+  HANDLED   b CONTRADICT x3 chain merge: one row mutated 3x, projection parity=True
+  REJECTED  c out-of-order timestamp: CHECK constraint failed: valid_to IS NULL OR valid_to >= valid_from
+  REJECTED  d malformed/colliding proposition_hash: UNIQUE constraint failed: beliefs.proposition_hash
+  HANDLED   adversarial - projection parity held: parity=True diffs=[]
+
+crash recovery    100/100 (1 landed before any commit)
+
+peak RSS          343 MB
+
+scaling vs 10k    10k p99 was 9.34 ms; 100k p99 is 169.76 ms (18.2x for 10x events) -> super-linear
+
+VERDICT: FAIL
+  reconstructions 1000/1000 | adversarial 5/5 | crash 100/100 | p99 169.76 ms (<50)

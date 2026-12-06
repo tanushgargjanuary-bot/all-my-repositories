@@ -18,3 +18,10 @@ registry/converted/
 registry/conv*.sqlite3
 *.pkg.tar.gz
 *.pkg.tar.zst
+
+# ULTRON prototype generated artifacts (rebuilt from seed by replay.py)
+docs/prototypes/P1_bpma/*.sqlite
+# checkpoint snapshots: 32 MB of derived binary, rebuilt from seed by checkpoint_test.py
+docs/prototypes/P1_bpma/checkpoints/
+docs/prototypes/P1_bpma/__pycache__/
+docs/prototypes/P3_bpftime/*.o
