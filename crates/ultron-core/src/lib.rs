@@ -5,6 +5,8 @@ pub mod effect;
 // this line. Called out in the commit message as the single deviation.
 pub mod nonce;
 pub mod policy;
+// Task 013 declares only `src/provenance.rs` and its test; unreachable without this line.
+pub mod provenance;
 pub mod signing;
 
 pub use dag::{run_spine, SpineError, SpineResult};
