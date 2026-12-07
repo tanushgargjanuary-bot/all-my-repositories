@@ -7,7 +7,6 @@ members = [
     "crates/ultron-authority",
     "crates/ultron-execution",
     "crates/ultron-supervisor",
-    "crates/ultron-cdp",
 ]
 resolver = "2"
 
