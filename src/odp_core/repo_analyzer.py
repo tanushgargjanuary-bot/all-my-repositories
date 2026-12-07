@@ -128,7 +128,7 @@ def analyze_local_repository(
     file_count = 0
     truncated = False
 
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    for _dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = sorted(d for d in dirnames if d not in _IGNORED_DIRS)
         for fname in filenames:
             file_count += 1

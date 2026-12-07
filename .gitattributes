@@ -1,0 +1,5 @@
+# Windows batch files must keep CRLF: cmd.exe misreads them otherwise.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+# Everything else is normalised, so diffs stay readable.
+* text=auto

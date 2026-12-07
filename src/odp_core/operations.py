@@ -12,11 +12,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping
 
+from .errors import OperationsFailure
+
 _FORMAT_VERSION = 1
 _NAME = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
 
 
-class OperationsError(RuntimeError):
+class OperationsError(OperationsFailure):
     """Raised when an operational action cannot complete safely."""
 
 
@@ -172,13 +174,49 @@ def _rows(path: str | Path, query: str) -> list[dict]:
         raise OperationsError(f"could not inspect database: {database.name}") from exc
 
 
+def _table_names(path: str | Path) -> set[str]:
+    return {r["name"] for r in _rows(path, "SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+def _require_tables(path: str | Path, label: str, required: set[str]) -> None:
+    """Fail with a clear, actionable error instead of a bare sqlite3 message.
+
+    The four stores are written by different modules. A wrong ``--registry-db``
+    path used to surface as ``could not inspect database: registry.db`` with no
+    hint about the missing table. Naming the store and the absent tables makes
+    operator mistakes self-explanatory and keeps the failure inside ODPError.
+    """
+    present = _table_names(path)
+    missing = sorted(required - present)
+    if missing:
+        raise OperationsError(
+            f"{label} database is missing expected tables: {', '.join(missing)}"
+        )
+
+
+# Canonical table per store. Kept next to the check so a schema rename in a
+# store module fails loudly here instead of silently reporting "healthy".
+_REQUIRED_TABLES = {
+    "security": {"resources", "grants"},
+    "registry": {"provider_resources"},
+    "orchestration": {"agents", "tasks", "action_runs", "resource_locks"},
+    "intelligence": {"knowledge_entries", "project_relationships"},
+}
+
+
 def consistency_check(*, security_db: str | Path, registry_db: str | Path,
                       orchestration_db: str | Path, intelligence_db: str | Path) -> dict:
     """Read-only cross-store checks. Reports drift; never repairs or deletes data."""
-    for path in (security_db, registry_db, orchestration_db, intelligence_db):
+    paths = {"security": security_db, "registry": registry_db,
+             "orchestration": orchestration_db, "intelligence": intelligence_db}
+    for label, path in paths.items():
         _integrity(Path(path))
+        _require_tables(path, label, _REQUIRED_TABLES[label])
     findings: list[dict] = []
-    resources = {r["resource_id"] for r in _rows(registry_db, "SELECT resource_id FROM resources")}
+    # The provider-neutral registry stores resources in provider_resources; the
+    # security store keeps its own ``resources`` table. Reads are scoped by store
+    # so an operator mixing up the two flags gets a clear error, not a crash.
+    resources = {r["resource_id"] for r in _rows(registry_db, "SELECT resource_id FROM provider_resources")}
     secured = {r["resource_id"] for r in _rows(security_db, "SELECT resource_id FROM resources")}
     for missing in sorted(resources - secured):
         findings.append({"kind": "resource_missing_security_record", "resource_id": missing})

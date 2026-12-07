@@ -17,6 +17,20 @@ def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _utc_iso(value: datetime) -> str:
+    """Normalise to UTC before serialising.
+
+    Leases are compared inside SQLite with plain text ordering. Serialising an
+    aware datetime with a non-UTC offset (for example ``+14:00``) breaks that
+    ordering: the wall-clock text is later than a UTC instant that is actually
+    in the future, so a live lease is wrongly treated as expired and a second
+    holder can steal it. Always store UTC.
+    """
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError("lease timestamps must be timezone-aware")
+    return value.astimezone(timezone.utc).isoformat()
+
+
 class LeaseManager:
     """Time-bounded, auto-expiring locks so concurrent AI chats never collide or deadlock."""
 
@@ -44,12 +58,15 @@ class LeaseManager:
         ttl_seconds: int = 300,
         now: datetime | None = None,
     ) -> dict[str, Any]:
+        if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int):
+            raise ValueError("ttl_seconds must be an integer")
         if ttl_seconds <= 0 or ttl_seconds > 3600:
             raise ValueError("ttl_seconds must be between 1 and 3600")
         current = now or _now_utc()
+        now_text = _utc_iso(current)
         expires = current + timedelta(seconds=ttl_seconds)
         with closing(sqlite3.connect(self.db_path)) as conn:
-            conn.execute("DELETE FROM agent_leases WHERE expires_at <= ?", (current.isoformat(),))
+            conn.execute("DELETE FROM agent_leases WHERE expires_at <= ?", (now_text,))
             row = conn.execute(
                 "SELECT holder, expires_at FROM agent_leases WHERE resource_id = ?",
                 (resource_id,),
@@ -70,14 +87,14 @@ class LeaseManager:
                     acquired_at = excluded.acquired_at,
                     expires_at = excluded.expires_at
                 """,
-                (resource_id, holder, current.isoformat(), expires.isoformat()),
+                (resource_id, holder, now_text, _utc_iso(expires)),
             )
             conn.commit()
         return {
             "acquired": True,
             "resource_id": resource_id,
             "holder": holder,
-            "expires_at": expires.isoformat(),
+            "expires_at": _utc_iso(expires),
         }
 
     def release_lease(self, resource_id: str, holder: str) -> bool:
@@ -92,7 +109,7 @@ class LeaseManager:
     def list_active_leases(self, *, now: datetime | None = None) -> list[dict[str, str]]:
         current = now or _now_utc()
         with closing(sqlite3.connect(self.db_path)) as conn:
-            conn.execute("DELETE FROM agent_leases WHERE expires_at <= ?", (current.isoformat(),))
+            conn.execute("DELETE FROM agent_leases WHERE expires_at <= ?", (_utc_iso(current),))
             conn.commit()
             rows = conn.execute(
                 "SELECT resource_id, holder, acquired_at, expires_at FROM agent_leases ORDER BY resource_id"

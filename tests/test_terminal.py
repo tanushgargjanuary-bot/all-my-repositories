@@ -37,11 +37,16 @@ class RepositoryTerminalTests(unittest.TestCase):
         term.onecmd("repos demo")
         runner.assert_called_with(["repos-list", "--db", "/tmp/reg.sqlite3", "--query", "demo"])
 
+        # ``repository`` is a positional CLI argument and ``context`` requires
+        # --output; the previous --repo form always failed argparse validation.
         term.onecmd("show owner/demo")
-        runner.assert_called_with(["repos-show", "--db", "/tmp/reg.sqlite3", "--repo", "owner/demo"])
+        runner.assert_called_with(["repos-show", "--db", "/tmp/reg.sqlite3", "owner/demo"])
 
         term.onecmd("context owner/demo")
-        runner.assert_called_with(["context", "--db", "/tmp/reg.sqlite3", "--repo", "owner/demo"])
+        argv = runner.call_args[0][0]
+        self.assertEqual(argv[:3], ["context", "--db", "/tmp/reg.sqlite3"])
+        self.assertIn("owner/demo", argv)
+        self.assertIn("--output", argv)
 
         term.onecmd("tasks")
         runner.assert_called_with(["task-list", "--workflow-db", "/tmp/wf.sqlite3", "--owner", "bob"])

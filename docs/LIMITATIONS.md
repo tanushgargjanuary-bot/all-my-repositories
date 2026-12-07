@@ -70,3 +70,41 @@ Record what is supported, what is not, what evidence exists and what must happen
 - Proposal apply requires a provider adapter with provider-side compare-and-swap. No production GitHub write adapter exists.
 - The audit chain is not immutable against privileged database access. Storage is single-host SQLite.
 - New APIs are not yet exposed through CLI or network service.
+
+## Operational hardening batch after 2026-12-05
+
+- Task transitions are now validated against one declared state graph. Terminal
+  tasks cannot be revived through the store; caller-declared `allowed` sets can
+  only narrow the graph, never widen it.
+- Adapter execution is bounded by `run_with_deadline`. This frees the *calling*
+  thread at the deadline. It cannot kill a hung worker thread, so adapters must
+  still set their own socket timeouts. This is cooperative timeout, not process
+  isolation or a sandbox.
+- `fleet_ops` lease timestamps are stored and compared in UTC. Earlier builds
+  compared caller-local ISO text, which could free a live lease early.
+- Structured JSON diagnostics exist (`odp_core.diagnostics`). They are for
+  diagnosis only. They are not a tamper-proof audit ledger and not a metrics or
+  tracing backend; the hash-chained security stores remain authoritative.
+- The commit gate (`tools/check_secrets.py`) catches known token formats and
+  private keys only. It is not a secret scanner and does not replace provider
+  secret scanning or history rewriting after a leak.
+- `ODP_ENV`/`ODP_LOG_LEVEL`/task limits are applied by the CLI. `odp serve`
+  requires a non-empty `ODP_SERVER_TOKEN` and warns on stdout when serving
+  without auth; it is still a read-only, single-host, local-use server.
+- Still absent: hard sandbox, production identity provider, distributed
+  coordination, metrics/alerting, and a unified task store across modules.
+
+## Approval delegation after 2026-12-05
+
+- Merge, deploy, permission and security-setting changes can run without a fresh
+  per-request approval. This is the owner's decision (ADR 0009), not a bug.
+- The replacement controls are: grant-scoped actions and resources, a merge
+  allowlist that is empty by default, a required lease, required passing checks,
+  and a protected-base-revision guard.
+- **Residual risk:** an allowlisted repository with passing checks can be merged
+  without a human reading the change. The owner cannot review diffs, so tests
+  and the "no checks = reject" rule are now load-bearing.
+- Repository deletion always needs human approval and is never automated.
+- `.deb` analysis is static reading only. It does not prove a package is safe or
+  that it will run; it only reports what the file declares.
+

@@ -16,45 +16,66 @@ on:
           - inspect
           - rollout
 
+permissions:
+  contents: read
+
+# One fleet run at a time: these jobs push branches to other repositories.
+concurrency:
+  group: batch-fleet
+  cancel-in-progress: false
+
 jobs:
   prepare:
+    name: prepare matrix
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
       - id: set-matrix
+        env:
+          REPOS: ${{ inputs.repos }}
         run: |
-          JSON=$(python3 -c 'import json,sys; print(json.dumps([r.strip() for r in sys.argv[1].split(",") if r.strip()]))' "${{ inputs.repos }}")
+          JSON=$(python3 -c 'import json,sys; print(json.dumps([r.strip() for r in sys.argv[1].split(",") if r.strip()]))' "$REPOS")
           echo "matrix=$JSON" >> "$GITHUB_OUTPUT"
 
   run-fleet:
+    name: run fleet batch
+    environment: fleet
     needs: prepare
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # publishes standards to other repos; workflow-hygiene: allow-contents-write
     strategy:
       fail-fast: false
       matrix:
         repo: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           path: control-plane
-      - uses: actions/checkout@v4
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: ${{ matrix.repo }}
           token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
           path: target-repo
-      - uses: actions/setup-python@v5
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.11"
       - name: Run batch action
         env:
           GH_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+          ACTION: ${{ inputs.action }}
+          TARGET_REPO: ${{ matrix.repo }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [ "${{ inputs.action }}" = "inspect" ]; then
+          if [ "$ACTION" = "inspect" ]; then
             PYTHONPATH=control-plane/src python -m odp_core.cli analyze --path target-repo
             PYTHONPATH=control-plane/src python -m odp_core.cli audit-repo --path target-repo
           else
-            cd target-repo
+            cd target-repo || exit 1
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             BRANCH="chore/odp-repo-standards"
@@ -70,10 +91,12 @@ jobs:
             done
             if [ "$CHANGED" -eq 1 ]; then
               git commit -m "chore: add AGENTS.md, dependabot, and pre-commit standards"
-              git push -u origin "$BRANCH" --force
-              PR_URL=$(gh pr create --repo "${{ matrix.repo }}" --head "$BRANCH" \
+              git push -u origin "$BRANCH" --force-with-lease
+              gh pr create --repo "$TARGET_REPO" --head "$BRANCH" \
                 --title "chore: add AGENTS.md, dependabot, and pre-commit standards" \
-                --body "Automated batch rollout from all-my-repositories.")
-              gh pr merge "$PR_URL" --auto --merge || true
+                --body "Automated batch rollout from all-my-repositories. Merge is governed by registry/policy/merge.json and a lease; see tools/promote.py. Reviewed commit: ${SOURCE_COMMIT} Run: ${RUN_URL}" || true
+              # Merging is NOT automatic. See docs/OWNER_GUIDE_DEB_AND_CONTROL.md
+              # and ADR 0009: a PR is merged only by tools/promote.py when the
+              # policy allowlists the repo, a lease is held, and checks passed.
             fi
           fi
