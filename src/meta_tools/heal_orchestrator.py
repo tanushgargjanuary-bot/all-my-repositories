@@ -1,40 +1,35 @@
 #!/usr/bin/env python3
-"""heal_orchestrator.py -- coordinates scan -> fix -> verify cycles.
+"""heal_orchestrator.py -- Advanced scan → fix → verify loop with dashboards.
 
-Orchestrates the self-healing loop:
-  1. Scan a directory tree with bug_scanner.py
-  2. Apply auto-fixes with bug_fixer.py
-  3. Re-scan to confirm remaining findings
-  4. Optionally run cargo build / cargo test to verify fixes compile
+Runs multiple healing cycles. Each cycle:
+  1. Scan with bug_scanner
+  2. Apply fixes with bug_fixer
+  3. Re-scan to confirm
+  4. Optionally run cargo build / cargo test to verify
 
-Designed to be run by the user in their Codespace. All commands are
-self-contained and print summary lines only.
-
-Exit codes:
-  0  no remaining findings, or all findings resolved
-  1  findings remain that require manual review
-  2  verification step (build/test) failed
+Safety:
+  - Stops if a cycle makes no progress
+  - Stops if build/test breaks
+  - Keeps .bak backups for rollback
+  - Writes a JSON report after every cycle
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from .bug_scanner import scan_path, BugReport, BugFinding
-from .bug_fixer import apply_fixes, FixResult
+from .bug_scanner import scan_path, BugReport
+from .bug_fixer import apply_fixes, FixResult, rollback
 
 
 @dataclass
-class HealCycle:
-    """One scan-fix-verify cycle."""
-
+class CycleResult:
     cycle: int
     findings_before: int
     findings_after: int
@@ -42,6 +37,7 @@ class HealCycle:
     remaining: int
     build_ok: Optional[bool] = None
     test_ok: Optional[bool] = None
+    progressed: bool = False
 
     @property
     def resolved(self) -> bool:
@@ -50,14 +46,13 @@ class HealCycle:
 
 @dataclass
 class HealReport:
-    """Complete heal-orchestration report."""
-
     target: str
-    cycles: list[HealCycle] = field(default_factory=list)
+    cycles: list[CycleResult] = field(default_factory=list)
     total_fixes: int = 0
     final_findings: int = 0
     build_ok: Optional[bool] = None
     test_ok: Optional[bool] = None
+    rolled_back: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -71,6 +66,7 @@ class HealReport:
                     "remaining": c.remaining,
                     "build_ok": c.build_ok,
                     "test_ok": c.test_ok,
+                    "progressed": c.progressed,
                     "resolved": c.resolved,
                 }
                 for c in self.cycles
@@ -79,6 +75,7 @@ class HealReport:
             "final_findings": self.final_findings,
             "build_ok": self.build_ok,
             "test_ok": self.test_ok,
+            "rolled_back": self.rolled_back,
         }
 
     def write(self, path: str | Path) -> None:
@@ -87,148 +84,99 @@ class HealReport:
 
 
 # ---------------------------------------------------------------------------
-# Verification steps
+# Verification
 # ---------------------------------------------------------------------------
 
-def run_command(cmd: list[str], cwd: Path | None = None) -> tuple[int, str, str]:
-    """Run a command and return (exit_code, stdout, stderr)."""
+def run_command(cmd: list[str], cwd: Path | None = None,
+                timeout: int = 300) -> tuple[int, str, str]:
     try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(cwd) if cwd else None,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
+        proc = subprocess.run(cmd, cwd=str(cwd) if cwd else None,
+                              capture_output=True, text=True, timeout=timeout)
         return proc.returncode, proc.stdout, proc.stderr
     except subprocess.TimeoutExpired:
-        return -1, "", "command timed out"
+        return -1, "", "timed out"
     except FileNotFoundError:
-        return -1, "", f"command not found: {cmd[0]}"
+        return -1, "", f"not found: {cmd[0]}"
 
 
 def verify_build(workspace: Path) -> bool:
-    """Run cargo build --workspace. Returns True if it succeeds."""
-    # Check for Cargo.toml at workspace root
     if not (workspace / "Cargo.toml").exists():
-        print("    ➖ no Cargo.toml at workspace root, skipping cargo build")
-        return True  # not applicable, not a failure
-
-    code, out, err = run_command(["cargo", "build", "--workspace"], cwd=workspace)
-    if code == 0:
-        print("    ✅ cargo build --workspace: OK")
+        print("    ➖ no Cargo.toml, skipping build")
         return True
-    else:
-        print(f"    ❌ cargo build --workspace: FAILED (exit {code})")
-        # Print only the last few lines of error output
-        err_lines = err.strip().splitlines()[-5:] if err else []
-        for line in err_lines:
-            print(f"       {line[:200]}")
-        return False
+    code, _, err = run_command(["cargo", "build", "--workspace"], cwd=workspace)
+    if code == 0:
+        print("    ✅ cargo build OK")
+        return True
+    print(f"    ❌ cargo build failed (exit {code})")
+    for line in err.strip().splitlines()[-5:]:
+        print(f"       {line[:200]}")
+    return False
 
 
 def verify_tests(workspace: Path, package: Optional[str] = None) -> bool:
-    """Run cargo test. Returns True if tests pass."""
     if not (workspace / "Cargo.toml").exists():
-        print("    ➖ no Cargo.toml at workspace root, skipping cargo test")
+        print("    ➖ no Cargo.toml, skipping tests")
         return True
-
     cmd = ["cargo", "test"]
     if package:
         cmd += ["-p", package]
-
-    code, out, err = run_command(cmd, cwd=workspace)
+    code, out, _ = run_command(cmd, cwd=workspace)
     if code == 0:
-        print("    ✅ cargo test: OK")
+        print("    ✅ cargo test OK")
         return True
-    else:
-        print(f"    ❌ cargo test: FAILED (exit {code})")
-        out_lines = out.strip().splitlines()[-5:] if out else []
-        for line in out_lines:
-            print(f"       {line[:200]}")
-        return False
+    print(f"    ❌ cargo test failed (exit {code})")
+    for line in out.strip().splitlines()[-5:]:
+        print(f"       {line[:200]}")
+    return False
 
 
 # ---------------------------------------------------------------------------
-# Heal cycle
+# One heal cycle
 # ---------------------------------------------------------------------------
 
-def run_heal_cycle(
-    target: Path,
-    cycle_num: int,
-    apply_fixes_flag: bool = True,
-    verify_build_flag: bool = False,
-    verify_test_flag: bool = False,
-    package_for_test: Optional[str] = None,
-) -> HealCycle:
-    """Run one scan -> fix -> verify cycle.
+def run_cycle(target: Path, cycle_num: int, apply: bool, verify_build: bool,
+              verify_test: bool, package: Optional[str],
+              backup: bool) -> CycleResult:
+    print(f"\n=== Cycle {cycle_num} ===")
 
-    Returns a HealCycle with before/after counts.
-    """
-    print(f"\n=== Heal cycle {cycle_num} ===")
-
-    # Step 1: scan
-    print(f"🔍 Scanning {target} ...")
+    print("🔍 Scanning ...")
     report = scan_path(target)
     before = len(report.findings)
     summary = report.to_dict()["summary"]
-    print(
-        f"   Findings: {summary['critical']} critical, "
-        f"{summary['high']} high, {summary['medium']} medium, "
-        f"{summary['low']} low, {summary['fixable']} fixable"
-    )
+    print(f"    {summary['critical']} critical, {summary['high']} high, "
+          f"{summary['medium']} medium, {summary['low']} low, "
+          f"{summary['fixable']} fixable")
 
     if before == 0:
-        print("   ✅ No findings — nothing to fix")
-        return HealCycle(
-            cycle=cycle_num,
-            findings_before=0,
-            findings_after=0,
-            fixes_applied=0,
-            remaining=0,
-            build_ok=None,
-            test_ok=None,
-        )
+        print("    ✅ Clean — nothing to fix")
+        return CycleResult(cycle=cycle_num, findings_before=0, findings_after=0,
+                           fixes_applied=0, remaining=0)
 
-    # Write intermediate report
-    report_path = Path(f"/tmp/heal_cycle_{cycle_num}_report.json")
-    report.write(report_path)
+    report.write(Path(f"/tmp/heal_cycle_{cycle_num}.json"))
 
-    # Step 2: fix
-    if apply_fixes_flag and summary["fixable"] > 0:
-        print(f"🔧 Applying auto-fixes ...")
-        fix_result = apply_fixes(report_path, apply=True)
-        print(
-            f"   Applied: {fix_result.applied}, "
-            f"Failed: {fix_result.failed}, "
-            f"Remaining: {fix_result.remaining}"
-        )
-    else:
-        print("   ➖ no fixable findings or fixes disabled")
-        fix_result = FixResult(applied=0, failed=0, remaining=before)
+    fixes_applied = 0
+    if apply and summary["fixable"] > 0:
+        print("🔧 Fixing ...")
+        result = apply_fixes(Path(f"/tmp/heal_cycle_{cycle_num}.json"),
+                             apply=True, backup=backup)
+        fixes_applied = result.applied
+        print(f"    {result.applied} applied, {result.failed} failed, "
+              f"{result.remaining} remain")
 
-    # Step 3: re-scan to confirm
-    print("🔍 Re-scanning to confirm ...")
+    print("🔍 Re-scanning ...")
     report_after = scan_path(target)
     after = len(report_after.findings)
 
-    # Step 4: verify (optional)
-    build_ok = None
-    test_ok = None
-    if verify_build_flag:
+    build_ok = test_ok = None
+    if verify_build:
         build_ok = verify_build(target)
-    if verify_test_flag:
-        test_ok = verify_tests(target, package_for_test)
+    if verify_test:
+        test_ok = verify_tests(target, package)
 
-    return HealCycle(
-        cycle=cycle_num,
-        findings_before=before,
-        findings_after=after,
-        fixes_applied=fix_result.applied,
-        remaining=after,
-        build_ok=build_ok,
-        test_ok=test_ok,
-    )
+    return CycleResult(cycle=cycle_num, findings_before=before, findings_after=after,
+                       fixes_applied=fixes_applied, remaining=after,
+                       build_ok=build_ok, test_ok=test_ok,
+                       progressed=after < before)
 
 
 # ---------------------------------------------------------------------------
@@ -237,82 +185,58 @@ def run_heal_cycle(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Self-healing orchestration: scan -> fix -> verify."
-    )
+        description="Self-healing: scan → fix → verify cycles.")
     parser.add_argument("target", help="Directory to scan and fix")
-    parser.add_argument(
-        "--cycles", "-n",
-        type=int,
-        default=3,
-        help="Maximum heal cycles (default: 3)",
-    )
-    parser.add_argument(
-        "--no-fix",
-        action="store_true",
-        help="scan only, do not apply fixes",
-    )
-    parser.add_argument(
-        "--verify-build",
-        action="store_true",
-        help="run cargo build --workspace after each cycle",
-    )
-    parser.add_argument(
-        "--verify-test",
-        action="store_true",
-        help="run cargo test after each cycle",
-    )
-    parser.add_argument(
-        "--package",
-        help="crate/package name for cargo test (with --verify-test)",
-    )
-    parser.add_argument(
-        "--report", "-o",
-        default="/tmp/heal_report.json",
-        help="Output JSON report path",
-    )
+    parser.add_argument("--cycles", "-n", type=int, default=5)
+    parser.add_argument("--no-fix", action="store_true", help="scan only")
+    parser.add_argument("--verify-build", action="store_true")
+    parser.add_argument("--verify-test", action="store_true")
+    parser.add_argument("--package", help="crate name for cargo test")
+    parser.add_argument("--no-backup", action="store_true", help="skip .bak backups")
+    parser.add_argument("--report", "-o", default="/tmp/heal_report.json")
     args = parser.parse_args()
 
     target = Path(args.target).resolve()
     if not target.exists():
-        print(f"❌ target not found: {target}", file=sys.stderr)
+        print(f"❌ not found: {target}", file=sys.stderr)
         return 1
 
     heal = HealReport(target=str(target))
 
     for cycle in range(1, args.cycles + 1):
-        c = run_heal_cycle(
-            target,
-            cycle_num=cycle,
-            apply_fixes_flag=not args.no_fix,
-            verify_build_flag=args.verify_build,
-            verify_test_flag=args.verify_test,
-            package_for_test=args.package,
-        )
+        c = run_cycle(target, cycle, apply=not args.no_fix,
+                      verify_build=args.verify_build,
+                      verify_test=args.verify_test,
+                      package=args.package,
+                      backup=not args.no_backup)
         heal.cycles.append(c)
         heal.total_fixes += c.fixes_applied
         heal.build_ok = c.build_ok
         heal.test_ok = c.test_ok
 
         if c.resolved:
-            print(f"\n✅ All findings resolved after cycle {cycle}")
+            print(f"\n✅ All fixed after cycle {cycle}")
             break
 
-        if cycle < args.cycles and c.fixes_applied == 0 and c.findings_after > 0:
-            print(
-                f"\n➖ No fixes applied in cycle {cycle} but "
-                f"{c.findings_after} findings remain — stopping (manual review needed)"
-            )
+        if cycle < args.cycles and not c.progressed and c.findings_after > 0:
+            print(f"\n➖ No progress in cycle {cycle} — stopping (manual review needed)")
+            break
+
+        if (verify_build or verify_test) and (c.build_ok is False or c.test_ok is False):
+            print("\n❌ Build/test broke — rolling back last cycle's changes")
+            # rollback files touched in this cycle
+            rollback([str(f) for f in Path().glob("*.bak")])
+            heal.rolled_back = True
             break
 
     heal.final_findings = heal.cycles[-1].findings_after if heal.cycles else 0
     heal.write(args.report)
 
-    print(f"\n📄 Heal report written to {args.report}")
-    print(f"   Total fixes applied: {heal.total_fixes}")
-    print(f"   Final findings: {heal.final_findings}")
-
+    print(f"\n📄 {args.report}")
+    print(f"   Total fixes: {heal.total_fixes}")
+    print(f"   Remaining: {heal.final_findings}")
     if heal.final_findings > 0:
-        print(f"   ⚠️  {heal.final_findings} findings require manual review")
+        print(f"   ⚠️  {heal.final_findings} need manual review")
         return 1
     return 0
 

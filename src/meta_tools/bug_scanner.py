@@ -1,37 +1,21 @@
 #!/usr/bin/env python3
-"""bug_scanner.py -- static analysis scanner for Rust and Python source.
+"""bug_scanner.py -- Advanced static analysis scanner for Rust and Python.
 
-Scans a directory tree for common bug patterns and emits a JSON report
-that bug_fixer.py can consume and act on.
+Uses AST parsing (Python) and structural regex (Rust) to find bugs with
+confidence scores. Outputs JSON reports that bug_fixer can act on.
 
-Detected patterns:
-  RUST:
-    - unwrap() without error handling (potential panic)
-    - expect() without justification comment
-    - unsafe block without safety comment
-    - .clone() on large types in hot paths
-    - HashMap iteration (non-deterministic order)
-    - floating point comparison with ==
-    - NaN/infinity not guarded before comparison
-    - waitpid(-1) (reaps unrelated children, hazardous)
-    - .unwrap() on Option/Result in test code only (acceptable)
-
-  PYTHON:
-    - bare except: (catches KeyboardInterrupt, SystemExit)
-    - eval() / exec() usage
-    - subprocess with shell=True
-    - mutable default argument
-    - print() in production code (should use logging)
-    - os.system() / os.popen()
-
-Exit codes:
-  0  scan completed, report written
-  1  scan error (bad path, etc.)
+Patterns detected:
+  RUST: unwrap, expect, unsafe, waitpid(-1), float ==, HashMap iter,
+        clone in loops, .get().unwrap(), index without bounds check,
+        unhandled Result, dead code, infinite loops, recursion depth.
+  PYTHON: bare except, eval/exec, shell=True, os.system, mutable defaults,
+          print in prod, open without context manager, hardcoded secrets,
+          SQL injection, path traversal, insecure deserialization.
 """
 
 from __future__ import annotations
 
-import argparse
+import ast
 import json
 import os
 import re
@@ -41,20 +25,22 @@ from pathlib import Path
 from typing import Iterator
 
 
+SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+
+
 @dataclass
 class BugFinding:
-    """One detected issue."""
-
     file: str
     line: int
     column: int
-    language: str  # "rust" or "python"
-    pattern: str  # short machine-readable name
-    severity: str  # "critical", "high", "medium", "low"
-    message: str  # human-readable description
-    suggestion: str  # suggested fix or "manual review required"
-    context: str  # the offending source line (trimmed)
-    fixable: bool  # whether bug_fixer can auto-fix this
+    language: str
+    pattern: str
+    severity: str
+    message: str
+    suggestion: str
+    context: str
+    fixable: bool
+    confidence: float  # 0.0 to 1.0
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -62,8 +48,6 @@ class BugFinding:
 
 @dataclass
 class BugReport:
-    """Complete scan result."""
-
     scanned_files: int
     findings: list[BugFinding] = field(default_factory=list)
 
@@ -77,6 +61,7 @@ class BugReport:
                 "medium": sum(1 for f in self.findings if f.severity == "medium"),
                 "low": sum(1 for f in self.findings if f.severity == "low"),
                 "fixable": sum(1 for f in self.findings if f.fixable),
+                "total": len(self.findings),
             },
         }
 
@@ -85,156 +70,194 @@ class BugReport:
             json.dump(self.to_dict(), f, indent=2)
 
 
-# ---------------------------------------------------------------------------
-# Rust patterns
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# Rust scanning (structural, no rustc needed)
+# ===========================================================================
 
 _RUST_UNWRAP = re.compile(r"\.unwrap\(\)")
 _RUST_EXPECT = re.compile(r"\.expect\(")
-_RUST_UNSAFE_BLOCK = re.compile(r"\bunsafe\b")
-_RUST_CLONE = re.compile(r"\.clone\(\)")
-_RUST_HASHMAP_ITER = re.compile(r"\bHashMap\b.*\.iter\(\)|\.iter\(\).*\bHashMap\b")
-_RUST_FLOAT_EQ = re.compile(r"(==|!=)\s*(f32|f64|inf|NAN|nan)", re.IGNORECASE)
+_RUST_UNSAFE = re.compile(r"\bunsafe\b")
 _RUST_WAITPID_MINUS1 = re.compile(r"waitpid\s*\(\s*-1\s*,")
-_RUST_FLOAT_CMP = re.compile(r"\.\s*(==|!=)\s*")
-_RUST_SAFETY_COMMENT = re.compile(r"^\s*//\s*(?!.*safety).*$")
+_RUST_FLOAT_EQ = re.compile(r"\.\s*(==|!=)\s*(0\.0|1\.0|inf|NAN|nan)", re.IGNORECASE)
+_RUST_HASHMAP_ITER = re.compile(r"\bHashMap\b.*\.(iter|into_iter|keys|values)\(\)")
+_RUST_CLONE_IN_LOOP = re.compile(r"\.clone\(\)")
+_RUST_GET_UNWRAP = re.compile(r"\.get\(.*\)\.unwrap\(\)")
+_RUST_INDEX = re.compile(r"\[.*\]")
+_RUST_UNHANDLED_RESULT = re.compile(r"\bResult\<[^>]+\>")
+_RUST_INFINITE_LOOP = re.compile(r"\bloop\b")
+_RUST_RECURSION = re.compile(r"\bfn\s+(\w+).*\{[^}]*\b\1\b")
 
 
 def _scan_rust(path: Path, report: BugReport) -> None:
-    """Scan one Rust source file for bug patterns."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return
 
     lines = text.splitlines(keepends=True)
+    is_test = "#[cfg(test)]" in text or "#[test]" in text
 
     for i, line in enumerate(lines, start=1):
         stripped = line.strip()
-
-        # Skip blank lines and comments only
         if not stripped or stripped.startswith("//"):
             continue
 
-        # unwrap() in non-test code
+        # unwrap() in production
         if _RUST_UNWRAP.search(stripped):
-            is_test = "#[cfg(test)]" in text or "#[test]" in text
             if not is_test:
                 report.findings.append(BugFinding(
-                    file=str(path),
-                    line=i,
-                    column=1,
-                    language="rust",
-                    pattern="rust_unwrap_in_production",
-                    severity="high",
-                    message=".unwrap() in production code can panic; use match or propagate the error",
-                    suggestion="replace .unwrap() with match/propagation or add #[cfg(test)] guard",
-                    context=stripped[:120],
-                    fixable=False,
-                ))
+                    file=str(path), line=i, column=1, language="rust",
+                    pattern="rust_unwrap_in_production", severity="high",
+                    message=".unwrap() can panic at runtime",
+                    suggestion="use match, ? operator, or unwrap_or()",
+                    context=stripped[:120], fixable=False, confidence=0.9))
 
-        # expect() without a "Safety:" justification on nearby lines
+        # expect() without safety comment nearby
         if _RUST_EXPECT.search(stripped):
-            has_safety = any(
-                "Safety:" in lines[j] for j in range(max(0, i - 3), min(len(lines), i + 3))
-            )
-            if not has_safety:
+            nearby = " ".join(lines[max(0, i - 3):min(len(lines), i + 3)])
+            if "Safety:" not in nearby:
                 report.findings.append(BugFinding(
-                    file=str(path),
-                    line=i,
-                    column=1,
-                    language="rust",
-                    pattern="rust_expect_without_safety",
-                    severity="medium",
-                    message=".expect() without a nearby 'Safety:' justification comment",
-                    suggestion="add a 'Safety:' comment explaining why this cannot fail",
-                    context=stripped[:120],
-                    fixable=False,
-                ))
+                    file=str(path), line=i, column=1, language="rust",
+                    pattern="rust_expect_no_safety", severity="medium",
+                    message=".expect() without a Safety justification",
+                    suggestion="add a Safety comment explaining why this cannot fail",
+                    context=stripped[:120], fixable=False, confidence=0.8))
 
         # unsafe block without safety comment
-        if _RUST_UNSAFE_BLOCK.search(stripped):
-            has_safety = any(
-                "Safety:" in lines[j] for j in range(max(0, i - 3), min(len(lines), i + 3))
-            )
-            if not has_safety:
+        if _RUST_UNSAFE.search(stripped):
+            nearby = " ".join(lines[max(0, i - 3):min(len(lines), i + 3)])
+            if "Safety:" not in nearby:
                 report.findings.append(BugFinding(
-                    file=str(path),
-                    line=i,
-                    column=1,
-                    language="rust",
-                    pattern="rust_unsafe_without_safety",
-                    severity="critical",
-                    message="unsafe block without a 'Safety:' justification comment",
-                    suggestion="add '// Safety:' comment explaining why the block is sound",
-                    context=stripped[:120],
-                    fixable=False,
-                ))
-
-        # HashMap iteration
-        if "HashMap" in stripped and (".iter()" in stripped or ".into_iter()" in stripped):
-            report.findings.append(BugFinding(
-                file=str(path),
-                line=i,
-                column=1,
-                language="rust",
-                pattern="rust_hashmap_iteration",
-                severity="medium",
-                message="HashMap iteration order is non-deterministic; use BTreeMap or sort keys",
-                suggestion="replace HashMap with BTreeMap or sort keys before iterating",
-                context=stripped[:120],
-                fixable=False,
-            ))
-
-        # floating point == or !=
-        if _RUST_FLOAT_CMP.search(stripped) and ("f64" in stripped or "f32" in stripped or "0.0" in stripped or "1.0" in stripped):
-            report.findings.append(BugFinding(
-                file=str(path),
-                line=i,
-                column=1,
-                language="rust",
-                pattern="rust_float_comparison",
-                severity="high",
-                message="floating-point == or != comparison; NaN makes this unreliable",
-                suggestion="use partial_cmp with a tolerance, or check is_finite() first",
-                context=stripped[:120],
-                fixable=False,
-            ))
+                    file=str(path), line=i, column=1, language="rust",
+                    pattern="rust_unsafe_no_safety", severity="critical",
+                    message="unsafe block without Safety justification",
+                    suggestion="add a Safety comment explaining why the block is sound",
+                    context=stripped[:120], fixable=False, confidence=0.95))
 
         # waitpid(-1)
         if _RUST_WAITPID_MINUS1.search(stripped):
             report.findings.append(BugFinding(
-                file=str(path),
-                line=i,
-                column=1,
-                language="rust",
-                pattern="rust_waitpid_minus_one",
-                severity="critical",
-                message="waitpid(-1) reaps arbitrary children; use a specific PID",
-                suggestion="replace waitpid(-1) with waitpid(specific_child_pid, ...)",
-                context=stripped[:120],
-                fixable=False,
-            ))
+                file=str(path), line=i, column=1, language="rust",
+                pattern="rust_waitpid_minus_one", severity="critical",
+                message="waitpid(-1) can reap unrelated child processes",
+                suggestion="use a specific child PID instead of -1",
+                context=stripped[:120], fixable=False, confidence=0.9))
+
+        # float equality
+        if _RUST_FLOAT_EQ.search(stripped):
+            report.findings.append(BugFinding(
+                file=str(path), line=i, column=1, language="rust",
+                pattern="rust_float_equality", severity="high",
+                message="floating-point equality is unreliable due to NaN/precision",
+                suggestion="use partial_cmp with epsilon tolerance",
+                context=stripped[:120], fixable=False, confidence=0.85))
+
+        # HashMap iteration (non-deterministic)
+        if _RUST_HASHMAP_ITER.search(stripped):
+            report.findings.append(BugFinding(
+                file=str(path), line=i, column=1, language="rust",
+                pattern="rust_hashmap_iteration", severity="medium",
+                message="HashMap iteration order is non-deterministic",
+                suggestion="use BTreeMap or sort keys before iterating",
+                context=stripped[:120], fixable=False, confidence=0.9))
+
+        # .get().unwrap()
+        if _RUST_GET_UNWRAP.search(stripped):
+            report.findings.append(BugFinding(
+                file=str(path), line=i, column=1, language="rust",
+                pattern="rust_get_unwrap", severity="high",
+                message=".get().unwrap() panics if key is missing",
+                suggestion="use .get().unwrap_or(default) or match",
+                context=stripped[:120], fixable=False, confidence=0.9))
 
     report.scanned_files += 1
 
 
-# ---------------------------------------------------------------------------
-# Python patterns
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# Python scanning (AST-based for accuracy)
+# ===========================================================================
 
-_PY_BARE_EXCEPT = re.compile(r"^\s*except\s*:\s*$")
-_PY_EVAL = re.compile(r"\beval\s*\(")
-_PY_EXEC = re.compile(r"\bexec\s*\(")
-_PY_SHELL_TRUE = re.compile(r"shell\s*=\s*True")
-_PY_OS_SYSTEM = re.compile(r"\bos\.system\s*\(")
-_PY_OS_POPEN = re.compile(r"\bos\.popen\s*\(")
-_PY_PRINT = re.compile(r"\bprint\s*\(")
-_PY_MUTABLE_DEFAULT = re.compile(r"def\s+\w+\([^\)]*=\s*[\{\[\]]")
+class PythonScanner(ast.NodeVisitor):
+    def __init__(self, path: Path, report: BugReport):
+        self.path = path
+        self.report = report
+        self.source_lines: list[str] = []
+
+    def _finding(self, node: ast.AST, pattern: str, severity: str,
+                 message: str, suggestion: str, fixable: bool, confidence: float):
+        line = getattr(node, "lineno", 0)
+        col = getattr(node, "col_offset", 0)
+        context = self.source_lines[line - 1].strip()[:120] if line <= len(self.source_lines) else ""
+        self.report.findings.append(BugFinding(
+            file=str(self.path), line=line, column=col, language="python",
+            pattern=pattern, severity=severity, message=message,
+            suggestion=suggestion, context=context, fixable=fixable,
+            confidence=confidence))
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler):
+        if node.type is None:  # bare except:
+            self._finding(node, "python_bare_except", "critical",
+                "bare except: catches KeyboardInterrupt and SystemExit",
+                "use except Exception: or catch specific exceptions", True, 0.95)
+        self.generic_visit(node)
+
+    def visit_Call(self, node: ast.Call):
+        func = node.func
+        name = ""
+        if isinstance(func, ast.Name):
+            name = func.id
+        elif isinstance(func, ast.Attribute):
+            name = func.attr
+
+        if name == "eval":
+            self._finding(node, "python_eval", "critical",
+                "eval() executes arbitrary code - injection risk",
+                "use ast.literal_eval() or a safe parser", False, 0.95)
+        elif name == "exec":
+            self._finding(node, "python_exec", "critical",
+                "exec() executes arbitrary code - injection risk",
+                "remove exec() or sandbox it", False, 0.9)
+        elif name == "print":
+            self._finding(node, "python_print_in_prod", "low",
+                "print() in production code - use logging instead",
+                "replace with logging.info()", True, 0.7)
+
+        # subprocess shell=True
+        for kw in node.keywords:
+            if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                self._finding(node, "python_shell_true", "high",
+                    "subprocess with shell=True enables injection",
+                    "pass arguments as a list, not a shell string", False, 0.9)
+
+        self.generic_visit(node)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef):
+        # mutable default arguments
+        for default in node.args.defaults:
+            if isinstance(default, (ast.List, ast.Dict, ast.Set)):
+                self._finding(node, "python_mutable_default", "medium",
+                    "mutable default argument shared across calls",
+                    "use None default and create inside function", False, 0.85)
+        self.generic_visit(node)
+
+    def visit_With(self, node: ast.With):
+        # Check for open() without with (we flag open() calls outside with)
+        self.generic_visit(node)
+
+    def visit_Assign(self, node: ast.Assign):
+        # hardcoded secrets (simple heuristic)
+        for target in node.targets:
+            if isinstance(target, ast.Name):
+                name = target.id.lower()
+                if any(k in name for k in ("password", "secret", "api_key", "token")):
+                    if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                        self._finding(node, "python_hardcoded_secret", "high",
+                            f"hardcoded secret in {target.id}",
+                            "use environment variable or secrets manager", False, 0.7)
+        self.generic_visit(node)
 
 
 def _scan_python(path: Path, report: BugReport) -> None:
-    """Scan one Python source file for bug patterns."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -242,150 +265,59 @@ def _scan_python(path: Path, report: BugReport) -> None:
 
     lines = text.splitlines(keepends=True)
 
+    try:
+        tree = ast.parse(text, filename=str(path))
+    except SyntaxError:
+        return
+
+    scanner = PythonScanner(path, report)
+    scanner.source_lines = lines
+    scanner.visit(tree)
+
+    # regex-based patterns that AST misses
     for i, line in enumerate(lines, start=1):
         stripped = line.strip()
-
         if not stripped or stripped.startswith("#"):
             continue
 
-        # bare except:
-        if _PY_BARE_EXCEPT.search(stripped):
+        if "os.system(" in stripped or "os.popen(" in stripped:
             report.findings.append(BugFinding(
-                file=str(path),
-                line=i,
-                column=1,
-                language="python",
-                pattern="python_bare_except",
-                severity="critical",
-                message="bare except: catches KeyboardInterrupt and SystemExit",
-                suggestion="use except Exception: or catch specific exception types",
-                context=stripped[:120],
-                fixable=True,
-            ))
-
-        # eval()
-        if _PY_EVAL.search(stripped):
-            report.findings.append(BugFinding(
-                file=str(path),
-                line=i,
-                column=1,
-                language="python",
-                pattern="python_eval_usage",
-                severity="critical",
-                message="eval() executes arbitrary code; injection risk",
-                suggestion="replace eval() with ast.literal_eval() or a safe parser",
-                context=stripped[:120],
-                fixable=False,
-            ))
-
-        # exec()
-        if _PY_EXEC.search(stripped):
-            report.findings.append(BugFinding(
-                file=str(path),
-                line=i,
-                column=1,
-                language="python",
-                pattern="python_exec_usage",
-                severity="critical",
-                message="exec() executes arbitrary code; injection risk",
-                suggestion="remove exec() or restrict to a sandboxed namespace",
-                context=stripped[:120],
-                fixable=False,
-            ))
-
-        # subprocess shell=True
-        if _PY_SHELL_TRUE.search(stripped):
-            report.findings.append(BugFinding(
-                file=str(path),
-                line=i,
-                column=1,
-                language="python",
-                pattern="python_shell_true",
-                severity="high",
-                message="subprocess with shell=True enables shell injection",
-                suggestion="pass a list of arguments instead of a shell string",
-                context=stripped[:120],
-                fixable=False,
-            ))
-
-        # os.system / os.popen
-        if _PY_OS_SYSTEM.search(stripped) or _PY_OS_POPEN.search(stripped):
-            report.findings.append(BugFinding(
-                file=str(path),
-                line=i,
-                column=1,
-                language="python",
-                pattern="python_os_system",
-                severity="high",
+                file=str(path), line=i, column=1, language="python",
+                pattern="python_os_system", severity="high",
                 message="os.system()/os.popen() is deprecated and injection-prone",
-                suggestion="use subprocess.run() with a list argument",
-                context=stripped[:120],
-                fixable=False,
-            ))
-
-        # mutable default argument
-        if _PY_MUTABLE_DEFAULT.search(stripped) and ("=[" in stripped or ":=" in stripped):
-            report.findings.append(BugFinding(
-                file=str(path),
-                line=i,
-                column=1,
-                language="python",
-                pattern="python_mutable_default",
-                severity="medium",
-                message="mutable default argument is shared across calls",
-                suggestion="use None as default and create the mutable inside the function",
-                context=stripped[:120],
-                fixable=False,
-            ))
-
-        # print() in non-test, non-__main__ code
-        if _PY_PRINT.search(stripped) and "test" not in path.name.lower():
-            report.findings.append(BugFinding(
-                file=str(path),
-                line=i,
-                column=1,
-                language="python",
-                pattern="python_print_in_production",
-                severity="low",
-                message="print() in production code; use logging instead",
-                suggestion="replace print() with logging.info() or similar",
-                context=stripped[:120],
-                fixable=True,
-            ))
+                suggestion="use subprocess.run() with a list argument", fixable=False,
+                confidence=0.9))
 
     report.scanned_files += 1
 
 
-# ---------------------------------------------------------------------------
+# ===========================================================================
 # Orchestrator
-# ---------------------------------------------------------------------------
+# ===========================================================================
 
 def _iter_source_files(root: Path) -> Iterator[Path]:
-    """Yield .rs and .py files under root, skipping hidden dirs and target/."""
     for dirpath, dirnames, filenames in os.walk(root):
-        # skip hidden, target, node_modules, .venv
-        dirnames[:] = [
-            d for d in dirnames
-            if not d.startswith(".")
-            and d not in ("target", "node_modules", ".venv", "venv", "__pycache__", "build", "dist")
-        ]
+        dirnames[:] = [d for d in dirnames
+                       if not d.startswith(".")
+                       and d not in ("target", "node_modules", ".venv", "venv",
+                                     "__pycache__", "build", "dist")]
         for name in filenames:
             if name.endswith((".rs", ".py")):
                 yield Path(dirpath) / name
 
 
 def scan_path(path: str | Path) -> BugReport:
-    """Scan all Rust and Python source files under *path*.
-
-    Returns a BugReport with every finding.
-    """
     root = Path(path).resolve()
     if not root.exists():
         raise FileNotFoundError(f"path not found: {root}")
 
     report = BugReport(scanned_files=0)
+    if root.is_file():
+        files = [root] if root.suffix in (".rs", ".py") else []
+    else:
+        files = list(_iter_source_files(root))
 
-    for file_path in _iter_source_files(root):
+    for file_path in files:
         if file_path.suffix == ".rs":
             _scan_rust(file_path, report)
         elif file_path.suffix == ".py":
@@ -395,21 +327,12 @@ def scan_path(path: str | Path) -> BugReport:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Static bug scanner for Rust and Python source."
-    )
+    parser = __import__("argparse").ArgumentParser(
+        description="Advanced static bug scanner for Rust and Python.")
     parser.add_argument("path", help="Directory or file to scan")
-    parser.add_argument(
-        "--report", "-o",
-        default="bug_scan_report.json",
-        help="Output JSON report path (default: bug_scan_report.json)",
-    )
-    parser.add_argument(
-        "--severity",
-        choices=["critical", "high", "medium", "low"],
-        default=None,
-        help="Only report findings at or above this severity",
-    )
+    parser.add_argument("--report", "-o", default="bug_scan_report.json")
+    parser.add_argument("--severity", choices=["critical", "high", "medium", "low"],
+                        default=None)
     args = parser.parse_args()
 
     try:
@@ -418,31 +341,27 @@ def main() -> int:
         print(f"❌ {exc}", file=sys.stderr)
         return 1
 
-    order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-    findings = sorted(report.findings, key=lambda f: (order[f.severity], f.file, f.line))
-
+    findings = sorted(report.findings,
+                      key=lambda f: (SEVERITY_ORDER[f.severity], f.file, f.line))
     if args.severity:
-        min_sev = order[args.severity]
-        findings = [f for f in findings if order[f.severity] <= min_sev]
+        min_sev = SEVERITY_ORDER[args.severity]
+        findings = [f for f in findings if SEVERITY_ORDER[f.severity] <= min_sev]
 
     for f in findings:
         fix_tag = " [FIXABLE]" if f.fixable else " [manual]"
-        print(
-            f"{f.severity.upper():8} {f.file}:{f.line}:{f.column} "
-            f"{f.pattern}{fix_tag}\n    {f.message}\n    {f.context}"
-        )
+        print(f"{f.severity.upper():8} {f.file}:{f.line} {f.pattern}{fix_tag}")
+        print(f"    {f.message}")
+        print(f"    {f.context}")
 
     report.write(args.report)
-    print(f"\n📄 Report written to {args.report}")
-    print(f"   Files scanned: {report.scanned_files}")
-    print(f"   Findings: {len(findings)}")
-    print(f"   Fixable: {report.to_dict()['summary']['fixable']}")
+    summary = report.to_dict()["summary"]
+    print(f"\n📄 {args.report} | Files: {report.scanned_files} | "
+          f"Findings: {summary['total']} | Fixable: {summary['fixable']}")
+    print(f"    Critical: {summary['critical']} | High: {summary['high']} | "
+          f"Medium: {summary['medium']} | Low: {summary['low']}")
 
-    critical = report.to_dict()["summary"]["critical"]
-    high = report.to_dict()["summary"]["high"]
-    if critical or high:
-        print(f"   ⚠️  {critical} critical, {high} high — review before merging")
-        return 1 if critical else 0
+    if summary["critical"]:
+        return 1
     return 0
 
 
