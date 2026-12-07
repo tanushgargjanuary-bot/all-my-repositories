@@ -22,6 +22,7 @@ Tools:
     bug_hunter      -- boundary fuzzing + regression tests
     doc_sync        -- documentation sync with code
     archaeologist   -- git history + legacy risk analysis
+    cargo_check     -- Rust compiler error detection (E0308, E0277, E0599)
 """
 
 from ._core.report import Report, Finding, AppliedChange, SkippedFinding, new_run_id
@@ -29,6 +30,7 @@ from ._core.transaction import Transaction, ChangeSet, rollback_run, rollback_la
 from ._core.fs_utils import atomic_write, sha256_file, redact_value, ensure_dir
 from ._core.config import MetaConfig, load_config
 from ._core.lock import FileLock
+from .cargo_check import scan as cargo_check_scan
 from .policy import Policy, can_auto_patch, AuditLog, load_policy
 
 __all__ = [
@@ -36,5 +38,6 @@ __all__ = [
     "Transaction", "ChangeSet", "rollback_run", "rollback_last",
     "atomic_write", "sha256_file", "redact_value", "ensure_dir",
     "MetaConfig", "load_config", "FileLock",
+    "cargo_check_scan",
     "Policy", "can_auto_patch", "AuditLog", "load_policy",
 ]

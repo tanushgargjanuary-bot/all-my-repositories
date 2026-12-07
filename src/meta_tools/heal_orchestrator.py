@@ -35,6 +35,7 @@ from ._core.transaction import TransactionStore
 # Tool execution order (Tier 1 first)
 TOOL_ORDER = [
     "security_remediator",
+    "cargo_check",
     "dependency_planner",
     "ci_healer",
     "performance_optimizer",
@@ -186,6 +187,8 @@ def run_tool(tool_name: str, target: Path, config: MetaConfig,
     # Import lazily to avoid circular deps
     if tool_name == "security_remediator":
         from .security_remediator import scan, fix, verify as tool_verify
+    elif tool_name == "cargo_check":
+        from .cargo_check import scan, fix, verify as tool_verify
     elif tool_name == "dependency_planner":
         from .dependency_planner import scan, plan_upgrades as fix, verify as tool_verify
     else:
