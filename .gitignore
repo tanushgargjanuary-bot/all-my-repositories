@@ -31,3 +31,6 @@ docs/prototypes/**/*.http-cache.sqlite3
 *.http-cache.sqlite3
 *.blob-cache.sqlite3
 target/
+
+# Meta-tools runtime artifacts (locks, reports, backups, queue) - never commit
+.meta_tools/
