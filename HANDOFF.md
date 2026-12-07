@@ -290,3 +290,39 @@ The harness was removed afterwards. A full `cargo test -p ultron-cdp` and
 claiming either suite passes; the Python agent-rules tests show the same
 single pre-existing Windows CRLF policy-digest failure as §10, with the
 shipped policy untouched.
+
+### Verified on real Ubuntu 24.04 - 2026-12-07
+
+The Linux verification requested above was carried out in a contained WSL
+Ubuntu 24.04 instance: Rust 1.100.1 from rustup, Zig 0.17.1 as the C
+compiler and linker, Chrome for Testing 158.0.8127.107, everything under
+`/tmp`; the project checkout was copied, never modified. The committed
+`Cargo.lock` at `6556e43` was still unusable: it parsed as TOML but
+`cargo test --locked` refused it because it held 308 packages instead of
+the 374 a real resolution needs, and some pinned versions were impossible
+(for example chromiumoxide 0.6 requires thiserror 1 while the lock only had
+thiserror 2). A generated lockfile is committed at `813fc47`;
+`git rev-parse HEAD:Cargo.lock` and `git hash-object Cargo.lock` both give
+`9d38ec9ff853d495560b26946ee0c99fcdaf73ba`, so the file tested is the file
+committed.
+
+Measured results with that lockfile:
+
+- `cargo test --locked -p ultron-cdp`: 5 passed, 0 failed, 1 ignored;
+  doc-tests 0.
+- `cargo test --locked -p ultron-cdp -- --ignored` with `CHROME_PATH` set:
+  1 passed, 0 failed, 5 filtered out.
+- Python `unittest discover -s tests` in a clean Linux clone (LF endings,
+  `.git` present): 541 tests, OK, 1 skipped.
+- `cargo test --locked --workspace --no-fail-fast` does not reach a test
+  summary: `ultron-core`'s own test targets do not compile. `nonce.rs`
+  returns `Result<Nonce, NonceError>` from `generate()` while its tests use
+  the value as `Nonce` (16 errors), `provenance` has 3 type errors and the
+  lib test 1. This is outside the CDP change and was left untouched.
+
+The two Python failures seen earlier in a copied tree were artifacts of
+that copy, not the repository: the policy digest mismatch came from Windows
+CRLF (`policy/ultron-base.cedar` hashes to the expected
+`f284a8a3f2e5638b794fa4988a785a58c273f8bfb90af8d145147dcf96d7073d` after
+CRLF->LF), and the secret-gate test failed because `.git` had been removed.
+Both pass in the clean Linux clone.
