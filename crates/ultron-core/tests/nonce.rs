@@ -18,7 +18,7 @@ use ultron_core::nonce::{generate, Admission, AgePolicy, Nonce, NonceStore, NONC
 fn a_captured_call_replays_only_once() {
     // gate 5, first half.
     let store = NonceStore::new();
-    let nonce = generate();
+    let nonce = generate().unwrap();
 
     assert_eq!(store.admit(&nonce), Admission::Fresh, "first presentation must be admitted");
     assert_eq!(
@@ -35,7 +35,7 @@ fn a_restart_rejects_every_previous_nonce() {
     // gate 5, second half. A new session means a new store; the old nonce is unknown to it.
     let nonce = {
         let first_session = NonceStore::new();
-        let nonce = generate();
+        let nonce = generate().unwrap();
         assert_eq!(first_session.admit(&nonce), Admission::Fresh);
         nonce
     }; // session ends: the store is dropped, and nothing was persisted
@@ -102,7 +102,7 @@ fn memory_growth_is_bounded_and_the_bound_is_exact() {
     let capacity = store.stats().capacity;
 
     for _ in 0..(capacity / 2) {
-        store.admit(&generate());
+        store.admit(&generate().unwrap());
     }
 
     assert_eq!(
@@ -123,14 +123,14 @@ fn the_documented_eviction_policy_is_refuse_not_forget() {
     let capacity = store.stats().capacity;
     let load_limit = capacity - capacity / 8;
 
-    let survivor = generate();
+    let survivor = generate().unwrap();
     assert_eq!(store.admit(&survivor), Admission::Fresh);
 
     // Fill to the load limit. Attempts past it are refused, so fill by counting successes
     // rather than by assuming every attempt lands.
     let mut admitted = 1usize;
     while admitted < load_limit {
-        if store.admit(&generate()) == Admission::Fresh {
+        if store.admit(&generate().unwrap()) == Admission::Fresh {
             admitted += 1;
         }
     }
@@ -138,7 +138,7 @@ fn the_documented_eviction_policy_is_refuse_not_forget() {
 
     let mut refused = 0;
     for _ in 0..10 {
-        if store.admit(&generate()) == Admission::Exhausted {
+        if store.admit(&generate().unwrap()) == Admission::Exhausted {
             refused += 1;
         }
     }
@@ -159,7 +159,7 @@ fn concurrent_admission_of_one_nonce_admits_exactly_one() {
 
     for _ in 0..64 {
         let store = Arc::new(NonceStore::new());
-        let nonce = generate();
+        let nonce = generate().unwrap();
         let fresh = Arc::new(AtomicUsize::new(0));
         let barrier = Arc::new(Barrier::new(8));
 
@@ -194,11 +194,11 @@ fn an_age_window_lets_a_nonce_be_forgotten_and_says_so() {
     let store = NonceStore::with_capacity(64).with_age_policy(AgePolicy::Window {
         max_age_admissions: 4,
     });
-    let old = generate();
+    let old = generate().unwrap();
     assert_eq!(store.admit(&old), Admission::Fresh);
 
     for _ in 0..8 {
-        store.admit(&generate());
+        store.admit(&generate().unwrap());
     }
 
     assert_eq!(
@@ -218,7 +218,7 @@ fn a_zero_nonce_is_rejected_rather_than_treated_as_a_value() {
 #[test]
 fn signer_generated_nonces_are_well_formed() {
     for _ in 0..1024 {
-        let nonce = generate();
+        let nonce = generate().unwrap();
         assert_eq!(nonce.len(), NONCE_LEN);
         assert!(nonce.iter().any(|byte| *byte != 0), "the CSPRNG returned zeros");
     }
