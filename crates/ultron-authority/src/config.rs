@@ -5,11 +5,11 @@
 //! Mental Compile Proof:
 //! Types: AuthorityConfig, ConfigError.
 //! Lifetimes: all owned.
-//! Imports: std::path::Path, crate::synthesize::SynthesizeTable,
+//! Imports: std::path::Path, crate::synthesize::{SchemaStore, SynthesizeTable},
 //! crate::reference::OpRegistry.
 
 use crate::reference::OpRegistry;
-use crate::synthesize::SynthesizeTable;
+use crate::synthesize::{SchemaStore, SynthesizeTable};
 use std::path::Path;
 
 /// Complete authority plane configuration.
@@ -17,6 +17,7 @@ use std::path::Path;
 pub struct AuthorityConfig {
     pub synthesize: SynthesizeTable,
     pub ops: OpRegistry,
+    pub schema_store: SchemaStore,
 }
 
 /// Error loading authority configuration.
@@ -42,9 +43,16 @@ impl std::error::Error for ConfigError {}
 impl AuthorityConfig {
     /// Load the authority plane configuration from a directory containing
     /// `synthesize.toml` and optionally `ops.toml`.
+    ///
+    /// Phase 0: `schema_store` starts empty (deferred from Phase 0 — full
+    /// schema compilation lives here eventually). synthesize.toml entries
+    /// referencing schemas not in the store are rejected at startup.
     pub fn load(dir: &Path) -> Result<Self, ConfigError> {
+        let schema_store = SchemaStore::default();
         let synth_path = dir.join("synthesize.toml");
-        let synthesize = SynthesizeTable::load(&synth_path).map_err(ConfigError::Synthesize)?;
+        let synthesize =
+            SynthesizeTable::load(&synth_path, &schema_store)
+                .map_err(ConfigError::Synthesize)?;
 
         let ops_path = dir.join("ops.toml");
         let ops = if ops_path.exists() {
@@ -56,7 +64,7 @@ impl AuthorityConfig {
             OpRegistry::default()
         };
 
-        Ok(Self { synthesize, ops })
+        Ok(Self { synthesize, ops, schema_store })
     }
 }
 

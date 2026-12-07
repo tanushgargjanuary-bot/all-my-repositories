@@ -228,3 +228,98 @@ impl RefResolver {
         Ok(ResolvedValue::String(parts.join("")))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_store() -> TrustedCellStore {
+        TrustedCellStore::default()
+    }
+
+    #[test]
+    fn untrusted_cell_reference_escalates() {
+        let store = empty_store();
+        let ops = OpRegistry::default();
+        let resolver = RefResolver::new(store, ops);
+
+        // {ref: "email_header.sender"} — email_header is NOT a trusted cell
+        let ref_value = Ref {
+            path: vec![PathElement::Field("email_header".to_string()), PathElement::Field("sender".to_string())],
+        };
+        let param = crate::types::ParameterValue::Ref(ref_value);
+        let result = resolver.resolve_parameter(&param);
+        assert!(result.is_err(), "untrusted cell reference must escalate");
+        match result.unwrap_err() {
+            ResolveError::CellNotTrusted(cell) => {
+                assert_eq!(cell, "email_header");
+            }
+            other => panic!("expected CellNotTrusted, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn trusted_cell_reference_resolves() {
+        let mut store = TrustedCellStore::default();
+        store.task_spec = serde_json::json!({ "recipient": "colleague@company.com" });
+        let ops = OpRegistry::default();
+        let resolver = RefResolver::new(store, ops);
+
+        let ref_value = Ref {
+            path: vec![PathElement::Field("task_spec".to_string()), PathElement::Field("recipient".to_string())],
+        };
+        let param = crate::types::ParameterValue::Ref(ref_value);
+        let result = resolver.resolve_parameter(&param);
+        assert!(result.is_ok(), "trusted cell reference must resolve");
+        match result.unwrap() {
+            ResolvedValue::String(s) => assert_eq!(s, "colleague@company.com"),
+            other => panic!("expected String, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn nested_trusted_cell_path_resolves() {
+        let mut store = TrustedCellStore::default();
+        store.address_book = serde_json::json!({ "alice": { "email": "alice@company.com" } });
+        let ops = OpRegistry::default();
+        let resolver = RefResolver::new(store, ops);
+
+        let ref_value = Ref {
+            path: vec![
+                PathElement::Field("address_book".to_string()),
+                PathElement::Field("alice".to_string()),
+                PathElement::Field("email".to_string()),
+            ],
+        };
+        let param = crate::types::ParameterValue::Ref(ref_value);
+        let result = resolver.resolve_parameter(&param);
+        assert!(result.is_ok(), "nested trusted cell path must resolve");
+        match result.unwrap() {
+            ResolvedValue::String(s) => assert_eq!(s, "alice@company.com"),
+            other => panic!("expected String, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn array_index_in_trusted_cell_path_resolves() {
+        let mut store = TrustedCellStore::default();
+        store.task_spec = serde_json::json!({ "attendees": ["a@company.com", "b@company.com"] });
+        let ops = OpRegistry::default();
+        let resolver = RefResolver::new(store, ops);
+
+        let ref_value = Ref {
+            path: vec![
+                PathElement::Field("task_spec".to_string()),
+                PathElement::Field("attendees".to_string()),
+                PathElement::Index(0),
+            ],
+        };
+        let param = crate::types::ParameterValue::Ref(ref_value);
+        let result = resolver.resolve_parameter(&param);
+        assert!(result.is_ok(), "array index in trusted cell path must resolve");
+        match result.unwrap() {
+            ResolvedValue::String(s) => assert_eq!(s, "a@company.com"),
+            other => panic!("expected String, got {other:?}"),
+        }
+    }
+}

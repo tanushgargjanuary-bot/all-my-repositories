@@ -16,7 +16,7 @@
 //! Lifetimes: all owned.
 //! Imports: crate::config::AuthorityConfig, crate::envelope::{check_step,
 //! Envelope, StepContainment}, crate::reference::RefResolver,
-//! crate::synthesize::SynthesizeTable, crate::types::*.
+//! crate::synthesize::{SchemaStore, SynthesizeTable}, crate::types::*.
 
 pub mod config;
 pub mod envelope;
@@ -27,7 +27,7 @@ pub mod types;
 use crate::config::AuthorityConfig;
 use crate::envelope::{check_step, Envelope, StepContainment};
 use crate::reference::RefResolver;
-use crate::synthesize::SynthesizeTable;
+use crate::synthesize::{SchemaStore, SynthesizeTable};
 use crate::types::{
     CapabilitySet, ParameterValue, ReversibilityTier, StepDeclaration,
 };
@@ -57,25 +57,25 @@ impl std::fmt::Display for AuthorityError {
 impl std::error::Error for AuthorityError {}
 
 impl From<crate::config::ConfigError> for AuthorityError {
-    from(e: crate::config::ConfigError) -> Self {
+    fn from(e: crate::config::ConfigError) -> Self {
         Self::Config(e)
     }
 }
 
 impl From<crate::synthesize::SynthesizeError> for AuthorityError {
-    from(e: crate::synthesize::SynthesizeError) -> Self {
+    fn from(e: crate::synthesize::SynthesizeError) -> Self {
         Self::Synthesize(e)
     }
 }
 
 impl From<crate::types::ResolveError> for AuthorityError {
-    from(e: crate::types::ResolveError) -> Self {
+    fn from(e: crate::types::ResolveError) -> Self {
         Self::Resolve(e)
     }
 }
 
 impl From<crate::envelope::EnvelopeError> for AuthorityError {
-    from(e: crate::envelope::EnvelopeError) -> Self {
+    fn from(e: crate::envelope::EnvelopeError) -> Self {
         Self::Envelope(e)
     }
 }
@@ -106,7 +106,9 @@ impl AuthorityPlane {
 
     /// Load the synthesize table from the config directory.
     pub fn load_synthesize(&mut self, dir: &std::path::Path) -> Result<(), AuthorityError> {
-        let synthesize = SynthesizeTable::load(dir).map_err(AuthorityError::Synthesize)?;
+        let synthesize =
+            SynthesizeTable::load(dir, &self.config.schema_store)
+                .map_err(AuthorityError::Synthesize)?;
         self.config.synthesize = synthesize;
         Ok(())
     }
@@ -188,6 +190,7 @@ impl Default for AuthorityPlane {
         Self::new(AuthorityConfig {
             synthesize: SynthesizeTable::default(),
             ops: crate::reference::OpRegistry::default(),
+            schema_store: SchemaStore::default(),
         })
     }
 }
