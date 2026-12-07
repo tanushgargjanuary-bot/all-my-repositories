@@ -255,7 +255,13 @@ impl Ring {
                 .try_into()
                 .map_err(|_| RingError::TornWrite)?,
         ) as usize;
-        if encoded.len() != FRAME_PREFIX_SIZE + payload_len {
+        let frame_size = FRAME_PREFIX_SIZE
+            .checked_add(payload_len)
+            .ok_or(RingError::FrameTooLong)?;
+        if frame_size > MAX_FRAME_SIZE || frame_size > self.capacity() as usize {
+            return Err(RingError::FrameTooLong);
+        }
+        if encoded.len() != frame_size {
             return Err(RingError::TornWrite);
         }
         let frame_type = FrameType::from_u8(encoded[4])
@@ -291,11 +297,11 @@ impl Ring {
         if head.wrapping_sub(tail) < frame_size as u64 {
             return Err(RingError::TornWrite);
         }
-        if payload_dst.len() < payload_len {
-            return Err(RingError::TornWrite);
-        }
-
-        self.copy_from_ring(tail + FRAME_PREFIX_SIZE as u64, &mut payload_dst[..payload_len]);
+        let copied_len = payload_dst.len().min(payload_len);
+        self.copy_from_ring(
+            tail + FRAME_PREFIX_SIZE as u64,
+            &mut payload_dst[..copied_len],
+        );
         self.tail().store(tail + frame_size as u64, Ordering::Release);
         Ok(Some((frame_type, payload_len)))
     }
@@ -407,7 +413,6 @@ mod adversarial_ring {
         let mut ring = Ring::create(path, RING_CAPACITY).expect("ring creates");
 
         let mut rng = Lcg::new(0xC0FFEE);
-        let mut rejected_oversized = 0u64;
 
         for _ in 0..FUZZ_ITERATIONS {
             let size_class = rng.below(10);
@@ -427,7 +432,10 @@ mod adversarial_ring {
                             );
                         }
                         Err(RingError::Full) => {
-                            while ring.try_pop_into(&mut [0u8; 256]).is_ok() {
+                            while matches!(
+                                ring.try_pop_into(&mut [0u8; 256]),
+                                Ok(Some(_))
+                            ) {
                                 assert!(
                                     ring.head_value() <= ring.tail_value() + RING_CAPACITY,
                                     "head/tail invariant violated during drain"
@@ -459,16 +467,11 @@ mod adversarial_ring {
                     // 20%: oversized headers claiming 16 MiB+ — must be rejected cleanly.
                     let claimed = (16 * 1024 * 1024) as u32 + rng.below(1_000_000);
                     let encoded = encode_oversized_header(claimed);
-                    match ring.try_push_frame(&encoded) {
-                        Err(RingError::FrameTooLong) => rejected_oversized += 1,
-                        Err(_) => {}
-                        Ok(()) => {
-                            assert!(
-                                ring.head_value() <= ring.tail_value() + RING_CAPACITY,
-                                "head/tail corrupted after oversized push accepted"
-                            );
-                        }
-                    }
+                    assert_eq!(
+                        ring.try_push_frame(&encoded),
+                        Err(RingError::FrameTooLong),
+                        "oversized header was not rejected"
+                    );
                 }
             }
 
@@ -484,7 +487,10 @@ mod adversarial_ring {
         }
 
         // Drain everything.
-        while ring.try_pop_into(&mut [0u8; 256]).is_ok() {
+        while matches!(
+            ring.try_pop_into(&mut [0u8; 256]),
+            Ok(Some(_))
+        ) {
             assert!(
                 ring.head_value() <= ring.tail_value() + RING_CAPACITY,
                 "head/tail invariant violated during final drain"
@@ -496,11 +502,6 @@ mod adversarial_ring {
             ring.tail_value(),
             "head/tail drift after full drain"
         );
-        assert!(
-            rejected_oversized > 0,
-            "no oversized frames were rejected"
-        );
-
         let _ = std::fs::remove_file(path);
     }
 

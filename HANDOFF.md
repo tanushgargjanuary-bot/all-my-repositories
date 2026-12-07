@@ -326,3 +326,18 @@ CRLF (`policy/ultron-base.cedar` hashes to the expected
 `f284a8a3f2e5638b794fa4988a785a58c273f8bfb90af8d145147dcf96d7073d` after
 CRLF->LF), and the secret-gate test failed because `.git` had been removed.
 Both pass in the clean Linux clone.
+
+## 12. Cargo workspace repair — 2026-12-07
+
+- Fixed the provenance integration test to unwrap `ProvenanceGate::context`
+  before passing it to the policy engine.
+- Fixed the spine integration test to locate `ultron-spine` through Cargo's
+  `CARGO_BIN_EXE_ultron-spine` binary path.
+- Fixed ring payload validation so oversized headers return `FrameTooLong`, and
+  fixed ring pops with short destinations so frames are consumed instead of
+  leaving the head and tail out of sync.
+- Strengthened the ring adversarial tests to exercise oversized headers and
+  stop draining when the ring is empty.
+- Verification: `cargo test --workspace` exited successfully on the Linux
+  branch. Focused provenance, spine, and adversarial-ring tests also passed.
+- Existing compiler warnings remain outside this repair.
