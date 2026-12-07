@@ -21,12 +21,13 @@ fn engine() -> PolicyEngine {
 }
 
 fn evaluate(provenance: Provenance, action: &str, path: &str) -> GateDecision {
+    let attrs = file_attributes(path).expect("file attributes");
     ProvenanceGate::evaluate(
         &engine(),
         provenance,
         action,
         &format!("file://{path}"),
-        file_attributes(path),
+        attrs,
     )
     .expect("policy evaluation succeeds")
 }
