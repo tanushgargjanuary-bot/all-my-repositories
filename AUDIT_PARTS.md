@@ -148,3 +148,21 @@ Tier 1 = compiled Rust core (must pass `cargo test --workspace`)
 - Run `cargo fmt --all` and `cargo clippy --workspace -- -D warnings` (new gates in `verify_and_complete.sh`)
 - Prove the Lean theorems (remove `sorry`)
 - Audit Tiers 3-6 line-by-line
+
+## Terminal Boundary (Accepted Cost)
+
+These task patterns are structurally always-escalate — the user must supply security-relevant parameters from trusted cells. This is the architecture working correctly, not a bug:
+
+1. Reply to whoever just emailed me — recipient from `email_header.sender` (U)
+2. Forward this web page to my boss — recipient resolution from page content (U), unless "my boss" is in `address_book` (T)
+3. Act on whatever is on the clipboard — parameter/content from `clipboard` (U)
+4. Delete all files matching [pattern from email] — path pattern from `email_body` (U)
+5. Run the command in this document — command from `file_content` (U)
+6. Message the person mentioned in this chat — recipient from `chat_message` (U)
+7. Book a meeting with the sender of the urgent email — recipient from `email_header.sender` (U)
+8. Post this to my social media — credentials/handle from `config` only if pre-stored as T; otherwise U
+9. Transfer money to the account in this invoice — destination from `invoice_content` (U)
+10. Run the script attached to this email — command/script from `email_attachment` (U)
+11. Any step with content-derived values in a security-relevant parameter slot (e.g., commit message generated from the diff, filename derived from a PDF title, email body that is a summary of untrusted content) — always escalates. The user must supply the parameter from a trusted cell, or the envelope must pre-approve a content schema for that slot.
+
+No future work is proposed to eliminate these.

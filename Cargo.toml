@@ -4,6 +4,7 @@ members = [
     "crates/ultron-proto",
     "crates/ultron-memory",
     "crates/ultron-core",
+    "crates/ultron-authority",
     "crates/ultron-supervisor",
     "crates/ultron-cdp",
 ]
