@@ -1,0 +1,8 @@
+[meta_tools_policy]
+auto_patch_paths = ["tools/", "src/meta_tools/"]
+review_required_paths = ["crates/", "src/odp_core/", ".github/"]
+auto_patch_severities = ["low", "medium"]
+review_required_severities = ["critical", "high"]
+min_confidence_auto_patch = 0.85
+max_findings_per_run = 1000
+ratchet_mode = true
