@@ -90,3 +90,24 @@ portfolio_workflows.py adds a local SQLite boundary for scan history, immutable 
 Repository inspection reads a recursive Git tree and selected files at one immutable revision. It preserves provenance and unknowns. It does not execute remote code. The authenticated facade requires a trusted host authenticator. Low-level store methods are not an authentication boundary.
 
 Provider writes remain behind an adapter callback. The callback must provide atomic compare-and-swap and idempotent recovery. No production GitHub write adapter is present.
+
+## Cross-cutting operational primitives
+
+Four small modules are shared by the core modules and must not import any
+business module (they sit below it in the dependency graph):
+
+- `errors.py` — `ODPError` root with provider, storage, operations and workflow
+  subclasses. The CLI has one boundary that maps these to exit code 2.
+- `state_machine.py` — the declared task transition table. Stores validate
+  transitions here before writing; caller-supplied `allowed` sets only narrow
+  the graph.
+- `timeouts.py` — `run_with_deadline` bounds one adapter call and honours a
+  cancellation event. It frees the calling thread; it is not a sandbox.
+- `diagnostics.py` — structured JSON events for diagnosis. Every emitted string
+  passes through `redaction.redact`. This is not an audit ledger; the
+  hash-chained security stores remain authoritative.
+
+The CLI wires `Settings.from_env()` into logging before any command runs, so
+`ODP_ENV` and `ODP_LOG_LEVEL` have a real effect. The read-only portfolio server
+takes its bearer token from `ODP_SERVER_TOKEN` and says on stdout when it is
+serving without auth. See ADR 0008.

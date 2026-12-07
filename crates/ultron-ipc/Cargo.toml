@@ -1,0 +1,13 @@
+[package]
+name = "ultron-ipc"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+memmap2 = "0.9"
+# The connect(2) supervisor (task 010b) needs raw syscalls: seccomp(2), ioctl(2),
+# process_vm_readv(2), socket(2), connect(2). `seccompiler` and `nix` both refuse to
+# expose SECCOMP_IOCTL_NOTIF_ADDFD, so the ABI is written against libc directly.
+libc = "0.2"
+
+[dev-dependencies]

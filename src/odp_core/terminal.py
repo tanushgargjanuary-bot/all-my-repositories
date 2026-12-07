@@ -108,7 +108,9 @@ class RepositoryTerminal(cmd.Cmd):
         if not repo:
             self.stdout.write("Usage: show <OWNER/REPO>\n")
             return
-        self._run_odp(["repos-show", "--db", self.registry_db, "--repo", repo])
+        # ``repository`` is a positional argument on the CLI; passing --repo
+        # made this command fail with an argparse error every time.
+        self._run_odp(["repos-show", "--db", self.registry_db, repo])
 
     def do_context(self, arg: str) -> None:
         """Generate a context packet for a repository: context <OWNER/REPO>."""
@@ -116,7 +118,9 @@ class RepositoryTerminal(cmd.Cmd):
         if not repo:
             self.stdout.write("Usage: context <OWNER/REPO>\n")
             return
-        self._run_odp(["context", "--db", self.registry_db, "--repo", repo])
+        # The CLI also requires an --output path for context packets.
+        out = Path("registry") / "reports" / f"context-{repo.replace('/', '-')}.md"
+        self._run_odp(["context", "--db", self.registry_db, repo, "--output", str(out)])
 
     def do_tasks(self, _arg: str) -> None:
         """List tasks for the current session owner."""
