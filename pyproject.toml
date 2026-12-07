@@ -14,3 +14,19 @@ odp = "odp_core.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.ruff]
+# Static-analysis gate for CI. Target matches requires-python above.
+target-version = "py311"
+line-length = 120
+src = ["src", "tests", "tools"]
+
+[tool.ruff.lint]
+# F: pyflakes (undefined names, unused imports)
+# E9: syntax/IO errors;  B: bugbear (mutable defaults, blind except, zip strict)
+select = ["F", "E9", "B"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+# Tests may import lazily to keep optional paths out of the module import graph.
+"tests/*" = ["PLC0415"]

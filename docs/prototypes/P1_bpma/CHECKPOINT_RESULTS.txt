@@ -1,0 +1,61 @@
+CHECKPOINT_RESULTS.txt — P1_bpma checkpoint verification
+==============================================================================
+events=100000  interval=10000  queries=1000  seed=20261205
+
+generated 100000 events in 0.22s
+
+A. checkpoint build
+   10 checkpoints written in 1.89s (188.9 ms each)
+     causal_seq=10000      599.8 KiB
+     causal_seq=20000     1177.1 KiB
+     causal_seq=30000     1753.4 KiB
+     ... last: causal_seq=100000 5774.2 KiB
+
+B. bit-for-bit equality (checkpointed fold vs full fold from tx=0)
+   211 probes (all 10 checkpoint seqs + 202 random)
+   max fold remainder = 9995 events (interval bound 10000)
+   mismatches: 0
+
+B2. digest equality at every checkpoint boundary
+   10/10 digests equal (independent SHA-256 over canonical bytes)
+
+C. latency — criterion C1: fold from nearest checkpoint, p99 < 50 ms
+   checkpointed  n=1000  p50   55.53 ms  p99   93.11 ms  max  118.47 ms
+   full fold     n=1000  p50   46.27 ms  p99   88.87 ms  max   99.48 ms
+
+C2. component costs (n=200, warm)
+   snapshot load      p50   35.19 ms  p99   50.14 ms
+   remainder fold 10k p50   26.77 ms  p99   43.21 ms
+   full fold 100k     p50   46.27 ms  p99   88.87 ms
+   snapshot load alone already costs 0.76x the whole full fold
+
+   WHY: the fold's *working state* is ~500 ACTIVE beliefs regardless of log length,
+   because the generated workload draws from 500 propositions. Replaying 100k events
+   is therefore O(events) with a tiny constant and no state transfer at all. A
+   checkpoint, by contrast, must transfer the fold's *output* (56k belief versions,
+   5.8 MiB) to skip work that was never expensive. Checkpointing pays off when replay
+   must re-derive large state per event; it cannot pay off when replay is already
+   cheap and only the output is large, which is this workload's shape.
+
+D. checkpoint size is bounded by belief count, not by total event count
+   The obvious test is useless: in the generated workload beliefs grow ~10x when
+   events grow 10x (fixed pool of 500 propositions), so 'size tracks beliefs' and
+   'size tracks events' are the same prediction. The discriminating workload below
+   appends many SUPPORTS events that mutate no belief version, so event count rises
+   while the belief count and the snapshot size must not.
+   workload: 100000 -> 140000 events (x1.4), append-only SUPPORTS on propositions that already have >=2 actives
+   beliefs   56312 -> 56312 (x1.00)
+   snapshot  5774.2 KiB -> 5774.2 KiB (x1.00)
+   10x more events left the snapshot at x1.00 -> BOUNDED BY BELIEFS
+
+E. E_CHECKPOINT_DRIFT fires on a corrupted snapshot
+   corrupted 1 byte of ckpt-000060000.bpchk -> refused=E_CHECKPOINT_DRIFT (must be refused)
+
+==============================================================================
+A build every 10000 tx : PASS
+B output == full fold, bit for bit : PASS
+C p99 from nearest ckpt < 50 ms  : FAIL (93.11 ms)
+D size bounded by beliefs         : PASS
+E drift detection fires           : PASS
+
+OVERALL: FAIL

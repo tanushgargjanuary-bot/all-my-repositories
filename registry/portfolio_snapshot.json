@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-04T13:54:49.857747+00:00",
-  "total_resources": 50,
+  "generated_at": "2026-12-05T14:59:05.487504+00:00",
+  "total_resources": 51,
   "repositories": [
     {
       "provider": "github",
@@ -36,6 +36,13 @@
       "classification": "public",
       "enabled": false,
       "source_uri": "https://github.com/tanushgargjanuary-bot/Agent-Universal-Devkit"
+    },
+    {
+      "provider": "github",
+      "display_name": "tanushgargjanuary-bot/Comparing-programming-language-speeds",
+      "classification": "public",
+      "enabled": false,
+      "source_uri": "https://github.com/tanushgargjanuary-bot/Comparing-programming-language-speeds"
     },
     {
       "provider": "github",

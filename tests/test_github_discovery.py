@@ -1,10 +1,10 @@
 import json
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
-from odp_core.github_discovery import GitHubReadOnlyClient, DiscoveryError, RateLimitError
+from odp_core.github_discovery import GitHubReadOnlyClient, DiscoveryError
 from odp_core.resource_registry import ResourceRegistry
 
 

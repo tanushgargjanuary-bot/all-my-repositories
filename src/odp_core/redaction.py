@@ -82,6 +82,16 @@ _PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
 )
 
 
+# Labels that identify a credential with high confidence (a known token format,
+# a private-key block, a URL-embedded password). ``generic-assignment`` is
+# deliberately excluded: it matches ordinary source and documentation such as
+# ``token = os.environ.get(...)`` and is useful for runtime redaction but too
+# noisy to fail a commit gate. ``tools/check_secrets.py`` uses this set.
+HIGH_CONFIDENCE_LABELS: Final[frozenset[str]] = frozenset(
+    label for label, _ in _PATTERNS if label != "generic-assignment"
+)
+
+
 def _keep_scheme(match: re.Match[str]) -> str:
     return match.group("scheme") + REDACTED + "@"
 

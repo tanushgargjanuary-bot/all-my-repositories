@@ -12,39 +12,51 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read          # the log is pushed with ODP_PORTFOLIO_TOKEN, not GITHUB_TOKEN
 
 jobs:
   execute:
+    name: run remote command
+    environment: fleet
+    # One run at a time: these workflows write to the same registry
+    # paths, so a second concurrent run would race the first.
+    concurrency:
+      group: remote-exec
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           path: central
+          persist-credentials: false
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/${{ github.event.inputs.target_repo }}
           token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
           path: target
+          persist-credentials: false
 
       - name: Run Command
         working-directory: target
         env:
           REMOTE_CMD: ${{ github.event.inputs.command }}
           PAT_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+          REQUEST_ID: ${{ github.event.inputs.request_id }}
         run: |
           mkdir -p ../central/registry/exec_logs/
-          LOG_PATH="../central/registry/exec_logs/${{ github.event.inputs.request_id }}.log"
+          LOG_PATH="../central/registry/exec_logs/${REQUEST_ID}.log"
           bash -c "$REMOTE_CMD" > raw_exec.log 2>&1 || true
           sed "s/${PAT_TOKEN}/[REDACTED_TOKEN]/g" raw_exec.log | tail -n 2000 > "$LOG_PATH"
 
       - name: Commit Output
         working-directory: central
+        env:
+          REQUEST_ID: ${{ github.event.inputs.request_id }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add registry/exec_logs/
-          git commit -m "chore(exec): Output for ${{ github.event.inputs.request_id }}" || exit 0
+          git commit -m "chore(exec): Output for ${REQUEST_ID}" || exit 0
           git pull --rebase origin main
           git push origin main

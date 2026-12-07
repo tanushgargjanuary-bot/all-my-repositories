@@ -64,9 +64,12 @@ class OperationsTests(unittest.TestCase):
         security, registry, orchestration, intelligence = [self.root / f"{n}.db" for n in ("security","registry","orchestration","intelligence")]
         with sqlite3.connect(security) as db:
             db.executescript("CREATE TABLE resources(resource_id TEXT PRIMARY KEY); CREATE TABLE grants(task_id TEXT PRIMARY KEY);")
+        # Mirror the real provider-neutral registry schema. The earlier fixture
+        # used a non-existent ``resources`` table, which masked a crash in the
+        # production path because the fake schema happened to match the query.
         with sqlite3.connect(registry) as db:
-            db.execute("CREATE TABLE resources(resource_id TEXT PRIMARY KEY)")
-            db.execute("INSERT INTO resources VALUES ('res-a')")
+            db.execute("CREATE TABLE provider_resources(resource_id TEXT PRIMARY KEY)")
+            db.execute("INSERT INTO provider_resources VALUES ('res-a')")
         with sqlite3.connect(orchestration) as db:
             db.executescript("""
                 CREATE TABLE agents(agent_id TEXT PRIMARY KEY);
