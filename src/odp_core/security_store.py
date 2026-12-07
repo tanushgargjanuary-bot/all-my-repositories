@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .models import AUTOMATIC_ACTIONS
+from .models import AUTOMATIC_ACTIONS, OWNER_RESERVED_ACTIONS
 
 
 def _utc(value: datetime) -> str:
@@ -128,7 +128,11 @@ class SecurityStore:
         declared = grant.get("automatic_actions", [])
         if not isinstance(declared, list):
             raise TypeError("grant automatic_actions must be a list")
-        unsafe = sorted({str(item) for item in declared if str(item) not in AUTOMATIC_ACTIONS})
+        unsafe = sorted({
+            str(item) for item in declared
+            if str(item) not in AUTOMATIC_ACTIONS
+            or str(item) in {str(owner) for owner in OWNER_RESERVED_ACTIONS}
+        })
         if unsafe:
             raise ValueError(
                 "grant cannot mark these actions as approval-exempt: " + ", ".join(unsafe)

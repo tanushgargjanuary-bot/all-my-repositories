@@ -18,12 +18,32 @@ odp --help
 The CI workflow is `.github/workflows/ci.yml`. It:
 - runs on push and pull request events;
 - uses Ubuntu;
-- sets a five-minute job timeout;
+- sets a ten-minute job timeout;
 - sets `PYTHONPATH=src`;
-- sets up Python 3.11;
+- runs on Python 3.11 and 3.12;
+- runs static analysis with `python -m ruff check src tests tools`
+  (configuration lives in `pyproject.toml`; rule set `F`, `E9`, `B`);
 - runs `python -m unittest discover -s tests -v`;
+- smoke-tests the CLI with `python -m odp_core.cli --help`;
+- rejects committed secret-shaped content in tracked files with
+  `python tools/check_secrets.py`;
 - grants only `contents: read` to the workflow token;
 - pins the checkout and setup-python actions to full commit SHAs.
+
+Run the same gates locally before pushing:
+
+```bash
+python -m ruff check src tests tools
+PYTHONPATH=src python -m unittest discover -s tests
+python tools/check_secrets.py
+```
+
+`tools/check_secrets.py` reuses the redaction patterns from
+`odp_core.redaction` but only fails on **high-confidence** labels (known token
+formats, private-key blocks, URL-embedded passwords). The broader
+`generic-assignment` pattern is used at runtime for redaction and is excluded
+from the commit gate because it matches ordinary source text. Findings print the
+pattern label, never the matched value.
 
 ## Current test modules
 
@@ -39,6 +59,13 @@ The CI workflow is `.github/workflows/ci.yml`. It:
 | `test_policy_and_config.py` | Policy and configuration |
 | `test_project_intelligence.py` | Profiles and knowledge store |
 | `test_provider_registry.py` | Provider-neutral registry persistence |
+| `test_diagnostics.py` | Structured JSON logging, redaction and event fields |
+| `test_state_machine.py` | Declared task transition graph and terminal states |
+| `test_timeouts.py` | Deadline enforcement and cooperative cancellation |
+| `test_regressions_fleet_consistency.py` | Lease timezone isolation, consistency against real stores, task revival |
+| `test_terminal_contract.py` | Terminal/CLI argument contracts and local portfolio end-to-end |
+| `test_cli_boundary.py` | CLI configuration wiring, exit codes and serve authentication |
+| `test_secret_gate.py` | High-confidence redaction split and the commit gate |
 
 This table describes test focus, not test coverage completeness. Read each test file before claiming a behaviour is covered.
 
