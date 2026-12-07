@@ -1,215 +1,58 @@
-# Build Prompt for External AI
+# Ambition: Self-Healing Developer Tooling Suite
 
-Copy and paste this entire block into another AI to build the full meta-tools suite.
+You are reviewing a plan for an autonomous, self-healing developer tooling suite. The repository is a mixed Rust/Python monorepo. The goal is to build 11 production-grade Python tools under `src/meta_tools/` that form a closed self-healing loop: scan → detect → fix → verify → report.
 
----
+These are not toy scripts. They must be reliable, safe, and ambitious — production-grade tools that a real engineering team could depend on.
 
-You are an elite software engineer building an autonomous, self-healing developer tooling suite. The repository is a Rust/Python monorepo at `/home/user/all-my-repositories` on branch `arena/f980ec06-all-my-repositories`.
+## Core Principles
 
-## Mission
-
-Build 11 production-grade Python tools under `src/meta_tools/` that form a self-healing loop: scan → detect → fix → verify → report. Each tool must be reliable, safe, and ambitious — not a toy script.
-
-## Shared Principles (NON-NEGOTIABLE)
-
-1. **Zero external network dependency.** All tools run offline. No crates.io, PyPI, GitHub API, or external vulnerability DB calls during operation. Bundle any data needed.
-2. **Python only.** Standard library preferred. No heavy dependencies.
-3. **Safety first.** Every tool supports `--dry-run` (no file changes) and creates `.bak` backups before modifying any file. Never auto-deploy, never push, never merge.
-4. **JSON reports + human-readable summary.** Every tool writes a `*_report.json` and prints a short summary line.
-5. **Test-verified fixes.** Any tool that modifies code must re-run the test suite (or at least parse-compile) and roll back if tests break.
-6. **Pluggable into Heal Orchestrator v2.** All tools must be importable as Python modules and callable programmatically.
-7. **No false-positive spam.** Only flag issues with high confidence. Better to miss a bug than to cry wolf.
+- **Zero network dependency.** Everything runs offline. No crates.io, PyPI, GitHub API, or external vulnerability database calls during operation.
+- **Python standard library only.** No `pip install` dependencies.
+- **Safety first.** Every tool supports `--dry-run` (no file changes) and creates `.bak` backups before modifying any file. Never auto-deploy, never push, never merge.
+- **JSON reports + human summary.** Every tool writes a `*_report.json` and prints a short summary line.
+- **Test-verified fixes.** Any tool that modifies code must re-run tests/build and roll back if tests break.
+- **Pluggable into a master orchestrator.** All tools must be importable as Python modules and callable programmatically.
+- **No false-positive spam.** Only flag high-confidence issues. Better to miss a bug than to cry wolf.
 
 ## The 11 Tools (build in this order)
 
-### 1. Test Evolution Engine (`test_evolution.py`)
-- Generate test stubs for every untested public function/class in Python and Rust source
-- Mutation testing: change `>` to `>=`, `True` to `False`, `+` to `-`, etc. If tests still pass after mutation, the test is weak — flag it
-- Auto-strengthen weak tests by suggesting/add missing assertions
-- Detect dead tests (test functions that never run)
-- Measure assertion density and branch coverage per function
-- Output: `test_evolution.json` + `TEST_GAPS.md` + generated/strengthened test files
-- Never delete tests; generated stubs marked `# TODO: complete`
+1. **Test Evolution Engine** — Generates test stubs for untested functions; runs mutation testing (flip operators, booleans) to find weak tests; auto-strengthens weak tests with missing assertions; detects dead tests; measures assertion density and branch coverage per function. Outputs `test_evolution.json` and `TEST_GAPS.md`. Never deletes tests.
 
-### 2. Self-Healing CI Pipeline (`ci_healer.py`)
-- Parse `cargo test -- --fmt=json` and pytest JSON output
-- Classify failures: compilation error, assertion failure, timeout, flaky test, environment issue
-- Apply targeted fixes: add `mut`, fix assertions, add timeouts, mock network calls
-- Detect flaky tests (pass sometimes, fail sometimes) — quarantine in `FLAKY.md`
-- Max 3 fix attempts per failure; escalate to `CI_NEEDS_HUMAN.md` with full diagnosis
-- Auto-revert any fix that doesn't make CI green
-- Output: `ci_diagnosis.json` + `ci_fixes_applied.md` + `ci_health_score`
+2. **Self-Healing CI Pipeline** — Parses `cargo test` and pytest JSON output; classifies failures (compilation, assertion, timeout, flaky, environment); applies targeted fixes; quarantines flaky tests in `FLAKY.md`; max 3 fix attempts then escalates to `CI_NEEDS_HUMAN.md`; auto-reverts fixes that don't make CI green. Outputs `ci_diagnosis.json` and `ci_fixes_applied.md`.
 
-### 3. Security Auto-Remediator (`security_remediator.py`)
-- Detect: hardcoded secrets, SQL injection, eval/exec, shell=True, pickle, weak crypto (md5/sha1/DES), disabled SSL
-- Auto-patch: move secrets to env vars, parameterize SQL queries, replace shell=True with list args, enable SSL verification
-- Never auto-patch authentication or crypto logic without human review
-- Verify each patch by re-running tests
-- Generate `SECURITY_PATCH_LOG.md` with CVE-style descriptions
-- Output: `security_report.json` + `SECURITY_PATCH_LOG.md` + patched files
+3. **Security Auto-Remediator** — Detects hardcoded secrets, SQL injection, eval/exec, shell=True, pickle, weak crypto, disabled SSL. Auto-patches: secrets→env vars, SQL→parameterized, shell=True→list args, enable SSL. Never auto-patches auth/crypto without human review. Verifies patches via test suite. Outputs `security_report.json` and `SECURITY_PATCH_LOG.md`.
 
-### 4. Performance Optimizer (`performance_optimizer.py`)
-- Identify hot paths: most-called functions in tests/examples
-- Detect: O(n²) loops, clone-in-loop, string concat in loop, sync I/O in async
-- Generate optimized replacement code (clone→reference, `+` loop→`join()`, etc.)
-- Run micro-benchmarks before AND after each optimization
-- Only keep optimizations that measure as faster with statistical significance
-- Auto-revert optimizations that don't improve speed
-- Output: `perf_report.json` + `BENCHMARK_RESULTS.md` + optimized code diffs
+4. **Performance Optimizer** — Identifies hot paths (most-called functions); detects O(n²) loops, clone-in-loop, string concat in loop, sync I/O in async; generates optimized replacements; runs micro-benchmarks before AND after; only keeps optimizations that measure as faster with statistical significance; auto-reverts failures. Outputs `perf_report.json` and `BENCHMARK_RESULTS.md`.
 
-### 5. Dependency Evolution Planner (`dependency_planner.py`)
-- Scan `Cargo.toml`, `pyproject.toml`, `requirements.txt`
-- Build full dependency graph (direct + transitive)
-- For each outdated package, check if your code uses deprecated APIs
-- Create upgrade order that avoids breaking changes
-- Test each upgrade step: upgrade one package, run tests, commit or rollback
-- Detect dependency conflicts (two packages requiring different versions)
-- Never auto-upgrade — present a plan, you approve each step
-- Output: `dependency_plan.json` + `UPGRADE_ROADMAP.md` + per-step test results
+5. **Dependency Evolution Planner** — Scans `Cargo.toml`, `pyproject.toml`, `requirements.txt`; builds full dependency graph; checks deprecated API usage; creates upgrade order avoiding breaking changes; tests each upgrade step; detects version conflicts. Never auto-upgrades — presents a plan for approval. Outputs `dependency_plan.json` and `UPGRADE_ROADMAP.md`.
 
-### 6. API Contract Guardian (`api_contract.py`)
-- Extract public function signatures from Python (AST) and Rust (structural parsing)
-- Compare against a `contracts/` baseline
-- Flag: removed parameters, changed return types, renamed functions, added required args
-- Detect silent breaking changes (return type changed, now returns None)
-- Auto-generate `MIGRATION.md` for each breaking change with before/after code
-- Version-aware: track changes per release tag
-- Output: `contract_changes.json` + `MIGRATION_GUIDE.md` + `contracts/` baseline files
+6. **API Contract Guardian** — Extracts public function signatures from Python and Rust; compares against a `contracts/` baseline; flags removed parameters, changed return types, renamed functions, added required args; detects silent breaking changes; auto-generates `MIGRATION.md` per breaking change. Version-aware per release tag. Outputs `contract_changes.json` and `MIGRATION_GUIDE.md`.
 
-### 7. Architecture Drift Detector (`architecture_drift.py`)
-- Parse module imports to build real dependency graph
-- Compare against user-defined `ARCHITECTURE.md` (layers: API→Service→Repository→DB)
-- Flag layer violations (DB code in API layer, etc.)
-- Detect circular dependencies and god modules
-- Identify leaky abstractions (low-level details in high-level modules)
-- Suggest specific moves: "move `foo()` from `api.rs` to `service.rs`"
-- Read-only — never moves code automatically
-- Output: `drift_report.json` + `ARCHITECTURE_DRIFT.md` + move suggestions
+7. **Architecture Drift Detector** — Parses module imports into a dependency graph; compares against user-defined `ARCHITECTURE.md` layers (API→Service→Repository→DB); flags layer violations, circular dependencies, god modules, leaky abstractions; suggests specific code moves. Read-only — never moves code automatically. Outputs `drift_report.json` and `ARCHITECTURE_DRIFT.md`.
 
-### 8. Autonomous Bug Hunter (`bug_hunter.py`)
-- Symbolically execute Python functions to find edge-case crashes (div by zero, index out of range, None deref)
-- Generate minimal reproduction scripts for every confirmed bug
-- Write the fix AND a `test_<bugname>_regression.py` test
-- Fuzz public APIs with random inputs to find panic/crash paths
-- Track bug recurrence: if similar bug appears twice, create pattern rule
-- Only applies fixes that pass the new regression test + existing test suite
-- Output: `bug_hunt_report.json` + `fixes_applied.md` + regression test files
+8. **Autonomous Bug Hunter** — Symbolically executes Python functions to find edge-case crashes; generates minimal reproduction scripts; writes the fix AND a `test_<bugname>_regression.py` test; fuzzes public APIs with random inputs; tracks bug recurrence patterns. Only applies fixes passing regression test + existing suite. Outputs `bug_hunt_report.json` and `fixes_applied.md`.
 
-### 9. Documentation Sync Engine (`doc_sync.py`)
-- Extract docstrings from every public function/class
-- Compare docstring parameter lists against actual signatures — flag mismatches
-- Generate `docs/API_REFERENCE.md` from source automatically
-- Detect functions with no docstring in public API
-- Flag docs referencing removed/renamed functions
-- Auto-update docstrings when signatures change (parameter names only, never prose)
-- Read-only additive — never deletes documentation
-- Output: `docs_sync.json` + `API_REFERENCE.md` + docstring diffs
+9. **Documentation Sync Engine** — Extracts docstrings; compares against actual signatures (flags mismatches); generates `docs/API_REFERENCE.md`; detects undocumented public functions; flags stale doc references; auto-updates docstrings on signature changes (parameter names only). Read-only additive. Outputs `docs_sync.json` and `API_REFERENCE.md`.
 
-### 10. Code Archaeologist (`archaeologist.py`)
-- Analyze git history: who wrote each line, when, why (commit messages)
-- Flag code unchanged for 2+ years with no tests ("legacy risk")
-- Detect dead code: imported but never called
-- Identify tribal knowledge: complex functions with no comments by departed authors
-- Suggest: delete dead code, add comments to complex legacy, write tests for untested old code
-- Read-only — never deletes code; deletion suggestions are high-confidence only
-- Output: `archaeology_report.json` + `LEGACY_RISK.md` + `TRIBAL_KNOWLEDGE.md`
+10. **Code Archaeologist** — Analyzes git history (who, when, why via commit messages); flags code unchanged 2+ years with no tests; detects dead code (imported, never called); identifies tribal knowledge (complex, uncommented, by departed authors). Read-only, high-confidence deletion suggestions only. Outputs `archaeology_report.json`, `LEGACY_RISK.md`, and `TRIBAL_KNOWLEDGE.md`.
 
-### 11. Heal Orchestrator v2 (`heal_orchestrator.py`)
-- Master controller running all tools in coordinated loop
-- Fix order: security → build-breaking → performance → style → docs
-- After each fix batch: run `cargo build`, `cargo test`, mutation testing
-- If any test breaks: roll back the batch, try next best option
-- Track "healing velocity" — issues resolved per hour
-- Escalate to human when stuck: `NEEDS_HUMAN_REVIEW.md` with full diagnosis
-- Generate `HEALING_SUMMARY.md`: before/after stats, time saved, risk reduced
-- Watch mode: auto-heals on every `git commit`
-- Max 5 healing cycles before requiring human input
-- One-command total rollback to pre-healing state
+11. **Heal Orchestrator v2** — Master controller running all tools in sequence: security → build-breaking → performance → style → docs. After each fix batch: `cargo build`, `cargo test`, mutation testing. On test breakage: roll back batch, try next option. Tracks healing velocity; escalates to `NEEDS_HUMAN_REVIEW.md` when stuck; generates `HEALING_SUMMARY.md`. Watch mode auto-heals on `git commit`. Max 5 cycles before human input. One-command total rollback.
 
-## Technical Requirements
+## Repository Context
 
-### Module structure
-```
-src/meta_tools/
-  __init__.py        # exports all public functions
-  test_evolution.py
-  ci_healer.py
-  security_remediator.py
-  performance_optimizer.py
-  dependency_planner.py
-  api_contract.py
-  architecture_drift.py
-  bug_hunter.py
-  doc_sync.py
-  archaeologist.py
-  heal_orchestrator.py
-```
+- Rust toolchain at `/usr/local/bin/cargo` and `/usr/local/bin/rustc` (v1.100.1), but crates.io is TLS-blocked here — Rust compilation/testing must happen in a Codespace with network access.
+- Python 3 is available and working.
+- Existing meta-tools already present (can be reused/extended): `bug_scanner.py`, `bug_fixer.py`, `heal_orchestrator.py`, `test_generator.py`, `security_scanner.py`, `perf_profiler.py`, `doc_generator.py`.
 
-### Every tool must expose
-- `scan(target: Path) -> Report` — read-only analysis
-- `fix(report: Report, apply: bool = False) -> FixResult` — applies changes
-- `verify(target: Path) -> bool` — re-runs tests/build to confirm
-- CLI entry point: `python3 src/meta_tools/<tool>.py <target> [--dry-run] [--report <path>]`
+## Definition of Ambition
 
-### Report format (JSON)
-```json
-{
-  "tool": "tool_name",
-  "target": "/path",
-  "scanned_files": 42,
-  "findings": [...],
-  "summary": {"critical": 0, "high": 2, "medium": 5, "low": 3, "total": 10},
-  "fixable": 7,
-  "timestamp": "ISO8601"
-}
-```
+Each tool must:
+- Be a complete, standalone Python file under `src/meta_tools/`
+- Expose `scan()`, `fix()`, `verify()` functions
+- Support `--dry-run` and `.bak` backups
+- Write a `*_report.json` with findings summary
+- Print a one-line summary to stdout
+- Handle missing files, syntax errors, empty directories without crashing
+- Make zero network calls
 
-### FixResult format
-```json
-{
-  "applied": 5,
-  "failed": 0,
-  "remaining": 5,
-  "files_touched": ["path/to/file.py"],
-  "backups": ["path/to/file.py.bak"],
-  "verified": true
-}
-```
-
-## Definition of Done per Tool
-
-- [ ] File exists at `src/meta_tools/<tool>.py`
-- [ ] Imports cleanly: `from meta_tools.<tool> import scan, fix, verify`
-- [ ] `--dry-run` makes zero file changes
-- [ ] Creates `.bak` before any modification
-- [ ] Writes `*_report.json` with the schema above
-- [ ] Prints a one-line summary to stdout
-- [ ] Can be called from `heal_orchestrator.py`
-- [ ] Handles missing files, syntax errors, empty directories without crashing
-- [ ] No external network calls
-
-## Constraints (from repo rules)
-
-- No force-push, no `git reset --hard`
-- Never retarget `main`
-- No amends
-- Never stage `.sqlite`, `.bin`, `.bpchk`, `.pyc`, `__pycache__`
-- All artifacts inside workspace or `/tmp`
-- All changes pushed to `arena/f980ec06-all-my-repositories`
-
-## Current Context
-
-Existing tools already built (you can reuse/reference them):
-- `src/meta_tools/bug_scanner.py` — static bug scanner (Rust + Python)
-- `src/meta_tools/bug_fixer.py` — AST-based Python fixer
-- `src/meta_tools/heal_orchestrator.py` — basic scan-fix-verify cycle
-- `src/meta_tools/test_generator.py` — test stub generator
-- `src/meta_tools/security_scanner.py` — security vulnerability scanner
-- `src/meta_tools/perf_profiler.py` — performance anti-pattern scanner
-- `src/meta_tools/doc_generator.py` — doc generator
-
-Rust toolchain at `/usr/local/bin/{cargo,rustc}` (v1.100.1) but crates.io is TLS-blocked in this environment — Rust tests must be run in a Codespace with network access.
-
----
-
-Build them one at a time. Start with Tool 1 (Test Evolution Engine). Show me each file's complete content before moving to the next.
+**Your task:** Review this ambition and confirm it is complete and sufficiently ambitious. If anything is missing or should be added, say so. Do not write code — this is a scope decision only. Once confirmed, the implementation will be handled separately.
