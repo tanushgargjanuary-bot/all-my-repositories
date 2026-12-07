@@ -13,8 +13,10 @@ use rusqlite::Connection;
 const SPINE_INPUT: &str = "echo.say \"hello\"\n";
 
 fn spine_binary_path() -> std::path::PathBuf {
-    // Integration tests run next to the built binaries. The `ultron-spine`
-    // binary is in the same directory as the test executable.
+    if let Some(path) = option_env!("CARGO_BIN_EXE_ultron-spine") {
+        return std::path::PathBuf::from(path);
+    }
+
     let exe = std::env::current_exe().expect("test exe path");
     exe.with_file_name("ultron-spine")
 }
