@@ -228,7 +228,7 @@ fn the_engine_reports_deny_not_a_generic_error() {
     assert_eq!(structural.events_outcome(), "DENIED_POLICY");
 
     // Bypass the structural gate to observe Cedar's own verdict.
-    let context = ProvenanceGate::context(Provenance::RemoteContent);
+    let context = ProvenanceGate::context(Provenance::RemoteContent).expect("context");
     let response = engine
         .authorize(
             FILE_WRITE,
