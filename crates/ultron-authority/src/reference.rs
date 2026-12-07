@@ -28,7 +28,7 @@ pub struct OpRegistry {
 pub struct OpConfig {
     pub name: String,
     pub arg_count: usize,
-    pub arg_types: Vec<String>, // e.g. ["i64", "string", "ref"]
+    pub arg_types: Vec<String>,
 }
 
 /// Resolver for reference paths and operations against trusted cells.
@@ -169,9 +169,9 @@ impl RefResolver {
                     .map(ResolvedValue::Array)
             }
             serde_json::Value::Object(map) => {
-                let mut resolved = serde_json::Map::new();
+                let mut resolved = Vec::new();
                 for (k, v) in map {
-                    resolved.insert(k.clone(), self.json_to_resolved(v)?);
+                    resolved.push((k.clone(), self.json_to_resolved(v)?));
                 }
                 Ok(ResolvedValue::Object(resolved))
             }
@@ -245,7 +245,10 @@ mod tests {
 
         // {ref: "email_header.sender"} — email_header is NOT a trusted cell
         let ref_value = Ref {
-            path: vec![PathElement::Field("email_header".to_string()), PathElement::Field("sender".to_string())],
+            path: vec![
+                PathElement::Field("email_header".to_string()),
+                PathElement::Field("sender".to_string()),
+            ],
         };
         let param = crate::types::ParameterValue::Ref(ref_value);
         let result = resolver.resolve_parameter(&param);
@@ -266,7 +269,10 @@ mod tests {
         let resolver = RefResolver::new(store, ops);
 
         let ref_value = Ref {
-            path: vec![PathElement::Field("task_spec".to_string()), PathElement::Field("recipient".to_string())],
+            path: vec![
+                PathElement::Field("task_spec".to_string()),
+                PathElement::Field("recipient".to_string()),
+            ],
         };
         let param = crate::types::ParameterValue::Ref(ref_value);
         let result = resolver.resolve_parameter(&param);
@@ -280,7 +286,8 @@ mod tests {
     #[test]
     fn nested_trusted_cell_path_resolves() {
         let mut store = TrustedCellStore::default();
-        store.address_book = serde_json::json!({ "alice": { "email": "alice@company.com" } });
+        store.address_book =
+            serde_json::json!({ "alice": { "email": "alice@company.com" } });
         let ops = OpRegistry::default();
         let resolver = RefResolver::new(store, ops);
 
@@ -303,7 +310,8 @@ mod tests {
     #[test]
     fn array_index_in_trusted_cell_path_resolves() {
         let mut store = TrustedCellStore::default();
-        store.task_spec = serde_json::json!({ "attendees": ["a@company.com", "b@company.com"] });
+        store.task_spec =
+            serde_json::json!({ "attendees": ["a@company.com", "b@company.com"] });
         let ops = OpRegistry::default();
         let resolver = RefResolver::new(store, ops);
 

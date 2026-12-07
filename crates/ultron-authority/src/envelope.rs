@@ -5,15 +5,14 @@
 //! Anything outside the envelope escalates.
 //!
 //! Mental Compile Proof:
-//! Types: Envelope, EnvelopeError, StepContainment.
+//! Types: EnvelopeError, StepContainment.
 //! Lifetimes: all owned.
-//! Imports: std::collections::HashSet, crate::types::{Envelope, ParameterValue,
-//! PathElement, ReversibilityTier, Scope, StepDeclaration}.
+//! Imports: crate::types::{Envelope, ParameterValue, PathElement,
+//! ReversibilityTier, StepDeclaration}.
 
 use crate::types::{
-    Envelope, ParameterValue, PathElement, ReversibilityTier, Scope, StepDeclaration,
+    Envelope, ParameterValue, PathElement, ReversibilityTier, StepDeclaration,
 };
-use std::collections::HashSet;
 
 /// Error from an envelope containment check.
 #[derive(Debug)]

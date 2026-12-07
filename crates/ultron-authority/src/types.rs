@@ -1,8 +1,9 @@
 //! Core types for the authority plane.
 //!
 //! Mental Compile Proof:
-//! Types: CapabilitySet (Vec<Capability>), Capability, Scope, ReversibilityTier,
-//! ParameterValue, Ref, Op, Envelope, TrustedCellStore.
+//! Types: CapabilitySet, Capability, Scope, ReversibilityTier, ParameterValue,
+//! Ref, PathElement, Op, OpArg, TrustedCellStore, Envelope, ResolvedValue,
+//! ResolveError, StepDeclaration, TaintStatus.
 //! Lifetimes: all owned ('static where referenced from config).
 //! Imports: serde::{Deserialize, Serialize}, std::collections::HashSet,
 //! std::fmt, std::hash::{Hash, Hasher}.
@@ -104,13 +105,15 @@ pub struct Envelope {
 }
 
 /// Result of resolving a parameter value against the trusted cell store.
+/// Uses Vec<(String, ResolvedValue)> instead of serde_json::Map so all derive
+/// traits work without requiring custom impls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResolvedValue {
     String(String),
     Integer(i64),
     Boolean(bool),
     Array(Vec<ResolvedValue>),
-    Object(serde_json::Map<String, ResolvedValue>),
+    Object(Vec<(String, ResolvedValue)>),
 }
 
 /// Error from the reference resolver.
@@ -125,15 +128,17 @@ pub enum ResolveError {
 }
 
 /// One step declaration emitted by the model, with parameter values as references.
+/// parameters is a Vec of (key, value) pairs so Debug/Clone/Serialize/Deserialize
+/// derive cleanly (serde_json::Map<String, ParameterValue> does not derive).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepDeclaration {
     pub intent: String,
-    pub parameters: serde_json::Map<String, ParameterValue>,
+    pub parameters: Vec<(String, ParameterValue)>,
     pub taint_status: TaintStatus,
 }
 
 /// Whether a step declaration traces to untrusted context.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TaintStatus {
     Trusted,
     Untrusted,

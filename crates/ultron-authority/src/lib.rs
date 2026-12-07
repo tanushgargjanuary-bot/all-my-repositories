@@ -15,7 +15,7 @@
 //! Types: AuthorityPlane, AuthorityError.
 //! Lifetimes: all owned.
 //! Imports: crate::config::AuthorityConfig, crate::envelope::{check_step,
-//! Envelope, StepContainment}, crate::reference::RefResolver,
+//! StepContainment}, crate::reference::RefResolver,
 //! crate::synthesize::{SchemaStore, SynthesizeTable}, crate::types::*.
 
 pub mod config;
@@ -25,11 +25,12 @@ pub mod synthesize;
 pub mod types;
 
 use crate::config::AuthorityConfig;
-use crate::envelope::{check_step, Envelope, StepContainment};
+use crate::envelope::check_step;
 use crate::reference::RefResolver;
 use crate::synthesize::{SchemaStore, SynthesizeTable};
 use crate::types::{
-    CapabilitySet, ParameterValue, ReversibilityTier, StepDeclaration,
+    CapabilitySet, Envelope, ParameterValue, ReversibilityTier, StepDeclaration,
+    StepContainment,
 };
 
 /// Error from the authority plane.
