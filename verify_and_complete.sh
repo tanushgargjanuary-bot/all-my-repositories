@@ -3,9 +3,9 @@
 # Optimised for speed: fmt + clippy + check --tests first, then full tests.
 set -euo pipefail
 
-echo "========================================
+echo "========================================"
 echo "Ultron: pull + verify + commit + push"
-echo "========================================
+echo "========================================"
 
 # Pull latest (handles unrelated histories)
 git pull origin arena/f980ec06-all-my-repositories --no-rebase --allow-unrelated-histories 2>&1 || true

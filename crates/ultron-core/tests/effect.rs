@@ -144,6 +144,23 @@ fn the_guard_cannot_be_built_from_a_wrong_length_hash() {
 }
 
 #[test]
+fn effectuation_is_deterministic_for_same_inputs() {
+    // gate 6 stability: same guard, same pre-state, same effect closure → identical result.
+    // This must hold across runs; a non-deterministic hash would break every stored
+    // actual_post_state_hash comparison in the database.
+    let guard = EffectGuard::new(world("running").hash(), world("stopped").hash());
+
+    let result1 = effectuate(&guard, &world("running"), || world("stopped"));
+    let result2 = effectuate(&guard, &world("running"), || world("stopped"));
+
+    assert_eq!(result1.outcome, result2.outcome);
+    assert_eq!(result1.actual_post, result2.actual_post);
+    assert_eq!(result1.committed_pre, result2.committed_pre);
+    assert_eq!(result1.committed_post, result2.committed_post);
+    assert_eq!(result1.is_retryable(), result2.is_retryable());
+}
+
+#[test]
 fn the_pre_and_post_checks_are_not_interchangeable() {
     // The easiest mistake in this area: comparing the pre-hash against post reality. If
     // the two were interchangeable this test would pass by accident.
