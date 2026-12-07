@@ -220,7 +220,7 @@ fn the_engine_reports_deny_not_a_generic_error() {
         Provenance::RemoteContent,
         FILE_WRITE,
         "file:///home/tester/notes.txt",
-        file_attributes("/home/tester/notes.txt"),
+        file_attributes("/home/tester/notes.txt").expect("file attributes"),
     )
     .expect("evaluation succeeds");
     // The structural gate answers first, so the Cedar path is not even reached.
@@ -233,7 +233,7 @@ fn the_engine_reports_deny_not_a_generic_error() {
         .authorize(
             FILE_WRITE,
             "file:///home/tester/notes.txt",
-            file_attributes("/home/tester/notes.txt"),
+            file_attributes("/home/tester/notes.txt").expect("file attributes"),
             context,
         )
         .expect("Cedar evaluates");

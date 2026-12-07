@@ -525,7 +525,7 @@ mod tests {
             assert_eq!(store.admit(&generate().unwrap()), Admission::Fresh);
         }
         assert_eq!(store.stats().occupied, load_limit);
-        assert_eq!(store.admit(&generate()), Admission::Exhausted);
+        assert_eq!(store.admit(&generate().unwrap()), Admission::Exhausted);
         // The original nonce is still remembered: no eviction happened.
         assert_eq!(store.admit(&first), Admission::Replay);
         assert_eq!(store.stats().exhausted, 1);
