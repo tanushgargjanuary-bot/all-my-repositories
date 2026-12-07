@@ -9,7 +9,9 @@
 //!   * `cdp.evaluate` — run JavaScript in the active tab, return the result as a string
 //!   * `cdp.get_dom` — return the outer HTML of the document root
 
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use tokio::sync::mpsc;
 use ultron_ipc::{FrameType, Ring};
 use ultron_proto::ultron::v1::{UltronToolCall, UltronToolResult};
@@ -37,22 +39,12 @@ pub enum CdpError {
     Ring(String),
     #[error("serde JSON error: {0}")]
     SerdeJson(#[from] serde_json::Error),
-}
-
-impl std::fmt::Display for CdpError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            CdpError::Launch(msg) => write!(f, "CDP launch error: {msg}"),
-            CdpError::Navigation(msg) => write!(f, "CDP navigation error: {msg}"),
-            CdpError::Evaluation(msg) => write!(f, "CDP evaluation error: {msg}"),
-            CdpError::Ring(msg) => write!(f, "CDP ring error: {msg}"),
-            CdpError::SerdeJson(err) => write!(f, "CDP serde error: {err}"),
-        }
-    }
+    #[error("invalid nonce: {0}")]
+    InvalidNonce(String),
 }
 
 /// A request received over the IPC ring.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CdpRequest {
     pub intent: String,
     pub params: HashMap<String, String>,
@@ -60,12 +52,39 @@ pub struct CdpRequest {
 }
 
 /// A response to be sent back over the IPC ring.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CdpResponse {
     pub intent: String,
     pub result: Option<String>,
     pub error: Option<String>,
     pub nonce: Vec<u8>,
+}
+
+/// Resolve an explicit Chromium path override such as `CHROME_PATH`.
+///
+/// Empty counts as unset. With no override, `chromiumoxide` falls back to
+/// its own detection (`CHROME` env var, then names on `PATH` such as
+/// `chromium-browser`, which on Ubuntu 24.04 may be a snap stub that
+/// cannot run without snapd).
+fn chrome_executable_from_override(override_path: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    override_path
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Convert a JavaScript evaluation result to the string form callers expect.
+///
+/// A JSON string result is returned as the string itself (not quoted), other
+/// JSON values keep their JSON spelling, and a missing value is an error
+/// rather than an invented empty result.
+fn javascript_value_to_string(value: Option<&serde_json::Value>) -> Result<String, CdpError> {
+    match value {
+        Some(serde_json::Value::String(text)) => Ok(text.clone()),
+        Some(other) => Ok(other.to_string()),
+        None => Err(CdpError::Evaluation(
+            "evaluation returned no value".to_string(),
+        )),
+    }
 }
 
 /// The CDP worker. Owns a `chromiumoxide` browser and processes CDP intents.
@@ -96,6 +115,14 @@ impl CdpWorker {
             .headless_mode(chromiumoxide::browser::HeadlessMode::True);
         #[cfg(target_os = "linux")]
         let config_builder = config_builder.arg("--no-sandbox");
+        // A real standalone Chromium can be supplied with CHROME_PATH;
+        // without it, chromiumoxide's own detection applies (including
+        // its CHROME env var support).
+        let config_builder =
+            match chrome_executable_from_override(std::env::var_os("CHROME_PATH")) {
+                Some(path) => config_builder.chrome_executable(path),
+                None => config_builder,
+            };
         let config = config_builder
             .arg("--disable-dev-shm-usage")
             .build()
@@ -106,16 +133,23 @@ impl CdpWorker {
                 .await
                 .map_err(|e| CdpError::Launch(e.to_string()))?;
 
-        // Spawn the handler task so the browser keeps running.
+        // Spawn the handler task so the browser keeps running. In
+        // chromiumoxide 0.6 the handler is a stream that must be polled
+        // to completion, not a future that can be awaited directly.
         tokio::spawn(async move {
-            let _ = handler.await;
+            use futures::StreamExt;
+            while let Some(event) = handler.next().await {
+                if event.is_err() {
+                    break;
+                }
+            }
         });
 
         let page = browser
             .new_page("about:blank")
             .await
             .map_err(|e| CdpError::Launch(e.to_string()))?;
-        let target_id = page.target_id().to_string();
+        let target_id = page.target_id().inner().clone();
 
         self.browser = Some(browser);
         self.page = Some(page);
@@ -151,7 +185,7 @@ impl CdpWorker {
             .await
             .map_err(|e| CdpError::Evaluation(e.to_string()))?;
 
-        Ok(result.value().to_string())
+        javascript_value_to_string(result.value())
     }
 
     /// Get the outer HTML of the document root.
@@ -161,14 +195,12 @@ impl CdpWorker {
             .as_mut()
             .ok_or_else(|| CdpError::Evaluation("no active page".to_string()))?;
 
-        let html: String = page
+        let result = page
             .evaluate_expression("document.documentElement.outerHTML")
             .await
-            .map_err(|e| CdpError::Evaluation(e.to_string()))?
-            .value()
-            .to_string();
+            .map_err(|e| CdpError::Evaluation(e.to_string()))?;
 
-        Ok(html)
+        javascript_value_to_string(result.value())
     }
 }
 
@@ -233,12 +265,15 @@ pub async fn handle_request(
                 nonce: request.nonce,
             },
         },
-        _ => CdpResponse {
-            intent: request.intent,
-            result: None,
-            error: Some(format!("unknown CDP intent: {}", request.intent)),
-            nonce: request.nonce,
-        },
+        _ => {
+            let unknown_intent = request.intent.clone();
+            CdpResponse {
+                intent: request.intent,
+                result: None,
+                error: Some(format!("unknown CDP intent: {unknown_intent}")),
+                nonce: request.nonce,
+            }
+        }
     };
     result
 }
@@ -251,8 +286,8 @@ pub fn encode_response(response: &CdpResponse) -> Result<Vec<u8>, CdpError> {
 
 /// Decode a CDP request from an IPC frame payload.
 pub fn decode_request(payload: &[u8]) -> Result<CdpRequest, CdpError> {
-    let json = std::str::from_utf8(payload).map_err(|e| CdpError::SerdeJson(e.into()))?;
-    let value: serde_json::Value = serde_json::from_str(json).map_err(CdpError::SerdeJson)?;
+    let value: serde_json::Value =
+        serde_json::from_slice(payload).map_err(CdpError::SerdeJson)?;
 
     let intent = value
         .get("intent")
@@ -269,12 +304,31 @@ pub fn decode_request(payload: &[u8]) -> Result<CdpRequest, CdpError> {
         }
     }
 
-    let nonce = value
-        .get("nonce")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .as_bytes()
-        .to_vec();
+    // The nonce is a byte string. Serialized requests carry it as a JSON
+    // array of numbers (that is how serde writes Vec<u8>); older/manual
+    // senders write it as a JSON string. Accept both, and refuse anything
+    // that is not a byte instead of silently dropping it.
+    let nonce = match value.get("nonce") {
+        None => Vec::new(),
+        Some(serde_json::Value::String(text)) => text.as_bytes().to_vec(),
+        Some(serde_json::Value::Array(items)) => {
+            let mut nonce = Vec::with_capacity(items.len());
+            for item in items {
+                let Some(byte) = item.as_u64().and_then(|n| u8::try_from(n).ok()) else {
+                    return Err(CdpError::InvalidNonce(format!(
+                        "nonce byte must be an integer in 0..=255, got {item}"
+                    )));
+                };
+                nonce.push(byte);
+            }
+            nonce
+        }
+        Some(other) => {
+            return Err(CdpError::InvalidNonce(format!(
+                "nonce must be a string or an array of bytes, got {other}"
+            )));
+        }
+    };
 
     Ok(CdpRequest {
         intent,
@@ -298,7 +352,13 @@ pub fn send_response(
 mod tests {
     use super::*;
 
+    // Needs a real Chromium binary, which a plain workspace environment
+    // does not guarantee: auto-detection can find Ubuntu 24.04's
+    // `chromium-browser` snap stub, which fails without snapd. Run this
+    // explicitly on a provisioned host, e.g.
+    // `CHROME_PATH=/path/to/chromium cargo test -p ultron-cdp -- --ignored`.
     #[tokio::test]
+    #[ignore = "requires a real Chromium binary via CHROME_PATH (or CHROME); see comment above"]
     async fn cdp_evaluate_extracts_h1_text() {
         // Launch headless browser, navigate to a data URL with an <h1>, evaluate
         // JavaScript to extract the text, and assert it equals "Hello".
@@ -341,6 +401,38 @@ mod tests {
             Some(&"1 + 1".to_string())
         );
         assert_eq!(decoded.nonce, vec![1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn decode_request_accepts_string_nonce() {
+        // Older/manual senders write the nonce as a JSON string.
+        let decoded = decode_request(
+            br#"{"intent":"cdp.evaluate","params":{"expression":"1 + 1"},"nonce":"abcd"}"#,
+        )
+        .unwrap();
+        assert_eq!(decoded.nonce, b"abcd".to_vec());
+    }
+
+    #[test]
+    fn decode_request_rejects_nonce_that_is_not_bytes() {
+        let err = decode_request(
+            br#"{"intent":"cdp.evaluate","params":{},"nonce":[1,256]}"#,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, CdpError::InvalidNonce(_)),
+            "expected InvalidNonce, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn chrome_path_override_selection() {
+        assert_eq!(
+            chrome_executable_from_override(Some("/opt/chromium/chrome".into())),
+            Some(PathBuf::from("/opt/chromium/chrome"))
+        );
+        assert_eq!(chrome_executable_from_override(Some("".into())), None);
+        assert_eq!(chrome_executable_from_override(None), None);
     }
 
     #[test]

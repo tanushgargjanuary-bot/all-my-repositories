@@ -238,3 +238,91 @@ Also measured, and in conflict with accepted rules:
   the local repository config was set to the account's noreply address
   (the same correction recorded in §7); the two unpushed commits were
   recreated locally, published history was not rewritten.
+
+## 11. CDP nonce + browser-binary fix — 2026-12-06
+
+Reported from another host: `encode_decode_roundtrip` supposedly fixed by
+accepting both JSON string and array nonces, and
+`cdp_evaluate_extracts_h1_text` blocked because Ubuntu 24.04's
+`chromium-browser` deb is a snap stub and snapd is not running in that
+container. Measured first: the online branch head matched this clone, and
+the claimed nonce fix was **not** in the saved tree. Implemented here
+instead, in `crates/ultron-cdp/` only:
+
+- Nonce: requests/responses now derive `Serialize`/`Deserialize` (they
+  could not be turned into JSON at all before), and `decode_request`
+  accepts the nonce as a JSON string (older/manual senders) or as an array
+  of byte numbers (how serde writes `Vec<u8>`). Anything else, or an
+  out-of-range byte, is an `InvalidNonce` error instead of being silently
+  dropped to empty.
+- Browser binary: `launch()` now honours `CHROME_PATH` via
+  `chrome_executable(...)` (empty counts as unset; selection logic is a
+  small pure helper with unit tests). Without it, chromiumoxide 0.6's own
+  detection applies — `CHROME` env var first, then names on PATH including
+  `chromium-browser`, which is exactly how the snap stub gets picked.
+  `CHROME_PATH` alone did nothing before this change.
+- The real-browser test is now `#[ignore]`d with the run instruction in a
+  comment (`CHROME_PATH=/path/to/chromium cargo test -p ultron-cdp --
+  --ignored` on a provisioned host). It is not run and not claimed passing
+  in the snap container; starting snapd was rejected (privileged daemon
+  outside the project, against the owner's containment instruction).
+- Measured extra compile blockers in the same file, fixed so the crate can
+  build against chromiumoxide 0.6.0 at all: duplicate `Display` impl
+  alongside thiserror's (manual impl removed, `#[error]` messages kept);
+  `thiserror` used but never declared (added, plus `futures` for
+  `StreamExt`); handler is a stream, not a future (poll-to-completion
+  loop); `TargetId` has no `Display` (use `.inner()`); evaluation
+  `value()` is now `Option<&Value>` (string results returned unquoted,
+  missing values are an error); unknown-intent arm moved `request.intent`
+  before borrowing it; UTF-8 conversion mapped through a `From` impl that
+  does not exist (now `serde_json::from_slice`). Two pre-existing unused
+  import warnings remain. `Cargo.lock` was left untouched as in §10: it
+  already lacked the CDP crate's dependencies, so a Linux build updates
+  it locally — commit a generated lockfile deliberately, not by accident.
+
+Verification honestly labelled: the real edited `lib.rs` was compiled and
+tested in a contained harness inside `target/` (same-named stub
+`ultron-ipc`/`ultron-proto` crates, because the real `ultron-ipc` does not
+compile on this Windows host — 41 pre-existing Linux-only errors,
+unchanged). Result: 5 passed, 0 failed, 1 ignored (the browser test).
+The harness was removed afterwards. A full `cargo test -p ultron-cdp` and
+`cargo test --workspace` on a Linux host are still required before
+claiming either suite passes; the Python agent-rules tests show the same
+single pre-existing Windows CRLF policy-digest failure as §10, with the
+shipped policy untouched.
+
+### Verified on real Ubuntu 24.04 - 2026-12-07
+
+The Linux verification requested above was carried out in a contained WSL
+Ubuntu 24.04 instance: Rust 1.100.1 from rustup, Zig 0.17.1 as the C
+compiler and linker, Chrome for Testing 158.0.8127.107, everything under
+`/tmp`; the project checkout was copied, never modified. The committed
+`Cargo.lock` at `6556e43` was still unusable: it parsed as TOML but
+`cargo test --locked` refused it because it held 308 packages instead of
+the 374 a real resolution needs, and some pinned versions were impossible
+(for example chromiumoxide 0.6 requires thiserror 1 while the lock only had
+thiserror 2). A generated lockfile is committed at `813fc47`;
+`git rev-parse HEAD:Cargo.lock` and `git hash-object Cargo.lock` both give
+`9d38ec9ff853d495560b26946ee0c99fcdaf73ba`, so the file tested is the file
+committed.
+
+Measured results with that lockfile:
+
+- `cargo test --locked -p ultron-cdp`: 5 passed, 0 failed, 1 ignored;
+  doc-tests 0.
+- `cargo test --locked -p ultron-cdp -- --ignored` with `CHROME_PATH` set:
+  1 passed, 0 failed, 5 filtered out.
+- Python `unittest discover -s tests` in a clean Linux clone (LF endings,
+  `.git` present): 541 tests, OK, 1 skipped.
+- `cargo test --locked --workspace --no-fail-fast` does not reach a test
+  summary: `ultron-core`'s own test targets do not compile. `nonce.rs`
+  returns `Result<Nonce, NonceError>` from `generate()` while its tests use
+  the value as `Nonce` (16 errors), `provenance` has 3 type errors and the
+  lib test 1. This is outside the CDP change and was left untouched.
+
+The two Python failures seen earlier in a copied tree were artifacts of
+that copy, not the repository: the policy digest mismatch came from Windows
+CRLF (`policy/ultron-base.cedar` hashes to the expected
+`f284a8a3f2e5638b794fa4988a785a58c273f8bfb90af8d145147dcf96d7073d` after
+CRLF->LF), and the secret-gate test failed because `.git` had been removed.
+Both pass in the clean Linux clone.
