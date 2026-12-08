@@ -1,0 +1,106 @@
+name: Repo Lifecycle
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [absorb, graduate]
+        required: true
+      source_repo:
+        description: 'owner/repo (e.g. tanushgargjanuary-bot/my-exp)'
+        required: true
+        type: string
+      target_repo:
+        description: 'owner/repo (e.g. tanushgargjanuary-bot/ultron)'
+        required: true
+        type: string
+      project_name:
+        description: 'Folder under projects/ (absorb) or path to extract (graduate)'
+        required: true
+        type: string
+      dry_run:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  lifecycle:
+    runs-on: ubuntu-latest
+    environment: control-plane-prod
+    env:
+      GH_PAT: ${{ secrets.GH_PAT }}
+    steps:
+      - name: Verify cross-repo PAT is configured
+        run: |
+          if [ -z "$GH_PAT" ]; then
+            echo "::error::Missing secret GH_PAT in environment control-plane-prod (Fine-Grained PAT with Contents:RW, Pull requests:RW)."
+            exit 1
+          fi
+
+      - name: Absorb repo into Tier 2 monorepo (non-destructive)
+        if: inputs.action == 'absorb'
+        run: |
+          git config --global credential.helper store
+          echo "https://x-access-token:${GH_PAT}@github.com" > ~/.git-credentials
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git clone "https://github.com/${{ inputs.target_repo }}.git" /tmp/target
+          cd /tmp/target
+          BRANCH="absorb/${{ inputs.project_name }}"
+          git checkout -b "$BRANCH"
+
+          SRC_BRANCH=$(GH_TOKEN="$GH_PAT" gh api "repos/${{ inputs.source_repo }}" --jq '.default_branch' || echo "main")
+          git subtree add --prefix="projects/${{ inputs.project_name }}" "https://github.com/${{ inputs.source_repo }}.git" "$SRC_BRANCH"
+
+          git rm -rf --ignore-unmatch "projects/${{ inputs.project_name }}/.github" "projects/${{ inputs.project_name }}/.dependabot"
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(absorb): strip nested .github/.dependabot from ${{ inputs.project_name }}"
+          fi
+
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "DRY RUN complete. Would push $BRANCH to ${{ inputs.target_repo }} and open PR."
+          else
+            git push -u origin "$BRANCH" --force-with-lease
+            EXISTING=$(GH_TOKEN="$GH_PAT" gh pr list -R "${{ inputs.target_repo }}" --head "$BRANCH" --state open --json url --jq '.[0].url')
+            if [ -n "$EXISTING" ]; then
+              echo "PR already open: $EXISTING"
+            else
+              GH_TOKEN="$GH_PAT" gh pr create -R "${{ inputs.target_repo }}" \
+                --head "$BRANCH" \
+                --title "chore(absorb): import ${{ inputs.source_repo }} into projects/${{ inputs.project_name }}" \
+                --body "Non-destructive git subtree import. Verify CI passes before archiving ${{ inputs.source_repo }}."
+            fi
+          fi
+
+      - name: Graduate project folder to Tier 3 standalone repo
+        if: inputs.action == 'graduate'
+        run: |
+          pip install -q git-filter-repo
+          git config --global credential.helper store
+          echo "https://x-access-token:${GH_PAT}@github.com" > ~/.git-credentials
+
+          git clone "https://github.com/${{ inputs.source_repo }}.git" /tmp/src
+          cd /tmp/src
+
+          SUBPATH="${{ inputs.project_name }}"
+          if [ ! -d "$SUBPATH" ]; then
+            echo "::error::Directory $SUBPATH not found in ${{ inputs.source_repo }}"
+            exit 1
+          fi
+
+          if [ -f "$SUBPATH/Cargo.toml" ] && grep -qE 'workspace\s*=\s*true|path\s*=\s*"\.\.' "$SUBPATH/Cargo.toml"; then
+            echo "::error::$SUBPATH/Cargo.toml depends on parent workspace or ../ paths. Decouple before graduating."
+            exit 1
+          fi
+
+          git filter-repo --subdirectory-filter "$SUBPATH" --force
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "DRY RUN complete. Extracted $(git rev-list --count HEAD) commits from $SUBPATH."
+          else
+            git remote add target "https://github.com/${{ inputs.target_repo }}.git"
+            git push target HEAD:refs/heads/graduate-import --force
+            echo "Pushed extracted history to ${{ inputs.target_repo }}@graduate-import. Verify CI passes before deleting $SUBPATH."
+          fi

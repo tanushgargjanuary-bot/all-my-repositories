@@ -1,0 +1,39 @@
+name: Remote Dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      target_repo:
+        description: 'Primary repo (owner/repo)'
+        required: true
+        type: string
+      co_repo:
+        description: 'Optional companion repo to checkout alongside (e.g. Agent-Universal-Devkit)'
+        required: false
+        type: string
+      command:
+        description: 'Shell command to execute inside target_repo'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    environment: control-plane-prod
+    env:
+      GH_PAT: ${{ secrets.GH_PAT }}
+    steps:
+      - name: Checkout target repo (and optional companion repo)
+        run: |
+          TOKEN="${GH_PAT:-${{ github.token }}}"
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${{ inputs.target_repo }}.git" /tmp/work/target
+          if [ -n "${{ inputs.co_repo }}" ]; then
+            git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${{ inputs.co_repo }}.git" /tmp/work/companion
+          fi
+      - name: Execute command
+        working-directory: /tmp/work/target
+        env:
+          CMD: ${{ inputs.command }}
+        run: bash -c "$CMD"

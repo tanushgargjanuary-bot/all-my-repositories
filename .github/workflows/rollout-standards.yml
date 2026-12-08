@@ -1,75 +1,79 @@
-name: Rollout Repo Standards (Draft PR)
-
+name: Rollout Standards
 on:
   workflow_dispatch:
     inputs:
-      repo:
-        description: "Target repository (OWNER/REPO)"
+      target_repo:
+        description: 'owner/repo'
         required: true
         type: string
+      stack:
+        type: choice
+        options: [rust, python, node]
+        required: true
+      dry_run:
+        type: boolean
+        default: true
 
 permissions:
-  contents: read          # the branch is pushed with ODP_PORTFOLIO_TOKEN, not GITHUB_TOKEN
+  contents: read
 
 jobs:
   rollout:
-    name: roll out repository standards
-    environment: fleet
-    # One run at a time: these workflows write to the same registry
-    # paths, so a second concurrent run would race the first.
-    concurrency:
-      group: rollout-standards
-      cancel-in-progress: false
     runs-on: ubuntu-latest
+    environment: control-plane-prod
+    env:
+      GH_PAT: ${{ secrets.GH_PAT }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          path: control-plane
-          persist-credentials: false
-      - name: Verify token is configured
-        env:
-          TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+      - name: Open PR wiring ci-templates@v1
         run: |
-          if [ -z "$TOKEN" ]; then
-            echo "ODP_PORTFOLIO_TOKEN secret is not configured" >&2
+          if [ -z "$GH_PAT" ]; then
+            echo "::error::Missing secret GH_PAT in environment control-plane-prod."
             exit 1
           fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          repository: ${{ inputs.repo }}
-          token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
-          path: target-repo
-          persist-credentials: false
-      - name: Apply missing standards and open draft PR
-        env:
-          GH_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
-          TARGET_REPO: ${{ inputs.repo }}
-          SOURCE_COMMIT: ${{ github.sha }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          cd target-repo || exit 1
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          BRANCH="chore/odp-repo-standards"
+          git config --global credential.helper store
+          echo "https://x-access-token:${GH_PAT}@github.com" > ~/.git-credentials
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git clone --depth 1 "https://github.com/${{ inputs.target_repo }}.git" /tmp/target
+          cd /tmp/target
+          BRANCH="chore/wire-ci-templates"
           git checkout -b "$BRANCH"
-          CHANGED=0
-          for f in AGENTS.md .github/dependabot.yml .pre-commit-config.yaml; do
-            if [ ! -f "$f" ] && [ -f "../control-plane/templates/repo-template/$f" ]; then
-              mkdir -p "$(dirname "$f")"
-              cp "../control-plane/templates/repo-template/$f" "$f"
-              git add "$f"
-              CHANGED=1
-            fi
-          done
-          if [ "$CHANGED" -eq 0 ]; then
-            echo "All standard files already exist."
+          mkdir -p .github/workflows
+
+          printf '%s\n' \
+            'name: CI' \
+            'on:' \
+            '  push:' \
+            '    branches: [main, '\''arena/**'\'']' \
+            '  pull_request:' \
+            '    branches: [main]' \
+            'concurrency:' \
+            '  group: ${{ github.workflow }}-${{ github.ref }}' \
+            '  cancel-in-progress: true' \
+            'jobs:' \
+            '  ci:' \
+            "    uses: tanushgargjanuary-bot/ci-templates/.github/workflows/_${{ inputs.stack }}-ci.yml@v1" \
+            > .github/workflows/ci.yml
+
+          git add .github/workflows/ci.yml
+          if git diff --cached --quiet; then
+            echo "ci.yml already up to date."
             exit 0
           fi
-          git commit -m "chore: add AGENTS.md, dependabot, and pre-commit standards"
-          git push -u origin "$BRANCH" --force-with-lease
-          PR_URL=$(gh pr create --repo "$TARGET_REPO" --head "$BRANCH" \
-            --title "chore: add AGENTS.md, dependabot, and pre-commit standards" \
-            --body "Automated standards rollout from all-my-repositories. Reviewed commit: ${SOURCE_COMMIT} Run: ${RUN_URL}")
-          # No automatic merge. Promotion is decided by tools/promote.py using
-          # registry/policy/merge.json + a lease + passing checks (ADR 0009).
-          echo "Draft PR opened: $PR_URL (merge is governed, not automatic)"
+          git commit -m "chore(ci): wire reusable _${{ inputs.stack }}-ci.yml@v1"
+
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "DRY RUN: generated .github/workflows/ci.yml for ${{ inputs.target_repo }}"
+          else
+            git push -u origin "$BRANCH" --force-with-lease
+            EXISTING=$(GH_TOKEN="$GH_PAT" gh pr list -R "${{ inputs.target_repo }}" --head "$BRANCH" --state open --json url --jq '.[0].url')
+            if [ -n "$EXISTING" ]; then
+              echo "PR already open: $EXISTING"
+            else
+              GH_TOKEN="$GH_PAT" gh pr create -R "${{ inputs.target_repo }}" \
+                --head "$BRANCH" \
+                --title "chore(ci): wire ci-templates@v1 (${{ inputs.stack }})" \
+                --body "Connects repo to shared zero-secret CI template in ci-templates@v1."
+            fi
+          fi
