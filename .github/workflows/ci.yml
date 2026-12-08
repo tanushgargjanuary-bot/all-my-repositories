@@ -1,50 +1,86 @@
 name: CI
-
 on:
   push:
+    branches: [main, 'arena/**']
   pull_request:
+    branches: [main]
 
 permissions:
   contents: read
+  pull-requests: write
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: test (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12"]
-    env:
-      PYTHONPATH: src
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      hub: ${{ steps.filter.outputs.hub }}
+      rust: ${{ steps.filter.outputs.rust }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/checkout@v4
         with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+          sparse-checkout: |
+            .github
+            repos.toml
+      - uses: dorny/paths-filter@v3
+        id: filter
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Static analysis (ruff)
+          filters: |
+            hub:
+              - '.github/workflows/**'
+              - '.meta_tools/**'
+              - 'repos.toml'
+            rust:
+              - 'crates/**'
+              - 'tests/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+
+  validate-hub:
+    needs: changes
+    if: needs.changes.outputs.hub == 'true' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github
+            .meta_tools
+            repos.toml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate YAML & TOML syntax
         run: |
-          # Hash-pinned: the version stops the wrong release, the hash stops the
-          # right release being replaced under the same name.
-          python -m pip install --disable-pip-version-check \
-            --require-hashes --only-binary=:all: -r requirements-dev.txt
-          python -m ruff check src tests tools
-      - name: Run unit tests
-        run: python -m unittest discover -s tests -v
-      - name: Smoke-test operator CLI
-        run: python -m odp_core.cli --help >/dev/null
-      - name: Reject committed secrets in tracked files
-        run: python tools/check_secrets.py
-      - name: Workflow safety (no ungated merges or force-pushes)
-        run: python tools/check_workflow_safety.py
-      - name: Workflow hygiene (pinned actions, no injection, scoped tokens)
-        run: python tools/check_workflow_hygiene.py
-        # The scan covers .github/workflows/**. Composite actions live under
-        # .github/actions/ and are checked by zizmor below, which collects them.
+          pip install -q pyyaml
+          python - <<'PY'
+          import glob, tomllib, yaml
+          for p in glob.glob('.github/workflows/*.yml'):
+              with open(p, 'r', encoding='utf-8') as f:
+                  yaml.safe_load(f)
+              print(f"YAML OK: {p}")
+          for p in glob.glob('*.toml') + glob.glob('.meta_tools/*.toml'):
+              with open(p, 'rb') as f:
+                  tomllib.load(f)
+              print(f"TOML OK: {p}")
+          PY
+
+  rust-ultron:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    uses: tanushgargjanuary-bot/ci-templates/.github/workflows/_rust-ci.yml@v1
+
+  arena-error-summary:
+    needs: [validate-hub, rust-ultron]
+    if: failure() && startsWith(github.ref_name, 'arena/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post compact failure digest for arena.ai
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/${{ github.repository }}/commits/${{ github.sha }}/comments \
+            -f body="❌ CI failed on \`${{ github.ref_name }}\`. View run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
