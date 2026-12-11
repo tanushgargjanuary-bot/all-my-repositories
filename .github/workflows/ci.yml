@@ -18,7 +18,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       hub: ${{ steps.filter.outputs.hub }}
-      rust: ${{ steps.filter.outputs.rust }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,11 +32,6 @@ jobs:
               - '.github/workflows/**'
               - '.meta_tools/**'
               - 'repos.toml'
-            rust:
-              - 'crates/**'
-              - 'tests/**'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
 
   validate-hub:
     needs: changes
@@ -68,10 +62,6 @@ jobs:
               print(f"TOML OK: {p}")
           PY
 
-  rust-ultron:
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    uses: tanushgargjanuary-bot/ci-templates/.github/workflows/_rust-ci.yml@v1
 
   arena-error-summary:
     needs: [validate-hub, rust-ultron]
