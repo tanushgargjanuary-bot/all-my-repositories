@@ -64,7 +64,7 @@ jobs:
 
 
   arena-error-summary:
-    needs: [validate-hub, rust-ultron]
+    needs: [validate-hub]
     if: failure() && startsWith(github.ref_name, 'arena/')
     runs-on: ubuntu-latest
     steps:
