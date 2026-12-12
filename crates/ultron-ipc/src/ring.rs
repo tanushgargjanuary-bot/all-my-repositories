@@ -60,6 +60,10 @@ impl Ring {
         file.set_len(file_size)
             .map_err(|error| RingError::Io(error.to_string()))?;
         let mut mmap = unsafe {
+            // Safety: MmapOptions::map_mut creates a mutable memory mapping of the
+            // file, which was just created and truncated to `file_size` bytes.
+            // The mapping length matches the file size, and the file is opened
+            // read+write. The file remains open for the lifetime of the Ring.
             MmapOptions::new()
                 .len(file_size as usize)
                 .map_mut(&file)
@@ -97,6 +101,10 @@ impl Ring {
             return Err(RingError::FileTooSmall);
         }
         let mut mmap = unsafe {
+            // Safety: MmapOptions::map_mut creates a mutable memory mapping of the
+            // existing file, whose size was validated to be at least
+            // CONTROL_SEGMENT_SIZE. The file is opened read+write and remains
+            // open for the lifetime of the Ring.
             MmapOptions::new()
                 .map_mut(&file)
                 .map_err(|error| RingError::Io(error.to_string()))?
@@ -124,11 +132,25 @@ impl Ring {
     }
 
     fn head(&self) -> &AtomicU64 {
-        unsafe { &*(self.mmap.as_ptr().add(HEAD_OFFSET) as *const AtomicU64) }
+        unsafe {
+            // Safety: Constructs a reference to an AtomicU64 at HEAD_OFFSET within
+            // the mmap. The mmap is at least CONTROL_SEGMENT_SIZE (4096) bytes,
+            // and HEAD_OFFSET (0) through HEAD_OFFSET+7 is within bounds. The
+            // memory is properly aligned for AtomicU64 (8-byte alignment) because
+            // mmap returns page-aligned memory and HEAD_OFFSET is 0.
+            &*(self.mmap.as_ptr().add(HEAD_OFFSET) as *const AtomicU64)
+        }
     }
 
     fn tail(&self) -> &AtomicU64 {
-        unsafe { &*(self.mmap.as_ptr().add(TAIL_OFFSET) as *const AtomicU64) }
+        unsafe {
+            // Safety: Constructs a reference to an AtomicU64 at TAIL_OFFSET within
+            // the mmap. The mmap is at least CONTROL_SEGMENT_SIZE (4096) bytes,
+            // and TAIL_OFFSET (8) through TAIL_OFFSET+7 (15) is within bounds. The
+            // memory is properly aligned for AtomicU64 because mmap returns
+            // page-aligned memory and TAIL_OFFSET is 8 (8-byte aligned).
+            &*(self.mmap.as_ptr().add(TAIL_OFFSET) as *const AtomicU64)
+        }
     }
 
     pub fn head_value(&self) -> u64 {
