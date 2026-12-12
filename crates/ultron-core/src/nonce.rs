@@ -396,6 +396,12 @@ fn fill_random(buffer: &mut [u8]) -> Result<(), NonceError> {
     let mut filled = 0usize;
     while filled < buffer.len() {
         let result = unsafe {
+            // Safety: Invokes the getrandom(2) syscall to fill the buffer with
+            // cryptographically secure random bytes from the kernel. The pointer
+            // is valid for `buffer.len() - filled` bytes, and the flags argument
+            // is 0 (non-blocking, fallback to urandom if the entropy pool is not
+            // yet initialized). A short return is handled by the loop; EINTR is
+            // retried.
             libc::syscall(
                 libc::SYS_getrandom,
                 buffer[filled..].as_mut_ptr() as *mut libc::c_void,
