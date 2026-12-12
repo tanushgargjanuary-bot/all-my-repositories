@@ -1,0 +1,25 @@
+[workspace]
+members = [
+    "crates/ultron-ipc",
+    "crates/ultron-proto",
+    "crates/ultron-memory",
+    "crates/ultron-core",
+    "crates/ultron-authority",
+    "crates/ultron-execution",
+    "crates/ultron-supervisor",
+]
+resolver = "2"
+
+[profile.dev]
+opt-level = 1
+debug = 1
+debug-assertions = true
+overflow-checks = false
+incremental = true
+
+[profile.test]
+opt-level = 1
+debug = 1
+debug-assertions = true
+overflow-checks = false
+incremental = true
