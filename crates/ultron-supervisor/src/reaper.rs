@@ -279,7 +279,13 @@ impl Reaper {
 /// Reap one pid if it has exited. `Ok(None)` means still running.
 fn wait_nohang(pid: u32) -> io::Result<Option<i32>> {
     let mut status = 0;
-    let result = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, libc::WNOHANG) };
+    let result = unsafe {
+        // Safety: Calls waitpid(2) with WNOHANG on `pid` to non-blockingly reap
+        // a child process. The pid is a managed child tracked by the reaper,
+        // so it refers to a process that was adopted by this supervisor.
+        // ECHILD (already reaped) and EINTR (interrupted) are handled below.
+        libc::waitpid(pid as libc::pid_t, &mut status, libc::WNOHANG)
+    };
     match result {
         0 => Ok(None),
         -1 => {

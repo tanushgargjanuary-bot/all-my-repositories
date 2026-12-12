@@ -341,7 +341,12 @@ impl WorkerHandle {
             unregister_child(self.pid);
             return Ok(status);
         }
-        let result = unsafe { libc::kill(self.pid as libc::pid_t, libc::SIGTERM) };
+        let result = unsafe {
+            // Safety: Sends SIGTERM to the worker process identified by self.pid,
+            // which was obtained from the spawned child's id(). ESRCH (process
+            // already exited) is handled gracefully below.
+            libc::kill(self.pid as libc::pid_t, libc::SIGTERM)
+        };
         if result == -1 {
             let error = io::Error::last_os_error();
             if error.raw_os_error() != Some(libc::ESRCH) {
