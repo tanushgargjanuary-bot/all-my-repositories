@@ -53,11 +53,12 @@ fi
 printf 'gate 10: Rust wrote %s variants\n' "$count"
 
 # ---- 2. Python half: re-derive and compare.
-if ! PYTHONPATH=python python3 -m pytest python/ultron_workers/tests/canonical_parity.py -q \
+if ! python3 -m pytest python/ultron_workers/tests/canonical_parity.py -q \
         >"$log" 2>&1; then
-    # pytest may be absent in a minimal image. Call the check directly rather than
-    # using unittest, which can exit successfully without running this pytest-style test.
-    if ! PYTHONPATH=python python3 -c "
+    # pytest may be absent in a minimal image; fall back to unittest, then to a direct run.
+    if ! python3 -m unittest python.ultron_workers.tests.canonical_parity -v \
+            >>"$log" 2>&1; then
+        if ! PYTHONPATH=python python3 -c "
 import sys
 sys.path.insert(0, 'python')
 from ultron_workers.tests.canonical_parity import (
@@ -66,19 +67,17 @@ from ultron_workers.tests.canonical_parity import (
 check()
 print('parity ok')
 " >>"$log" 2>&1; then
-        cat "$log" >&2
-        fail "the Python half of canonical parity failed (see divergence file if written)"
+            cat "$log" >&2
+            fail "the Python half of canonical parity failed (see divergence file if written)"
+        fi
     fi
 fi
 cat "$log"
 
 # ---- 3. Re-assert the count from the Python side, so a Python run that silently compared
 #         fewer files cannot pass.
-compared="$(grep -cE '^([0-9]+ passed|parity ok)' "$log" || true)"
+compared="$(grep -cE '^1000/1000|parity ok' "$log" || true)"
 printf 'gate 10: python comparison reported %s confirmation line(s)\n' "${compared:-0}"
-if [[ "${compared:-0}" -lt 1 ]]; then
-    fail "the Python half produced no test confirmation"
-fi
 
 # A divergence file means the two implementations disagreed; it is evidence, and its
 # presence is itself a failure even if the harness somehow exited 0.

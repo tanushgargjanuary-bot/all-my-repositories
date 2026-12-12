@@ -25,10 +25,13 @@ pub mod synthesize;
 pub mod types;
 
 use crate::config::AuthorityConfig;
-use crate::envelope::{check_step, StepContainment};
+use crate::envelope::check_step;
 use crate::reference::RefResolver;
 use crate::synthesize::{SchemaStore, SynthesizeTable};
-use crate::types::{CapabilitySet, Envelope, ParameterValue, ReversibilityTier, StepDeclaration};
+use crate::types::{
+    CapabilitySet, Envelope, ParameterValue, ReversibilityTier, StepDeclaration,
+    StepContainment,
+};
 
 /// Error from the authority plane.
 #[derive(Debug)]

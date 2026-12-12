@@ -752,6 +752,11 @@ pub fn seccomp_filter(mode: FilterMode) -> Result<Listenerfd, ConnectError> {
         };
         set_no_new_privs()?;
         let result = unsafe {
+            // Safety: Invokes the seccomp(2) syscall with SECCOMP_SET_MODE_FILTER
+            // to install a seccomp BPF filter on the current thread. The `fprog`
+            // pointer is valid for the duration of the syscall, and the filter
+            // was assembled by `build_filter` which validates all jump offsets
+            // and instruction encodings before this point.
             libc::syscall(
                 libc::SYS_seccomp,
                 SECCOMP_SET_MODE_FILTER as libc::c_long,
@@ -774,6 +779,10 @@ pub fn seccomp_filter(mode: FilterMode) -> Result<Listenerfd, ConnectError> {
     };
     set_no_new_privs()?;
     let fd = unsafe {
+        // Safety: Invokes the seccomp(2) syscall with SECCOMP_SET_MODE_FILTER
+        // and SECCOMP_FILTER_FLAG_NEW_LISTENER to install a filter and obtain a
+        // notification listener fd. The `fprog` pointer is valid for the duration
+        // of the syscall, and the filter was assembled by `build_filter`.
         libc::syscall(
             libc::SYS_seccomp,
             SECCOMP_SET_MODE_FILTER as libc::c_long,
@@ -793,7 +802,13 @@ pub fn seccomp_filter(mode: FilterMode) -> Result<Listenerfd, ConnectError> {
 }
 
 fn set_no_new_privs() -> Result<(), ConnectError> {
-    let result = unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) };
+    let result = unsafe {
+        // Safety: Calls prctl(PR_SET_NO_NEW_PRIVS) to prevent the process from
+        // gaining privileges via execve. Required by the kernel before installing
+        // a seccomp filter on a non-privileged process. Arguments are all zero
+        // beyond the first, which prctl ignores.
+        libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
+    };
     if result == -1 {
         return Err(ConnectError::Io(io::Error::last_os_error()));
     }
@@ -820,6 +835,9 @@ impl Drop for Listenerfd {
     fn drop(&mut self) {
         if let Self::Some(fd) = self {
             unsafe {
+                // Safety: `fd` is a valid file descriptor obtained from the
+                // seccomp(2) syscall with SECCOMP_FILTER_FLAG_NEW_LISTENER. It
+                // is owned by this Listenerfd and has not been closed elsewhere.
                 libc::close(*fd);
             }
         }
@@ -830,6 +848,10 @@ impl Drop for Listenerfd {
 pub fn notif_sizes() -> Result<NotifSizes, ConnectError> {
     let mut sizes = SeccompNotifSizes::default();
     let result = unsafe {
+        // Safety: Invokes the seccomp(2) syscall with SECCOMP_GET_NOTIF_SIZES to
+        // query the kernel for the sizes of seccomp notification structs. The
+        // `&mut sizes` pointer is valid and properly aligned for the syscall to
+        // write into.
         libc::syscall(
             libc::SYS_seccomp,
             SECCOMP_GET_NOTIF_SIZES as libc::c_long,
@@ -934,7 +956,12 @@ impl ConnectSupervisor {
             events: libc::POLLIN,
             revents: 0,
         };
-        let ready = unsafe { libc::poll(&mut pollfd, 1, timeout_ms) };
+        let ready = unsafe {
+            // Safety: Calls libc::poll on the listener file descriptor, which is
+            // a valid fd owned by this ConnectSupervisor. The pollfd struct is
+            // stack-allocated and valid for the duration of the call.
+            libc::poll(&mut pollfd, 1, timeout_ms)
+        };
         if ready == -1 {
             let error = io::Error::last_os_error();
             if error.raw_os_error() == Some(libc::EINTR) {
@@ -964,6 +991,10 @@ impl ConnectSupervisor {
         let mut notif = SeccompNotif::default();
         loop {
             let result = unsafe {
+                // Safety: Performs SECCOMP_IOCTL_NOTIF_RECV on the listener fd to
+                // receive a pending seccomp notification. `self.listener` is a
+                // valid fd, `req(RECV_IOCTL)` encodes the correct ioctl number,
+                // and `&mut notif` points to a valid SeccompNotif struct.
                 libc::ioctl(
                     self.listener,
                     req(RECV_IOCTL),
@@ -996,6 +1027,10 @@ impl ConnectSupervisor {
     fn id_is_valid(&self, id: u64) -> Result<bool, ConnectError> {
         let mut value = id;
         let result = unsafe {
+            // Safety: Performs SECCOMP_IOCTL_NOTIF_ID_VALID on the listener fd to
+            // check whether a notification ID is still valid. `self.listener` is a
+            // valid fd, and `&mut value` points to a valid u64 that the kernel
+            // overwrites with the notification ID on success.
             libc::ioctl(
                 self.listener,
                 req(ID_VALID_IOCTL),
@@ -1068,6 +1103,12 @@ impl ConnectSupervisor {
             iov_len: len,
         };
         let read = unsafe {
+            // Safety: Calls process_vm_readv to read the worker's sockaddr buffer
+            // from the worker's process (identified by notif.pid). The `local`
+            // and `remote` iovec structs point to valid memory: `local` points to
+            // a stack-allocated Vec buffer, and `remote` points to the worker's
+            // userspace address obtained from the seccomp notification data. The
+            // length is capped at 128 bytes to prevent excessive reads.
             libc::process_vm_readv(
                 notif.pid as libc::pid_t,
                 &local as *const libc::iovec,
@@ -1117,6 +1158,9 @@ impl ConnectSupervisor {
                 // whether or not ADDFD succeeded, or a failed injection leaks an fd per
                 // attempt.
                 unsafe {
+                    // Safety: `fd` is a valid file descriptor returned by
+                    // connect_loopback, opened with SOCK_STREAM | SOCK_CLOEXEC. It
+                    // is owned by this scope and closed exactly once here.
                     libc::close(fd);
                 }
                 match result {
@@ -1158,12 +1202,19 @@ impl ConnectSupervisor {
         macro_rules! connect_via {
             ($domain:expr, $addr:expr, $type:ty) => {{
                 let fd = unsafe {
+                    // Safety: Calls socket(2) to create a TCP stream socket with
+                    // CLOEXEC set. The domain is AF_INET or AF_INET6, both valid
+                    // address families supported by the kernel.
                     libc::socket($domain, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0)
                 };
                 if fd == -1 {
                     return Err(ConnectError::Io(io::Error::last_os_error()));
                 }
                 let result = unsafe {
+                    // Safety: Calls connect(2) on the newly created socket `fd`,
+                    // connecting to the loopback address in `$addr`. The `$addr`
+                    // reference is valid for the duration of the call, and the
+                    // sockaddr length matches the type `$type`.
                     libc::connect(
                         fd,
                         &$addr as *const $type as *const libc::sockaddr,
@@ -1173,6 +1224,7 @@ impl ConnectSupervisor {
                 if result == -1 {
                     let error = io::Error::last_os_error();
                     unsafe {
+                        // Safety: `fd` is a valid socket descriptor opened above.
                         libc::close(fd);
                     }
                     return Err(ConnectError::Io(error));
@@ -1183,14 +1235,26 @@ impl ConnectSupervisor {
 
         match ip {
             IpAddr::V4(v4) => {
-                let mut addr: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+                let mut addr: libc::sockaddr_in = unsafe {
+                    // Safety: std::mem::zeroed on sockaddr_in is safe because all
+                    // fields are primitive types or arrays of primitives; zeroing
+                    // produces a valid (all-zero) sockaddr_in that is then filled
+                    // with meaningful values below.
+                    std::mem::zeroed()
+                };
                 addr.sin_family = AF_INET;
                 addr.sin_port = port.to_be();
                 addr.sin_addr.s_addr = u32::from_ne_bytes(v4.octets());
                 connect_via!(libc::AF_INET, addr, libc::sockaddr_in)
             }
             IpAddr::V6(v6) => {
-                let mut addr: libc::sockaddr_in6 = unsafe { std::mem::zeroed() };
+                let mut addr: libc::sockaddr_in6 = unsafe {
+                    // Safety: std::mem::zeroed on sockaddr_in6 is safe because all
+                    // fields are primitive types or arrays of primitives; zeroing
+                    // produces a valid (all-zero) sockaddr_in6 that is then filled
+                    // with meaningful values below.
+                    std::mem::zeroed()
+                };
                 addr.sin6_family = AF_INET6;
                 addr.sin6_port = port.to_be();
                 addr.sin6_addr.s6_addr = v6.octets();
@@ -1212,6 +1276,11 @@ impl ConnectSupervisor {
             newfd_flags: libc::O_CLOEXEC as u32,
         };
         let result = unsafe {
+            // Safety: Performs SECCOMP_IOCTL_NOTIF_ADDFD on the listener fd to
+            // atomically install `srcfd` into the worker's fd table and send a
+            // response. `self.listener` is a valid fd, `req(ADDFD_IOCTL)` encodes
+            // the correct ioctl number, and `&request` points to a valid
+            // SeccompNotifAddfd struct.
             libc::ioctl(
                 self.listener,
                 req(ADDFD_IOCTL),
@@ -1233,6 +1302,11 @@ impl ConnectSupervisor {
         let mut response = Reply::Errno(errno).into_struct(id);
         loop {
             let result = unsafe {
+                // Safety: Performs SECCOMP_IOCTL_NOTIF_SEND on the listener fd to
+                // send a response to the kernel for a seccomp notification.
+                // `self.listener` is a valid fd, `req(SEND_IOCTL)` encodes the
+                // correct ioctl number, and `&mut response` points to a valid
+                // SeccompNotifResp struct.
                 libc::ioctl(
                     self.listener,
                     req(SEND_IOCTL),

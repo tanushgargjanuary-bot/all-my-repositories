@@ -513,7 +513,7 @@ mod tests {
     #[test]
     fn rationale_matches_the_format_the_blueprint_shows() {
         // §3.7: rationale = "surprise=3.1 on belief X; BALD(q*)=0.42"
-        let rationale = Investigation::rationale_for(42, std::f64::consts::PI, 0.421);
+        let rationale = Investigation::rationale_for(42, 3.14, 0.421);
         assert_eq!(rationale, "surprise=3.1 on belief 42; BALD(q*)=0.42");
     }
 

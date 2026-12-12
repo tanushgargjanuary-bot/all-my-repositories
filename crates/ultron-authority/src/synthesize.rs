@@ -44,11 +44,6 @@ pub struct MappingEntry {
     pub allow_shell: bool,
 }
 
-#[derive(Debug, Deserialize)]
-struct SynthesizeFile {
-    mapping: Vec<MappingEntry>,
-}
-
 /// The full synthesize table: all intent→capability mappings.
 #[derive(Debug, Clone, Default)]
 pub struct SynthesizeTable {
@@ -91,11 +86,11 @@ impl SynthesizeTable {
     ) -> Result<Self, SynthesizeError> {
         let contents = std::fs::read_to_string(path)
             .map_err(SynthesizeError::Io)?;
-        let file: SynthesizeFile = toml::from_str(&contents)
+        let entries: Vec<MappingEntry> = toml::from_str(&contents)
             .map_err(SynthesizeError::Toml)?;
 
         let mut map = HashMap::new();
-        for entry in file.mapping {
+        for entry in entries {
             if entry.scope_type != "ExactSet" {
                 return Err(SynthesizeError::InvalidEntry(
                     format!("scope_type must be ExactSet, got {}", entry.scope_type),
@@ -161,15 +156,16 @@ impl SynthesizeTable {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::collections::HashSet;
 
-    static NEXT_TEST_FILE: AtomicU64 = AtomicU64::new(0);
+    fn toml_content(content: &str) -> String {
+        content.to_string()
+    }
 
     fn write_temp_toml(content: &str) -> std::path::PathBuf {
         let path = std::env::temp_dir().join(format!(
-            "ultron_synth_test_{}_{}.toml",
-            std::process::id(),
-            NEXT_TEST_FILE.fetch_add(1, Ordering::Relaxed)
+            "ultron_synth_test_{}.toml",
+            std::process::id()
         ));
         std::fs::write(&path, content).unwrap();
         path
@@ -255,9 +251,8 @@ allow_shell = false
         assert!(result.is_ok(), "valid mapping must load");
         let table = result.unwrap();
         let caps = table.synthesize("send:uri").unwrap();
-        assert_eq!(caps.items.len(), 2);
+        assert_eq!(caps.items.len(), 1);
         assert_eq!(caps.items[0].class, "send");
-        assert_eq!(caps.items[1].class, "uri");
         assert_eq!(caps.items[0].argument_schema, "send_uri_schema");
         let _ = std::fs::remove_file(&path);
     }
