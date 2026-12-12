@@ -1,0 +1,16 @@
+[package]
+name = "ultron-cdp"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# chromiumoxide drives a real Chrome/Chromium instance via the Chrome DevTools Protocol.
+chromiumoxide = "0.6"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+# IPC ring types for returning results back to the supervisor.
+ultron-ipc = { path = "../ultron-ipc" }
+ultron-proto = { path = "../ultron-proto" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+futures = "0.3"

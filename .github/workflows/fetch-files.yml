@@ -14,34 +14,50 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read          # writes are pushed with ODP_PORTFOLIO_TOKEN, not GITHUB_TOKEN
 
 jobs:
   fetch:
+    name: fetch files
+    environment: fleet
+    # One run at a time: these workflows write to the same registry
+    # paths, so a second concurrent run would race the first.
+    concurrency:
+      group: fetch-files
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Central Repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           path: central-repo
+          persist-credentials: false
 
       - name: Checkout Target Repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/${{ github.event.inputs.target_repo }}
           token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
           path: target-repo
+          persist-credentials: false
 
       - name: Copy Files to Central Registry
+        env:
+          REQUEST_ID: ${{ github.event.inputs.request_id }}
+          FILE_PATHS: ${{ github.event.inputs.file_paths }}
         run: |
-          mkdir -p "central-repo/registry/fetched/${{ github.event.inputs.request_id }}"
-          cd target-repo
-          tar -cf - ${{ github.event.inputs.file_paths }} | (cd "../central-repo/registry/fetched/${{ github.event.inputs.request_id }}" && tar -xf -)
+          mkdir -p "central-repo/registry/fetched/${REQUEST_ID}"
+          cd target-repo || exit 1
+          # Split the operator's list into an argument array; the shell never parses it.
+          read -r -a PATHS <<< "$FILE_PATHS"
+          tar -cf - "${PATHS[@]}" | (cd "../central-repo/registry/fetched/${REQUEST_ID}" && tar -xf -)
 
       - name: Commit and Push
         working-directory: central-repo
+        env:
+          REQUEST_ID: ${{ github.event.inputs.request_id }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add "registry/fetched/${{ github.event.inputs.request_id }}"
-          git diff --cached --quiet || (git commit -m "chore(fetch): Retrieve files for ${{ github.event.inputs.request_id }}" && git pull --rebase origin main && git push origin main)
+          git add "registry/fetched/${REQUEST_ID}"
+          git diff --cached --quiet || (git commit -m "chore(fetch): Retrieve files for ${REQUEST_ID}" && git pull --rebase origin main && git push origin main)

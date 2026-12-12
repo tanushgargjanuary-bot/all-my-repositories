@@ -1,0 +1,33 @@
+P1 — BPMA MEMORY REPLAY
+================================================================
+events              10000  [('SUPPORTS', 3000), ('SUPERSEDES', 2000), ('CONTRADICTS', 2000), ('CAUSES', 3000)]
+seed                20251205
+sampled commits     100 of 1..10000
+sqlite / python     3.40.1 / 3.11.2
+build both stores   217 ms
+
+Two independent readings of the mutable table, both compared by sha256 over
+canonical big-endian record bytes (floats as IEEE-754, no Python ==):
+
+  PATH A  live table, tx_to projected back     0/100 identical
+  PATH B  table + its own audit trail        100/100 identical
+
+replay latency      p50 3.55 ms, p99 11.85 ms  (from event_log only)
+
+PATH A: first divergence at T=214
+  field differs: state: log='ACTIVE' table='SUPERSEDED'
+  field differs: valid_to: log=None table=1700083564423835252
+  field differs: decay_rate: log=1.0 table=3.0
+
+PATH B: no divergence in any sampled commit.
+
+digest cross-check (sha256, sorted):
+  T=  214 log c4e47ae4eb22…  A 960adf5110e4…  B c4e47ae4eb22…
+  T=  259 log c412569c526e…  A 1fbb07139326…  B c412569c526e…
+  T=  299 log 1b30c0326237…  A 55f36a431485…  B 1b30c0326237…
+  T=  458 log 3776bb66e379…  A 00e9bc4b0d1a…  B 3776bb66e379…
+  T=  634 log cc2a981e1f51…  A a15ef36a3ea3…  B cc2a981e1f51…
+
+VERDICT: PASS
+  criterion: 100/100 identical (PATH B, the strongest reading) AND p99 < 500 ms
+  replay itself is fast (11.85 ms p99); the question is fidelity, not speed.

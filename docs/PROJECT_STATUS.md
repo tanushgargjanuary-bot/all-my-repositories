@@ -86,3 +86,26 @@ Implemented and CI-verified at source level: immutable-revision GitHub source in
 Not yet complete: new APIs are not exposed as CLI or network commands; scan history is not wired into odp discover-github; no live inventory/source scan has run with the app token; task records are not unified with orchestration.TaskManager; no hard sandbox or external agent runtime exists; no production GitHub write adapter exists. Provider apply requires compare-and-swap. Workflow storage is single-host SQLite and its hash chain is not immutable against privileged DB access.
 
 Latest verified implementation SHA: 5c48a6716b0ae8f8ec5f8cc5844bc59b4acfa2a4.
+
+## Operational hardening update — 2026-12-05
+
+The following are implemented and unit-tested locally (not live-verified against
+any provider):
+
+- Declared task lifecycle with terminal-state protection (`state_machine.py`).
+- Adapter deadline enforcement and cooperative cancellation (`timeouts.py`).
+- Structured, secret-safe JSON diagnostics (`diagnostics.py`) — diagnosis only,
+  not an audit ledger.
+- Unified `ODPError` taxonomy with a single CLI failure boundary.
+- UTC-normalised lease timestamps in `fleet_ops` (fixes live-lease stealing).
+- `odp consistency` runs against the real store schemas with actionable errors.
+- Local projects are visible and addressable in `repos-list`, `repos-show` and
+  `context`; the interactive terminal's `show`/`context` commands work.
+- CLI applies `Settings.from_env()`; `odp serve` honours `ODP_SERVER_TOKEN`.
+- CI now runs ruff static analysis and a committed-secret gate.
+
+Still not delivered, unchanged: account-wide live inventory evidence, production
+identity, hard sandbox/process isolation, distributed coordination, metrics and
+alerting, unified task store across modules, and any production write adapter.
+See [ADR 0008](decisions/0008-operational-hardening-batch.md) and
+[LIMITATIONS.md](LIMITATIONS.md).

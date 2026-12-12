@@ -1,0 +1,12 @@
+[build]
+# Incremental compilation: only recompile changed crates
+incremental = true
+
+# Use a smaller linker on Linux if available
+[target.x86_64-unknown-linux-gnu]
+linker = "cc"
+
+# Offline fallback: use local registry cache if crates.io is unavailable
+[source.crates-io]
+# Replace with local directory source if vendored:
+# replace-with = "vendored"
