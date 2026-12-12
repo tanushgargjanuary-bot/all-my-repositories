@@ -17,6 +17,11 @@ const PR_SET_NO_NEW_PRIVS: libc::c_int = 38;
 
 pub fn abi_version() -> Result<u32, SandboxError> {
     let result = unsafe {
+        // Safety: Invokes the landlock_create_ruleset(2) syscall with a null
+        // ruleset attr pointer and zero size to query the supported Landlock ABI
+        // version. This is the documented kernel interface for ABI discovery;
+        // passing null with size 0 does not create a ruleset, it only returns
+        // the version number.
         libc::syscall(
             LANDLOCK_CREATE_RULESET_SYSCALL,
             std::ptr::null::<libc::c_void>(),
@@ -180,6 +185,14 @@ fn resolve_executable_name(name: &str) -> Option<PathBuf> {
 
 pub(super) fn apply_before_exec(command: &mut Command, ruleset: OwnedFd) {
     unsafe {
+        // Safety: Sets up a pre_exec hook that runs in the child between fork
+        // and execve. Inside the hook:
+        //   1. prctl(PR_SET_NO_NEW_PRIVS) prevents privilege escalation via
+        //      setuid binaries, required by the kernel before Landlock.
+        //   2. landlock_restrict_self(2) attaches the Landlock ruleset to the
+        //      calling thread. `ruleset.as_raw_fd()` is a valid fd owned by the
+        //      caller, and it remains valid because the OwnedFd is moved into
+        //      the closure (not shown here; see spawn.rs which transfers it).
         command.as_std_mut().pre_exec(move || {
             if libc::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == -1 {
                 return Err(io::Error::last_os_error());
