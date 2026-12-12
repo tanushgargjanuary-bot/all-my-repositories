@@ -9,49 +9,65 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read          # the only write is the token-authenticated push below
+  # A push authenticated by ODP_PORTFOLIO_TOKEN does not need contents: write
+  # from the workflow's own GITHUB_TOKEN, so this workflow holds none.
 
 jobs:
   review:
+    name: run code review
+    environment: fleet
+    # One run at a time: these workflows write to the same registry
+    # paths, so a second concurrent run would race the first.
+    concurrency:
+      group: code-review
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Central Repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           path: central
+          persist-credentials: false
 
       - name: Checkout Target Repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: ${{ github.repository_owner }}/${{ github.event.inputs.target_repo }}
           token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
           path: target
+          persist-credentials: false
 
       - name: Checkout alibaba/open-code-review
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: alibaba/open-code-review
           path: open-code-review
+          persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.11"
 
       - name: Run Deterministic Code Review
+        env:
+          TARGET_REPO: ${{ github.event.inputs.target_repo }}
         run: |
           mkdir -p central/registry/reports
-          OUT="central/registry/reports/${{ github.event.inputs.target_repo }}_review.txt"
+          OUT="central/registry/reports/${TARGET_REPO}_review.txt"
           {
-            echo "=== alibaba/open-code-review on ${{ github.event.inputs.target_repo }} ==="
+            echo "=== alibaba/open-code-review on ${TARGET_REPO} ==="
             ls -la open-code-review
           } > "$OUT"
 
       - name: Commit Review Report
         working-directory: central
+        env:
+          TARGET_REPO: ${{ github.event.inputs.target_repo }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add registry/reports/
-          git commit -m "chore(review): alibaba/open-code-review for ${{ github.event.inputs.target_repo }}" || exit 0
+          git commit -m "chore(review): alibaba/open-code-review for ${TARGET_REPO}" || exit 0
           git pull --rebase origin main
           git push origin main

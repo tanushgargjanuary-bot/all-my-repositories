@@ -1,0 +1,5 @@
+{
+  "//": "Repositories automation may merge into. Add a repo here deliberately; everything else is rejected. Repository deletion is never allowed by automation.",
+  "allow": [],
+  "require_lease": true
+}

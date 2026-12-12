@@ -124,3 +124,28 @@ Added tests for task lifecycle ownership/versioning, proposal publication confir
 Security boundary: local CLI owner IDs are labels, not authenticated principals. Use only in a trusted single-user environment. Hosted multi-user production use remains blocked on trusted identity, secret management, sandboxing, recovery/idempotency and stronger audit controls.
 
 Verification status: code and tests were committed through GitHub file APIs. A local test run and CI result for the latest commit have not been verified in this execution.
+
+## 2026-12-05 — Operational hardening batch
+
+Read the source and docs before changing anything; the audit found several
+working-but-wrong behaviours rather than missing features. Confirmed defects and
+fixes:
+
+- Lease expiry compared caller-local ISO text in `fleet_ops`; a live lease could
+  be stolen through a non-UTC clock. Fixed by normalising to UTC.
+- `odp consistency` crashed on the real registry schema; existing tests only
+  passed because the fixture hand-built a table the production store never
+  creates. Fixed the query, added schema preflight, and corrected the fixture.
+- The interactive terminal's `show` and `context` commands passed `--repo`,
+  which is not a CLI flag, so they never worked. Fixed and covered by tests.
+- Local projects were recorded but hidden from portfolio views and
+  unaddressable by `repos-show`/`context`. Fixed lookup and widening.
+- `Settings.from_env()` was dead code and `odp serve` ignored
+  `ODP_SERVER_TOKEN` via the CLI path. Both wired.
+
+Added `state_machine`, `timeouts`, `diagnostics`, an error taxonomy, ADR 0008,
+and CI static-analysis plus secret-gate steps. 159 → 203 tests, all passing
+locally; ruff clean across `src`, `tests`, `tools`. No live provider call was
+made. Hard sandbox, production identity and distributed coordination remain
+absent and are recorded as such.
+

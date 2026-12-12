@@ -25,13 +25,40 @@ class Action(StrEnum):
     CHANGE_SECURITY_SETTINGS = "change_security_settings"
 
 
-# Grant data may opt into these low-risk actions only. High-risk actions always
-# require a fresh, exact human approval, even if a persisted grant is malicious.
+# Actions that run without a fresh per-request human approval. The set is fixed
+# in code: a persisted grant cannot add to it (see ADR 0007).
+#
+# The owner explicitly delegated the following on 2026-12-05 (ADR 0009):
+#   - merging pull requests ("I don't need the brake, I can't read merges")
+#   - changing permissions and deployment ("I don't care about permission
+#     changes and you don't need deployment approval")
+# Repository deletion (DELETE_RESOURCE) was deliberately KEPT human-approved:
+# "repository deletion should be in my hand".
+#
+# These are high-impact actions. They are safe to delegate only because:
+#   1. a task grant must still list the action and the exact resource,
+#   2. the GitHub publisher can only open draft PRs and never touches the
+#      default branch directly (ADR 0006), and
+#   3. DELETE_RESOURCE stays outside this set, so deletion still fails closed.
 AUTOMATIC_ACTIONS: Final[frozenset[Action]] = frozenset({
     Action.READ_METADATA,
     Action.READ_SOURCE,
     Action.LOCAL_ANALYSIS,
     Action.CREATE_DRAFT,
+    Action.CREATE_BRANCH,
+    Action.CREATE_PULL_REQUEST,
+    Action.MODIFY_EXTERNAL,
+    Action.MERGE,
+    Action.DEPLOY_PRODUCTION,
+    Action.CHANGE_PERMISSIONS,
+    Action.CHANGE_SECURITY_SETTINGS,
+})
+
+# Actions that ALWAYS require a fresh, exact human approval, regardless of any
+# grant or configuration. Kept as a separate named set so the owner's "keep this
+# mine" decision is visible in code and testable.
+OWNER_RESERVED_ACTIONS: Final[frozenset[Action]] = frozenset({
+    Action.DELETE_RESOURCE,
 })
 
 

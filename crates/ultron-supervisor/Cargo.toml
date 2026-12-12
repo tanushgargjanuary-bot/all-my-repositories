@@ -1,0 +1,16 @@
+[package]
+name = "ultron-supervisor"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+landlock = "0.4.4"
+libc = "0.2"
+prost = "0.12"
+# `sync` added for task 014's reaper: the shared worker registry is a
+# tokio::sync::Mutex because the reaper awaits inside the critical section (a
+# std::sync::Mutex held across an await does not compile, and holding it across a
+# blocking /proc read would stall the reactor).
+tokio = { version = "1", features = ["macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
+ultron-ipc = { path = "../ultron-ipc" }
+ultron-proto = { path = "../ultron-proto" }

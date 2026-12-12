@@ -1,0 +1,30 @@
+[package]
+name = "ultron-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Task 011 authorises "ring or getrandom" for nonce generation. `getrandom` provides only
+# a thin wrapper over getrandom(2) and `ring` is already vendored transitively by
+# ed25519-dalek, but rustc's `getrandom(2)` call needs FFI regardless, and libc is already
+# in the workspace lock via the supervisor. Using it keeps the CSPRNG path explicit
+# (see nonce::fill_random) instead of hiding it behind a feature-gated re-export.
+libc = "0.2"
+cedar-policy = "=4.15.0"
+ed25519-dalek = "=2.2.0"
+prost = "0.12"
+serde = { version = "1", features = ["derive"] }
+# The a11y wire boundary parses attacker-supplied frames. serde_json is already in the
+# lockfile at 1.0.229 via cedar-policy, so this adds a direct edge, not a download.
+serde_json = "1"
+sha2 = "=0.10.9"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json"] }
+ultron-ipc = { path = "../ultron-ipc" }
+ultron-memory = { path = "../ultron-memory" }
+ultron-proto = { path = "../ultron-proto" }
+zeroize = "=1.8.2"
+
+[dev-dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
