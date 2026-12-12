@@ -273,7 +273,12 @@ pub async fn terminate_and_reap(pid: u32, term_grace: Duration) -> Termination {
 /// makes the caller believe it signalled a live process, so it then reports
 /// `AlreadyGone`-style success from a path that never sent anything.
 fn deliver(pid: libc::pid_t, signal: libc::c_int) -> bool {
-    let result = unsafe { libc::kill(pid, signal) };
+    let result = unsafe {
+        // Safety: Calls kill(2) to send `signal` to process `pid`. The pid comes
+        // from a tracked child process, so it refers to a process that existed
+        // when registered. ESRCH (already exited) is handled gracefully below.
+        libc::kill(pid, signal)
+    };
     if result == 0 {
         return true;
     }
@@ -300,7 +305,13 @@ async fn wait_with_timeout(
     loop {
         let outcome = tokio::task::spawn_blocking(move || {
             let mut status = 0;
-            let result = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
+            let result = unsafe {
+                // Safety: Calls waitpid(2) with WNOHANG on `pid` to check whether
+                // the child has exited without blocking. Runs inside spawn_blocking
+                // because waitpid may block the thread if the child is in certain
+                // states. WNOHANG prevents indefinite blocking.
+                libc::waitpid(pid, &mut status, libc::WNOHANG)
+            };
             (result, status)
         })
         .await
