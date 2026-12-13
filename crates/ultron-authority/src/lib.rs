@@ -132,7 +132,6 @@ impl AuthorityPlane {
             "calendar" => self.resolver.store.calendar = value,
             "config" => self.resolver.store.config = value,
             other => {
-                return Err(AuthorityError::UnknownIntent(format!(
                     "unknown cell: {other}"
                 )));
             }
@@ -166,6 +165,7 @@ impl AuthorityPlane {
         step_scope: &[String],
         step_reversibility: ReversibilityTier,
         current_step: u32,
+    ) -> Result<StepContainment, AuthorityError> {
         let envelope = self
             .envelope
             .as_ref()
