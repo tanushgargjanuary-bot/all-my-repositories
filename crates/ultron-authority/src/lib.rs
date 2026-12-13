@@ -25,12 +25,11 @@ pub mod synthesize;
 pub mod types;
 
 use crate::config::AuthorityConfig;
-use crate::envelope::check_step;
+use crate::envelope::{check_step, StepContainment};
 use crate::reference::RefResolver;
 use crate::synthesize::{SchemaStore, SynthesizeTable};
 use crate::types::{
     CapabilitySet, Envelope, ParameterValue, ReversibilityTier, StepDeclaration,
-    StepContainment,
 };
 
 /// Error from the authority plane.
@@ -167,7 +166,6 @@ impl AuthorityPlane {
         step_scope: &[String],
         step_reversibility: ReversibilityTier,
         current_step: u32,
-    ) -> Result<StepContainment, AuthorityError> {
         let envelope = self
             .envelope
             .as_ref()
