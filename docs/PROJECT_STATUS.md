@@ -109,3 +109,8 @@ identity, hard sandbox/process isolation, distributed coordination, metrics and
 alerting, unified task store across modules, and any production write adapter.
 See [ADR 0008](decisions/0008-operational-hardening-batch.md) and
 [LIMITATIONS.md](LIMITATIONS.md).
+
+
+## 2026-12-16 — Rust workspace ownership boundary
+
+The Hub no longer carries a duplicate copy of ULTRON's Rust crates. The canonical Rust workspace lives in `tanushgargjanuary-bot/ultron`. The Hub retains its own Python application and its declarative/portfolio responsibilities. The former 72-file Rust source copy has been removed through a dedicated review PR. The two unrelated `crates/ultron-cdp` files were preserved pending separate ownership review.

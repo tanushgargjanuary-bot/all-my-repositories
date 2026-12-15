@@ -149,3 +149,12 @@ locally; ruff clean across `src`, `tests`, `tools`. No live provider call was
 made. Hard sandbox, production identity and distributed coordination remain
 absent and are recorded as such.
 
+
+
+## 2026-12-16 — Remove orphaned ULTRON Rust workspace from Hub
+
+- Removed exactly 72 tracked source, manifest and test files under the seven duplicated ULTRON crate directories.
+- Verified the deletion set against the current main tree before creating the PR. The two `crates/ultron-cdp` files were deliberately excluded and remain untouched.
+- Updated the historical Landlock task note to state that its old Hub paths are no longer current and that the canonical Rust source is in the ULTRON repository.
+- No application database, registry, task state, audit data, secrets or external resources were modified.
+- Verification: PR CI must validate the final head. This was a Git tree deletion plus documentation update; no Rust build is claimed for Hub.

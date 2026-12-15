@@ -341,3 +341,13 @@ Both pass in the clean Linux clone.
 - Verification: `cargo test --workspace` exited successfully on the Linux
   branch. Focused provenance, spine, and adversarial-ring tests also passed.
 - Existing compiler warnings remain outside this repair.
+
+
+## 2026-12-16 — Retire duplicate ULTRON crate source from Hub
+
+- Removed exactly 72 tracked files under the seven shared ULTRON crate directories.
+- These files were a copied Rust workspace, not an active Hub application component. The root Cargo workspace manifests had already been removed; leaving the source copy created a misleading second source tree.
+- Canonical Rust workspace remains `tanushgargjanuary-bot/ultron`. No Rust code was changed in ULTRON as part of this removal.
+- Preserved both files under `crates/ultron-cdp`; they are outside the seven shared crate paths and were not part of this deletion.
+- No repository state, application data, task database, policy store or live queue was deleted.
+- The deletion is in a reviewable PR; no default branch is modified or merged by this change.
