@@ -1,3 +1,4 @@
+
 name: Rollout Standards
 on:
   workflow_dispatch:
@@ -23,57 +24,53 @@ jobs:
     environment: control-plane-prod
     env:
       GH_PAT: ${{ secrets.GH_PAT }}
+      TARGET_REPO: ${{ inputs.target_repo }}
+      STACK: ${{ inputs.stack }}
+      DRY_RUN: ${{ inputs.dry_run }}
     steps:
-      - name: Open PR wiring ci-templates@v1
+      - name: Validate request and credentials
+        shell: bash
         run: |
-          if [ -z "$GH_PAT" ]; then
-            echo "::error::Missing secret GH_PAT in environment control-plane-prod."
+          set -euo pipefail
+          test -n "$GH_PAT" || { echo "::error::Missing secret GH_PAT in environment control-plane-prod."; exit 1; }
+          if [[ ! "$TARGET_REPO" =~ ^tanushgargjanuary-bot/[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error::Only repositories owned by tanushgargjanuary-bot are allowed."
             exit 1
           fi
-          git config --global credential.helper store
-          echo "https://x-access-token:${GH_PAT}@github.com" > ~/.git-credentials
+          case "$STACK" in rust|python|node) ;; *) echo "::error::Invalid stack"; exit 1 ;; esac
+      - name: Generate and propose CI template wiring
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GH_TOKEN="$GH_PAT"
+          gh auth setup-git
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git clone --depth 1 "https://github.com/${{ inputs.target_repo }}.git" /tmp/target
+          git clone --depth 1 "https://github.com/$TARGET_REPO.git" /tmp/target
           cd /tmp/target
-          BRANCH="chore/wire-ci-templates"
-          git checkout -b "$BRANCH"
+          BRANCH="chore/wire-ci-templates-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git switch -c "$BRANCH"
           mkdir -p .github/workflows
-
-          printf '%s\n' \
-            'name: CI' \
-            'on:' \
-            '  push:' \
-            '    branches: [main, '\''arena/**'\'']' \
-            '  pull_request:' \
-            '    branches: [main]' \
-            'concurrency:' \
-            '  group: ${{ github.workflow }}-${{ github.ref }}' \
-            '  cancel-in-progress: true' \
-            'jobs:' \
-            '  ci:' \
-            "    uses: tanushgargjanuary-bot/ci-templates/.github/workflows/_${{ inputs.stack }}-ci.yml@v1" \
-            > .github/workflows/ci.yml
-
+          {
+            printf '%s\n' 'name: CI' 'on:' '  push:' '    branches: [main, '''arena/**''']' '  pull_request:' '    branches: [main]' 'permissions:' '  contents: read' 'concurrency:' '  group: ${{ github.workflow }}-${{ github.ref }}' '  cancel-in-progress: true' 'jobs:' '  ci:'
+            printf '    uses: tanushgargjanuary-bot/ci-templates/.github/workflows/_%s-ci.yml@38a542589c454eab5e5738a614e54c3e4a6dc163 # v1\n' "$STACK"
+          } > .github/workflows/ci.yml
           git add .github/workflows/ci.yml
           if git diff --cached --quiet; then
             echo "ci.yml already up to date."
             exit 0
           fi
-          git commit -m "chore(ci): wire reusable _${{ inputs.stack }}-ci.yml@v1"
-
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
-            echo "DRY RUN: generated .github/workflows/ci.yml for ${{ inputs.target_repo }}"
+          git commit -m "chore(ci): wire reusable _${STACK}-ci.yml@v1"
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "DRY RUN: generated .github/workflows/ci.yml for $TARGET_REPO"
           else
-            git push -u origin "$BRANCH" --force-with-lease
-            EXISTING=$(GH_TOKEN="$GH_PAT" gh pr list -R "${{ inputs.target_repo }}" --head "$BRANCH" --state open --json url --jq '.[0].url')
+            git push -u origin "$BRANCH"
+            EXISTING="$(gh pr list -R "$TARGET_REPO" --head "$BRANCH" --state open --json url --jq '.[0].url')"
             if [ -n "$EXISTING" ]; then
               echo "PR already open: $EXISTING"
             else
-              GH_TOKEN="$GH_PAT" gh pr create -R "${{ inputs.target_repo }}" \
-                --head "$BRANCH" \
-                --title "chore(ci): wire ci-templates@v1 (${{ inputs.stack }})" \
-                --body "Connects repo to shared zero-secret CI template in ci-templates@v1."
+              gh pr create -R "$TARGET_REPO" --draft --head "$BRANCH" \
+                --title "chore(ci): wire pinned ci-templates v1 ($STACK)" \
+                --body "Connects this repository to the immutable ci-templates v1 workflow commit. Review before merge."
             fi
           fi

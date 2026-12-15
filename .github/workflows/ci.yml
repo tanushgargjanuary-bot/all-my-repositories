@@ -28,6 +28,7 @@ jobs:
           filters: |
             hub:
               - '.github/workflows/**'
+              - '.github/actions/**'
               - '.meta_tools/**'
               - 'src/**'
               - 'tests/**'
@@ -82,6 +83,11 @@ jobs:
       - name: Post compact failure digest for arena.ai
         env:
           GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          SERVER_URL: ${{ github.server_url }}
+          RUN_ID: ${{ github.run_id }}
         run: |
-          gh api repos/${{ github.repository }}/commits/${{ github.sha }}/comments \
-            -f body="CI failed on ${{ github.ref_name }}. View run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          gh api "repos/$REPOSITORY/commits/$COMMIT_SHA/comments" \
+            -f "body=CI failed on $REF_NAME. View run: $SERVER_URL/$REPOSITORY/actions/runs/$RUN_ID"
