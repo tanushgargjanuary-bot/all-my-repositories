@@ -53,7 +53,7 @@ jobs:
             echo "repos.toml is already up to date."
             exit 0
           fi
-          BRANCH="work/portfolio-sync-\${GITHUB_RUN_ID}"
+          BRANCH="work/portfolio-sync-${GITHUB_RUN_ID}"
           git switch -c "$BRANCH"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
