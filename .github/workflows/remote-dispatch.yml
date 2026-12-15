@@ -46,10 +46,10 @@ jobs:
             *) echo "::error::Target is not allowlisted"; exit 1 ;;
           esac
           {
-            echo "## Structured request accepted"
-            echo "- Operation: `$OPERATION`"
-            echo "- Target: `$TARGET_REPO`"
-            echo "- Execution: **not performed**"
-            echo "- Credentials: **none available**"
+            printf '%s\n' '## Structured request accepted'
+            printf -- '- Operation: %s\n' "$OPERATION"
+            printf -- '- Target: %s\n' "$TARGET_REPO"
+            printf '%s\n' '- Execution: **not performed**'
+            printf '%s\n' '- Credentials: **none available**'
           } >> "$GITHUB_STEP_SUMMARY"
           echo "Accepted as a validated request only; no commands were dispatched."
