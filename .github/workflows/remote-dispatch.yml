@@ -1,39 +1,55 @@
-name: Remote Dispatch
+name: Structured Dispatch (Safe Stub)
 on:
   workflow_dispatch:
     inputs:
+      operation:
+        description: Allowlisted request type; this workflow only validates and records the request.
+        required: true
+        type: choice
+        options:
+          - portfolio_scan
+          - repository_health_review
+          - request_human_review
       target_repo:
-        description: 'Primary repo (owner/repo)'
+        description: Allowlisted Tier A repository.
         required: true
-        type: string
-      co_repo:
-        description: 'Optional companion repo to checkout alongside (e.g. Agent-Universal-Devkit)'
-        required: false
-        type: string
-      command:
-        description: 'Shell command to execute inside target_repo'
-        required: true
-        type: string
+        type: choice
+        options:
+          - ultron
+          - all-my-repositories
+          - Agent-Universal-Devkit
+          - Ultron-Jarvis
+          - ci-templates
+          - Cybersecurity-Lab
 
-permissions:
-  contents: read
+# No token permissions and no secrets. This workflow is only a safe ingress stub.
+permissions: {}
 
 jobs:
-  dispatch:
+  validate-request:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: control-plane-prod
-    env:
-      GH_PAT: ${{ secrets.GH_PAT }}
     steps:
-      - name: Checkout target repo (and optional companion repo)
-        run: |
-          TOKEN="${GH_PAT:-${{ github.token }}}"
-          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${{ inputs.target_repo }}.git" /tmp/work/target
-          if [ -n "${{ inputs.co_repo }}" ]; then
-            git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${{ inputs.co_repo }}.git" /tmp/work/companion
-          fi
-      - name: Execute command
-        working-directory: /tmp/work/target
+      - name: Validate structured request (no checkout, no repository code)
         env:
-          CMD: ${{ inputs.command }}
-        run: bash -c "$CMD"
+          OPERATION: ${{ inputs.operation }}
+          TARGET_REPO: ${{ inputs.target_repo }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$OPERATION" in
+            portfolio_scan|repository_health_review|request_human_review) ;;
+            *) echo "::error::Unsupported operation"; exit 1 ;;
+          esac
+          case "$TARGET_REPO" in
+            ultron|all-my-repositories|Agent-Universal-Devkit|Ultron-Jarvis|ci-templates|Cybersecurity-Lab) ;;
+            *) echo "::error::Target is not allowlisted"; exit 1 ;;
+          esac
+          {
+            echo "## Structured request accepted"
+            echo "- Operation: `$OPERATION`"
+            echo "- Target: `$TARGET_REPO`"
+            echo "- Execution: **not performed**"
+            echo "- Credentials: **none available**"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Accepted as a validated request only; no commands were dispatched."
