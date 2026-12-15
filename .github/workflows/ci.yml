@@ -10,14 +10,14 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: \${{ github.workflow }}-\${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      hub: \${{ steps.filter.outputs.hub }}
+      hub: ${{ steps.filter.outputs.hub }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,7 +80,7 @@ jobs:
     steps:
       - name: Post compact failure digest for arena.ai
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/\${{ github.repository }}/commits/\${{ github.sha }}/comments \\
-            -f body="CI failed on \${{ github.ref_name }}. View run: \${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}"
+          gh api repos/${{ github.repository }}/commits/${{ github.sha }}/comments \
+            -f body="CI failed on ${{ github.ref_name }}. View run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

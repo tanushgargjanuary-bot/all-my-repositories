@@ -9,7 +9,7 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: \${{ github.workflow }}
+  group: ${{ github.workflow }}
   cancel-in-progress: true
 
 jobs:
@@ -26,10 +26,10 @@ jobs:
             repos.toml
       - name: Generate repos.toml from GitHub Topics
         env:
-          GH_TOKEN: \${{ secrets.GH_PAT }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
           test -n "$GH_TOKEN" || { echo "::error::GH_PAT read token is required for account-wide repository discovery"; exit 1; }
-          gh repo list tanushgargjanuary-bot --limit 200 \\
+          gh repo list tanushgargjanuary-bot --limit 200 \
             --json name,visibility,isArchived,repositoryTopics,defaultBranchRef,pushedAt > /tmp/repos.json
           python3 - <<'PY'
           import json
@@ -45,7 +45,7 @@ jobs:
           PY
       - name: Open GitOps pull request
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -61,6 +61,6 @@ jobs:
           git commit -m "chore(sync): refresh portfolio registry"
           gh auth setup-git
           git push --set-upstream origin "$BRANCH"
-          gh pr create --draft --base main --head "$BRANCH" \\
-            --title "chore(sync): refresh portfolio registry" \\
+          gh pr create --draft --base main --head "$BRANCH" \
+            --title "chore(sync): refresh portfolio registry" \
             --body "Automated GitOps update from GitHub Topics. This is a draft PR; review repository identities, visibility, archive status, and tier metadata before merging. The workflow never writes to main."
