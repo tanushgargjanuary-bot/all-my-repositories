@@ -52,7 +52,7 @@ jobs:
           git switch -c "$BRANCH"
           mkdir -p .github/workflows
           {
-            printf '%s\n' 'name: CI' 'on:' '  push:' '    branches: [main, '''arena/**''']' '  pull_request:' '    branches: [main]' 'permissions:' '  contents: read' 'concurrency:' '  group: ${{ github.workflow }}-${{ github.ref }}' '  cancel-in-progress: true' 'jobs:' '  ci:'
+            printf '%s\n' 'name: CI' 'on:' '  push:' '    branches: [main, '''arena/**''']' '  pull_request:' '    branches: [main]' 'permissions:' '  contents: read' 'jobs:' '  ci:'
             printf '    uses: tanushgargjanuary-bot/ci-templates/.github/workflows/_%s-ci.yml@38a542589c454eab5e5738a614e54c3e4a6dc163 # v1\n' "$STACK"
           } > .github/workflows/ci.yml
           git add .github/workflows/ci.yml
