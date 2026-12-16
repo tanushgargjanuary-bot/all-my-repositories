@@ -56,6 +56,7 @@ A scan that hits a page or rate limit returns partial status. Review the JSON wa
 
 ```bash
 python -m pip install -e .
+python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.txt
 odp --help
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
