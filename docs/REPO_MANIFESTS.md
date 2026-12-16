@@ -15,7 +15,9 @@ An unclassified repository is not eligible for autonomous mutation. Its per-repo
 
 ## Tier targets
 
-The currently approved target counts are Tier A=5, B=14, C=22 and D=14 (55 total). These are count constraints, not a classification algorithm. The exact per-repository B/C/D mapping must be preserved from the portfolio decision record; do not infer it from repository language, popularity or recent activity.
+The confirmed targets are Tier A=5, C=22 and D=14. Tier B=14 is the residual needed to reach the 55-repository planning target; treat it as a count target, not a per-repository assignment. These counts are not a classification algorithm. The exact per-repository B/C/D mapping must be preserved from the approved portfolio decision record; do not infer it from repository language, popularity or recent activity.
+
+**Inventory drift must be resolved before generating instance files:** current Hub `repos.toml` contains 54 entries (49 non-archived and 5 archived), while `registry/portfolio_snapshot.json` records 51 resources. Neither matches the requested 55. Reconcile the canonical GitHub inventory and snapshot before generating the 55 per-repository manifests.
 
 Tier D is parked: read-only inventory and security review only until explicitly promoted. Synapse remains Tier C until implementation exists beyond its README. The four beginner Python exercises remain Tier D. Do not silently promote parked or archived repositories.
 
