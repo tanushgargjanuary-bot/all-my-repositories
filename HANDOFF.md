@@ -345,9 +345,8 @@ Both pass in the clean Linux clone.
 
 ## 2026-12-16 — Retire duplicate ULTRON crate source from Hub
 
-- Removed exactly 72 tracked files under the seven shared ULTRON crate directories.
-- These files were a copied Rust workspace, not an active Hub application component. The root Cargo workspace manifests had already been removed; leaving the source copy created a misleading second source tree.
-- Canonical Rust workspace remains `tanushgargjanuary-bot/ultron`. No Rust code was changed in ULTRON as part of this removal.
-- Preserved both files under `crates/ultron-cdp`; they are outside the seven shared crate paths and were not part of this deletion.
-- No repository state, application data, task database, policy store or live queue was deleted.
-- The deletion is in a reviewable PR; no default branch is modified or merged by this change.
+- Removed 74 tracked Rust source, manifest and test files across eight duplicated ULTRON crate directories, including both files under `crates/ultron-cdp`.
+- The deleted files were a copied Rust workspace, not active Hub application components. The canonical Rust workspace remains `tanushgargjanuary-bot/ultron`; no files were deleted from that repository.
+- The Hub retains its Python application and declarative/portfolio responsibilities. No application database, registry, task state, audit data, secrets or live queue was deleted.
+- This removal is confined to PR #57's review branch. The default branch has not been changed or merged.
+- Verification boundary: GitHub's changed-file list confirms the two CDP paths are deletions. The earlier PR CI run only performed YAML/TOML validation; it did not run the continuity checker or Hub Python tests. Those checks remain required on the corrected exact head.
