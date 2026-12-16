@@ -113,4 +113,4 @@ See [ADR 0008](decisions/0008-operational-hardening-batch.md) and
 
 ## 2026-12-16 — Rust workspace ownership boundary
 
-The Hub no longer carries a duplicate copy of ULTRON's Rust crates. The canonical Rust workspace lives in `tanushgargjanuary-bot/ultron`. The Hub retains its own Python application and its declarative/portfolio responsibilities. The former 72-file Rust source copy has been removed through a dedicated review PR. The two unrelated `crates/ultron-cdp` files were preserved pending separate ownership review.
+The Hub no longer carries a duplicate copy of ULTRON's Rust crates. The canonical Rust workspace lives in `tanushgargjanuary-bot/ultron`. The Hub retains its own Python application and its declarative/portfolio responsibilities. The PR removes 74 copied Rust files across eight crate directories, including both `crates/ultron-cdp` files. No files were deleted from the canonical ULTRON repository. This change remains on review PR #57; it has not been merged.
