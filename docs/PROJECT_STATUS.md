@@ -109,3 +109,11 @@ identity, hard sandbox/process isolation, distributed coordination, metrics and
 alerting, unified task store across modules, and any production write adapter.
 See [ADR 0008](decisions/0008-operational-hardening-batch.md) and
 [LIMITATIONS.md](LIMITATIONS.md).
+
+
+## 2026-12-16 — Restrict portfolio publication to main
+
+- **Finding:** manual workflow dispatch from a feature branch could generate a registry snapshot from that branch and publish it as a PR against `main`, unintentionally including unrelated work.
+- **Change:** both discovery and publication jobs now require `github.ref == 'refs/heads/main'`. Added a regression test for both job guards.
+- **Verification:** the new test's guard assertions passed against the updated job YAML structure. The GitHub connector did not expose a workflow run for its commits, so the full repository test suite and CI remain unverified on this head.
+- **Boundary:** no default-branch change or merge was performed.

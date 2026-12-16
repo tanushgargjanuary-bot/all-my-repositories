@@ -149,3 +149,10 @@ locally; ruff clean across `src`, `tests`, `tools`. No live provider call was
 made. Hard sandbox, production identity and distributed coordination remain
 absent and are recorded as such.
 
+
+
+## 2026-12-16 — Main-only portfolio publication guard
+
+- Added a regression test requiring both portfolio-sync jobs to run only from `main`.
+- Added the same main-ref guard to discovery and publication. This prevents manual dispatch from a feature branch from publishing unrelated changes into a PR targeting `main`.
+- The guard assertions passed against the updated YAML job structure. No GitHub Actions run was observable for the connector-created commits, so full CI verification remains pending.
