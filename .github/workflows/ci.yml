@@ -44,6 +44,10 @@ jobs:
             .github
             .meta_tools
             repos.toml
+            org.yaml
+            schemas
+            templates
+            tests/test_repo_manifest_contract.py
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -61,7 +65,10 @@ jobs:
                   tomllib.load(f)
               print(f"TOML OK: {p}")
           PY
-
+      - name: Validate repository manifest contracts
+        run: |
+          pip install -q jsonschema==4.25.1
+          python -m unittest discover -s tests -p 'test_repo_manifest_contract.py' -v
 
   arena-error-summary:
     needs: [validate-hub]
