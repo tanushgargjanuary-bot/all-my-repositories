@@ -92,3 +92,8 @@ PyYAML==6.0.3 \
     --hash=sha256:96b533f0e99f6579b3d4d4995707cf36df9100d67e0c8303a0c55b27b5f99bc5 \
     --hash=sha256:5fcd34e47f6e0b794d17de1b4ff496c00986e1c83f7ab2fb8fcfe9616ff7477b \
     --hash=sha256:64386e5e707d03a7e172c0701abfb7e10f0fb753ee1d773128192742712a98fd
+
+# referencing 0.37.0 declares typing-extensions>=4.4.0 on Python <3.13.
+# Pin the compatible universal wheel explicitly for the CPython 3.12 CI toolchain.
+typing-extensions==4.16.0 \
+    --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
