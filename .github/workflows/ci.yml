@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -16,6 +15,9 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       hub: ${{ steps.filter.outputs.hub }}
     steps:
@@ -24,6 +26,7 @@ jobs:
           sparse-checkout: |
             .github
             repos.toml
+          persist-credentials: false
       - uses: dorny/paths-filter@v3
         id: filter
         with:
@@ -108,10 +111,18 @@ jobs:
     needs: [validate-hub, continuity]
     if: failure() && startsWith(github.ref_name, 'arena/')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Post compact failure digest for arena.ai
         env:
           GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          SERVER_URL: ${{ github.server_url }}
+          RUN_ID: ${{ github.run_id }}
         run: |
-          gh api repos/${{ github.repository }}/commits/${{ github.sha }}/comments \
-            -f body="❌ CI failed on \`${{ github.ref_name}}\`. View run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          set -euo pipefail
+          body="❌ CI failed on \`${REF_NAME}\`. View run: ${SERVER_URL}/${REPOSITORY}/actions/runs/${RUN_ID}"
+          gh api "repos/${REPOSITORY}/commits/${COMMIT_SHA}/comments" -f "body=${body}"
