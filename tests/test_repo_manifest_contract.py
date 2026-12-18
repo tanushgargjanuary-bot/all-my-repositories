@@ -35,11 +35,19 @@ def validator_for(path):
 
 def assert_valid(test, validator, instance):
     errors = list(validator.iter_errors(instance))
-    test.assertEqual([], errors, "\n".join(error.message for error in errors))
+    test.assertEqual([], errors, "\\n".join(error.message for error in errors))
 
 
 def assert_invalid(test, validator, instance):
     test.assertTrue(list(validator.iter_errors(instance)), "invalid fixture unexpectedly passed")
+
+
+def assert_fail_closed_org_defaults(test, org):
+    defaults = org["defaults"]
+    test.assertEqual(0, defaults["autonomy_level"])
+    test.assertEqual("none", defaults["runner_profile"])
+    test.assertEqual([], defaults["tier0_allowlist"])
+    test.assertEqual(0, defaults["monthly_budget_inr"])
 
 
 class RepoManifestContractTests(unittest.TestCase):
@@ -123,6 +131,23 @@ class RepoManifestContractTests(unittest.TestCase):
         org = load_yaml(ROOT / "org.yaml")
         assert_valid(self, self.org_validator, org)
         self.assertEqual(org["tier_targets"], {"A": 5, "B": 14, "C": 22, "D": 14})
+
+    def test_org_defaults_remain_fail_closed(self):
+        org = load_yaml(ROOT / "org.yaml")
+        assert_fail_closed_org_defaults(self, org)
+
+        unsafe_mutations = [
+            (("autonomy_level",), 1),
+            (("runner_profile",), "lab-isolated"),
+            (("tier0_allowlist",), ["repository.write"]),
+            (("monthly_budget_inr",), 1),
+        ]
+        for (field,), value in unsafe_mutations:
+            with self.subTest(default=field):
+                mutated = copy.deepcopy(org)
+                mutated["defaults"][field] = value
+                with self.assertRaises(AssertionError):
+                    assert_fail_closed_org_defaults(self, mutated)
 
     def test_org_schema_rejects_out_of_range_defaults_and_wrong_targets(self):
         org = load_yaml(ROOT / "org.yaml")
