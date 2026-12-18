@@ -5,18 +5,9 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schema_version",
-    "repository",
-    "tier",
-    "topology",
-    "lifecycle_state",
-    "autonomy_level",
-    "verification_regime",
-    "data_classification",
-    "runner_profile",
-    "monthly_budget_inr",
-    "protected_paths",
-    "tier0_allowlist"
+    "schema_version", "repository", "tier", "topology", "lifecycle_state",
+    "autonomy_level", "verification_regime", "data_classification",
+    "runner_profile", "monthly_budget_inr", "protected_paths", "tier0_allowlist"
   ],
   "properties": {
     "schema_version": { "const": 1 },
@@ -37,38 +28,34 @@
       "enum": ["active", "maintenance", "planned", "paused", "parked", "read_only", "archived"]
     },
     "autonomy_level": { "type": "integer", "minimum": 0, "maximum": 4 },
-    "verification_regime": {
-      "enum": ["none", "basic", "standard", "strict", "safety_critical"]
-    },
-    "data_classification": {
-      "enum": ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED", "LOCAL_ONLY"]
-    },
+    "verification_regime": { "enum": ["none", "basic", "standard", "strict", "safety_critical"] },
+    "data_classification": { "enum": ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED", "LOCAL_ONLY"] },
     "runner_profile": {
       "enum": ["none", "github-hosted-linux", "github-hosted-windows", "github-hosted-macos", "self-hosted-isolated", "lab-isolated"]
     },
     "monthly_budget_inr": { "type": "number", "minimum": 0 },
     "protected_paths": {
-      "type": "array",
-      "uniqueItems": true,
+      "type": "array", "uniqueItems": true,
       "items": { "type": "string", "minLength": 1 }
     },
     "tier0_allowlist": {
       "description": "Explicit action identifiers eligible for Tier-0 handling; this list does not itself grant GitHub, OS, network or secret permissions.",
-      "type": "array",
-      "uniqueItems": true,
+      "type": "array", "uniqueItems": true,
       "items": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,79}$" }
     },
     "containment": {
-      "type": "object",
-      "additionalProperties": false,
+      "type": "object", "additionalProperties": false,
       "required": ["network_boundary", "internet_egress", "allowed_destinations", "host_access", "credentials"],
       "properties": {
         "network_boundary": { "const": "lab_network_only" },
         "internet_egress": { "const": false },
         "allowed_destinations": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "^[0-9A-Fa-f:.]+(/[0-9]{1,3})?$" }
+          "type": "array", "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f:.]+(/[0-9]{1,3})?$",
+            "format": "ip-or-cidr"
+          }
         },
         "host_access": { "const": "restricted" },
         "credentials": { "const": "none" }
@@ -76,22 +63,21 @@
     },
     "notes": { "type": "string" }
   },
-  "allOf": [
-    {
-      "if": { "properties": { "data_classification": { "const": "LOCAL_ONLY" } }, "required": ["data_classification"] },
-      "then": {
-        "required": ["containment"],
-        "properties": {
-          "runner_profile": { "const": "lab-isolated" },
-          "verification_regime": { "enum": ["strict", "safety_critical"] },
-          "autonomy_level": { "maximum": 1 }
-        }
-      },
-      "else": {
-        "properties": {
-          "containment": { "type": "object" }
-        }
+  "allOf": [{
+    "if": {
+      "properties": { "data_classification": { "const": "LOCAL_ONLY" } },
+      "required": ["data_classification"]
+    },
+    "then": {
+      "required": ["containment"],
+      "properties": {
+        "runner_profile": { "const": "lab-isolated" },
+        "verification_regime": { "enum": ["strict", "safety_critical"] },
+        "autonomy_level": { "maximum": 1 }
       }
+    },
+    "else": {
+      "properties": { "containment": { "type": "object" } }
     }
-  ]
+  }]
 }
