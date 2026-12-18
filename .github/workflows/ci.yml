@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -16,6 +15,9 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       hub: ${{ steps.filter.outputs.hub }}
     steps:
@@ -24,6 +26,7 @@ jobs:
           sparse-checkout: |
             .github
             repos.toml
+          persist-credentials: false
       - uses: dorny/paths-filter@v3
         id: filter
         with:
@@ -37,13 +40,15 @@ jobs:
     needs: changes
     if: needs.changes.outputs.hub == 'true' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: |
-            .github
-            .meta_tools
-            repos.toml
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -61,16 +66,63 @@ jobs:
                   tomllib.load(f)
               print(f"TOML OK: {p}")
           PY
+      - name: Run Hub Python regression suite
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
 
+  continuity:
+    needs: changes
+    if: needs.changes.outputs.hub == 'true' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out pinned continuity checker
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tanushgargjanuary-bot/Agent-Universal-Devkit
+          ref: 853b142f5035f239780ae380d1684f3811a38d83
+          path: .devkit-checker
+          sparse-checkout: scripts/repository-hygiene
+          persist-credentials: false
+      - name: Validate repository continuity
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          CHECKER=.devkit-checker/scripts/repository-hygiene/check-continuity-diff.mjs
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            node "$CHECKER" --root "$GITHUB_WORKSPACE" --base "$BASE_SHA" --head "$HEAD_SHA"
+          else
+            node "$CHECKER" --root "$GITHUB_WORKSPACE"
+          fi
+      - name: Test pinned continuity checker
+        run: node --test .devkit-checker/scripts/repository-hygiene/check-continuity-diff.test.mjs
 
   arena-error-summary:
-    needs: [validate-hub]
+    needs: [validate-hub, continuity]
     if: failure() && startsWith(github.ref_name, 'arena/')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Post compact failure digest for arena.ai
         env:
           GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          SERVER_URL: ${{ github.server_url }}
+          RUN_ID: ${{ github.run_id }}
         run: |
-          gh api repos/${{ github.repository }}/commits/${{ github.sha }}/comments \
-            -f body="❌ CI failed on \`${{ github.ref_name }}\`. View run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          set -euo pipefail
+          body="❌ CI failed on \`${REF_NAME}\`. View run: ${SERVER_URL}/${REPOSITORY}/actions/runs/${RUN_ID}"
+          gh api "repos/${REPOSITORY}/commits/${COMMIT_SHA}/comments" -f "body=${body}"
