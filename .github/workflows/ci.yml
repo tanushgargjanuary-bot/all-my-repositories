@@ -24,6 +24,7 @@ jobs:
           sparse-checkout: |
             .github
             repos.toml
+            requirements-dev.txt
       - uses: dorny/paths-filter@v3
         id: filter
         with:
@@ -32,6 +33,7 @@ jobs:
               - '.github/workflows/**'
               - '.meta_tools/**'
               - 'repos.toml'
+              - 'requirements-dev.txt'
 
   validate-hub:
     needs: changes
@@ -44,12 +46,20 @@ jobs:
             .github
             .meta_tools
             repos.toml
+            org.yaml
+            schemas
+            templates
+            requirements-dev.txt
+            src/odp_core
+            tests/test_repo_manifest_contract.py
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install hash-verified development dependencies
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.txt
       - name: Validate YAML & TOML syntax
         run: |
-          pip install -q pyyaml
           python - <<'PY'
           import glob, tomllib, yaml
           for p in glob.glob('.github/workflows/*.yml'):
@@ -61,7 +71,10 @@ jobs:
                   tomllib.load(f)
               print(f"TOML OK: {p}")
           PY
-
+      - name: Validate repository manifest contracts
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -p 'test_repo_manifest_contract.py' -v
 
   arena-error-summary:
     needs: [validate-hub]
