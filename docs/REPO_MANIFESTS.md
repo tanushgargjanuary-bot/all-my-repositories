@@ -27,6 +27,25 @@ A `LOCAL_ONLY` manifest must use `runner_profile: lab-isolated`, a strict or saf
 
 `Cybersecurity-Lab` and `G0DM0D3-tanush` are designated LOCAL_ONLY. Their instance manifests must not be published until the Hub visibility change is complete, and their runner/network settings must be verified on the actual lab host before any execution.
 
+## Canonical validation API
+
+The repository schema uses the custom `ip-or-cidr` format for semantic address validation. Generic JSON Schema validators may ignore unknown formats, so they must not be used directly as the enforcement boundary.
+
+All Python consumers must use the shared validator, which registers the format checker before validating:
+
+```python
+from pathlib import Path
+import yaml
+
+from odp_core.repo_manifest_validation import repository_manifest_validator
+
+validator = repository_manifest_validator(Path("schemas/repo-manifest.schema.json"))
+manifest = yaml.safe_load(Path("repos/example.yaml").read_text(encoding="utf-8"))
+validator.validate(manifest)  # Raises jsonschema.ValidationError on any violation.
+```
+
+Install the hash-verified development dependencies before using this API in a development environment, as described in [Getting Started](GETTING_STARTED.md). Do not construct a bare `Draft202012Validator` for repository manifests; it will not know the project's custom semantic format.
+
 ## Publication gate
 
 The Hub is currently public. Do not add instance manifests that identify private repositories until the Hub is private and that state is verified. This PR adds only generic schema/defaults/docs; it deliberately does not create the 55 `repos/*.yaml` instances. Once the visibility gate and full tier mapping are available, generate and validate all 55 manifests as a separate PR.
