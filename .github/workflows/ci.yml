@@ -50,6 +50,7 @@ jobs:
             schemas
             templates
             requirements-dev.txt
+            src/odp_core
             tests/test_repo_manifest_contract.py
       - uses: actions/setup-python@v5
         with:
@@ -70,6 +71,8 @@ jobs:
               print(f"TOML OK: {p}")
           PY
       - name: Validate repository manifest contracts
+        env:
+          PYTHONPATH: src
         run: python -m unittest discover -s tests -p 'test_repo_manifest_contract.py' -v
 
   arena-error-summary:
