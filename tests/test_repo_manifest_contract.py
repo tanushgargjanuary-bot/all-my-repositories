@@ -1,45 +1,31 @@
 import copy
 import json
-from ipaddress import ip_interface
 from pathlib import Path
 import unittest
 
 import yaml
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator, ValidationError
+
+from odp_core.repo_manifest_validation import repository_manifest_validator
+
 
 ROOT = Path(__file__).resolve().parents[1]
-FORMAT_CHECKER = FormatChecker()
-
-
-@FORMAT_CHECKER.checks("ip-or-cidr")
-def is_ip_or_cidr(value):
-    """Accept a literal IPv4/IPv6 address or an address with a valid prefix."""
-    if not isinstance(value, str):
-        return True  # The schema's type constraint reports non-strings.
-    try:
-        ip_interface(value)
-        return True
-    except ValueError:
-        return False
 
 
 def load_yaml(path):
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def validator_for(path):
-    schema = json.loads(path.read_text(encoding="utf-8"))
-    Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema, format_checker=FORMAT_CHECKER)
-
-
 def assert_valid(test, validator, instance):
-    errors = list(validator.iter_errors(instance))
-    test.assertEqual([], errors, "\\n".join(error.message for error in errors))
+    try:
+        validator.validate(instance)
+    except ValidationError as error:
+        test.fail(f"manifest unexpectedly failed validation: {error.message}")
 
 
 def assert_invalid(test, validator, instance):
-    test.assertTrue(list(validator.iter_errors(instance)), "invalid fixture unexpectedly passed")
+    with test.assertRaises(ValidationError):
+        validator.validate(instance)
 
 
 def assert_fail_closed_org_defaults(test, org):
@@ -53,8 +39,10 @@ def assert_fail_closed_org_defaults(test, org):
 class RepoManifestContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.repo_validator = validator_for(ROOT / "schemas/repo-manifest.schema.json")
-        cls.org_validator = validator_for(ROOT / "schemas/org-manifest.schema.json")
+        cls.repo_validator = repository_manifest_validator(ROOT / "schemas/repo-manifest.schema.json")
+        org_schema = json.loads((ROOT / "schemas/org-manifest.schema.json").read_text(encoding="utf-8"))
+        Draft202012Validator.check_schema(org_schema)
+        cls.org_validator = Draft202012Validator(org_schema)
 
     def valid_local_only_manifest(self):
         manifest = load_yaml(ROOT / "templates/repo-manifest.example.yaml")
@@ -118,7 +106,7 @@ class RepoManifestContractTests(unittest.TestCase):
                 invalid["containment"][field] = value
                 assert_invalid(self, self.repo_validator, invalid)
 
-    def test_ip_and_cidr_values_are_semantically_validated(self):
+    def test_ip_and_cidr_values_are_semantically_validated_by_canonical_api(self):
         valid = self.valid_local_only_manifest()
         assert_valid(self, self.repo_validator, valid)
         for destination in ("....", "deadbeef", "1.2.3.4/999", "256.1.1.1", "2001:db8::/129"):
