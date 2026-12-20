@@ -151,6 +151,12 @@ absent and are recorded as such.
 
 
 
+## 2026-12-16 — Main-only portfolio publication guard
+
+- Added a regression test requiring both portfolio-sync jobs to run only from `main`.
+- Added the same main-ref guard to discovery and publication. This prevents manual dispatch from a feature branch from publishing unrelated changes into a PR targeting `main`.
+- The guard assertions passed against the updated YAML job structure. No GitHub Actions run was observable for the connector-created commits, so full CI verification remains pending.
+
 ## 2026-12-16 — Remove orphaned ULTRON Rust workspace from Hub
 
 - Removed 74 tracked Rust source, manifest and test files across eight duplicated ULTRON crate directories, including both files under `crates/ultron-cdp`.

@@ -30,8 +30,11 @@ from ._core.transaction import Transaction, ChangeSet, rollback_run, rollback_la
 from ._core.fs_utils import atomic_write, sha256_file, redact_value, ensure_dir
 from ._core.config import MetaConfig, load_config
 from ._core.lock import FileLock
-from .cargo_check import scan as cargo_check_scan
+# cargo_check imports Policy from this package. Export the policy API first so
+# importing meta_tools.cargo_check directly cannot observe a partially
+# initialised package during the package's eager public re-exports.
 from .policy import Policy, can_auto_patch, AuditLog, load_policy
+from .cargo_check import scan as cargo_check_scan
 
 __all__ = [
     "Report", "Finding", "AppliedChange", "SkippedFinding", "new_run_id",
