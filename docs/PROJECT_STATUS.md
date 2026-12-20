@@ -121,3 +121,11 @@ See [ADR 0008](decisions/0008-operational-hardening-batch.md) and
 ## 2026-12-16 — Rust workspace ownership boundary
 
 The Hub no longer carries a duplicate copy of ULTRON's Rust crates. The canonical Rust workspace lives in `tanushgargjanuary-bot/ultron`. The Hub retains its own Python application and its declarative/portfolio responsibilities. The PR removes 74 copied Rust files across eight crate directories, including both `crates/ultron-cdp` files. No files were deleted from the canonical ULTRON repository. This change remains on review PR #57; it has not been merged.
+
+## 2026-12-20 — Synapse v0.1 engine & portfolio reconciliation
+
+- Implemented the realistic, zero-dependency v0.1 core of **Synapse** directly inside `all-my-repositories` (`src/odp_core/synapse/`): ChatGPT (`conversations.json`/`.zip` with zip-slip & 50 MiB cap), Claude (`conversations.json`/`.zip`), JSONL, and Markdown transcript adapters; immutable SHA-256 source provenance; idempotent SQLite storage with FTS5 full-text search (+ `LIKE` fallback); and `synapse.context_packet.v1` exporter with automatic secret redaction (`odp_core.redaction`), token-budget capping, and `untrusted_evidence` trust fencing.
+- Shared `schemas/synapse-context-packet.schema.json` matches the consumer added in `Agent-Universal-Devkit` (`core/synapse-context/`).
+- Added `odp_core.portfolio_manifest.reconcile_portfolio` (`odp fleet-reconcile`) to reconcile `repos.toml` against `org.yaml` tier targets and per-repo manifests.
+- Added CLI subcommands `synapse-import`, `synapse-search`, `synapse-export`, `synapse-stats`, and `fleet-reconcile`, plus `tests/test_synapse.py` and `tests/test_portfolio_manifest.py` (8/8 passing locally; real CI verification runs on the PR).
+- **Still not implemented (realistic scope boundary):** live continuous browser/API capture connectors, vector/semantic embeddings, or automated LLM knowledge extraction.
