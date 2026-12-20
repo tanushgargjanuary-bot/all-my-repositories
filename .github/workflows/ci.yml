@@ -1,13 +1,13 @@
 name: CI
 on:
   push:
-    branches: [main, 'arena/**']
+    branches: [main, 'arena/**', 'security/**', 'fix/**', 'work/**']
   pull_request:
     branches: [main]
 
 permissions:
   contents: read
-  pull-requests: write
+  pull-requests: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -19,18 +19,22 @@ jobs:
     outputs:
       hub: ${{ steps.filter.outputs.hub }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: |
-            .github
-            repos.toml
-      - uses: dorny/paths-filter@v4
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
         with:
           filters: |
             hub:
               - '.github/workflows/**'
+              - '.github/actions/**'
               - '.meta_tools/**'
+              - 'src/**'
+              - 'tests/**'
+              - 'tools/**'
+              - 'pyproject.toml'
+              - 'requirements-dev.txt'
               - 'repos.toml'
 
   validate-hub:
@@ -38,18 +42,17 @@ jobs:
     if: needs.changes.outputs.hub == 'true' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: |
-            .github
-            .meta_tools
-            repos.toml
-      - uses: actions/setup-python@v5
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Install hash-verified development tools
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.txt
       - name: Validate YAML & TOML syntax
         run: |
-          pip install -q pyyaml
           python - <<'PY'
           import glob, tomllib, yaml
           for p in glob.glob('.github/workflows/*.yml'):
@@ -61,16 +64,30 @@ jobs:
                   tomllib.load(f)
               print(f"TOML OK: {p}")
           PY
-
+      - name: Run Hub Python unit tests
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
+      - name: Run Python lint
+        # Scope lint to the changed Python module; legacy repository-wide Ruff debt is tracked separately.
+        run: ruff check src/meta_tools/__init__.py
 
   arena-error-summary:
     needs: [validate-hub]
     if: failure() && startsWith(github.ref_name, 'arena/')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
     steps:
       - name: Post compact failure digest for arena.ai
         env:
           GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          SERVER_URL: ${{ github.server_url }}
+          RUN_ID: ${{ github.run_id }}
         run: |
-          gh api repos/${{ github.repository }}/commits/${{ github.sha }}/comments \
-            -f body="❌ CI failed on \`${{ github.ref_name }}\`. View run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          gh api "repos/$REPOSITORY/commits/$COMMIT_SHA/comments" \
+            -f "body=CI failed on $REF_NAME. View run: $SERVER_URL/$REPOSITORY/actions/runs/$RUN_ID"
