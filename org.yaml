@@ -1,0 +1,32 @@
+schema_version: 1
+organization:
+  owner: tanushgargjanuary-bot
+registry:
+  repo_manifest_schema: schemas/repo-manifest.schema.json
+  manifest_directory: repos/
+  manifest_pattern: repos/<repository>.yaml
+defaults:
+  autonomy_level: 0
+  verification_regime: standard
+  data_classification: INTERNAL
+  runner_profile: none
+  monthly_budget_inr: 0
+  protected_paths:
+    - .github/workflows/**
+    - .github/actions/**
+    - .devkit/**
+    - policies/**
+    - policy-bundle/**
+    - Cargo.lock
+    - package-lock.json
+    - pnpm-lock.yaml
+    - yarn.lock
+  tier0_allowlist: []
+tier_targets:
+  A: 5
+  B: 14
+  C: 22
+  D: 14
+classification_policy:
+  local_only_requires_lab_containment: true
+  missing_manifest_fails_closed: true
