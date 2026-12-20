@@ -117,3 +117,7 @@ See [ADR 0008](decisions/0008-operational-hardening-batch.md) and
 - **Change:** both discovery and publication jobs now require `github.ref == 'refs/heads/main'`. Added a regression test for both job guards.
 - **Verification:** the new test's guard assertions passed against the updated job YAML structure. The GitHub connector did not expose a workflow run for its commits, so the full repository test suite and CI remain unverified on this head.
 - **Boundary:** no default-branch change or merge was performed.
+
+## 2026-12-16 — Rust workspace ownership boundary
+
+The Hub no longer carries a duplicate copy of ULTRON's Rust crates. The canonical Rust workspace lives in `tanushgargjanuary-bot/ultron`. The Hub retains its own Python application and its declarative/portfolio responsibilities. The PR removes 74 copied Rust files across eight crate directories, including both `crates/ultron-cdp` files. No files were deleted from the canonical ULTRON repository. This change remains on review PR #57; it has not been merged.

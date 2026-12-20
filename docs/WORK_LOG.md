@@ -156,3 +156,11 @@ absent and are recorded as such.
 - Added a regression test requiring both portfolio-sync jobs to run only from `main`.
 - Added the same main-ref guard to discovery and publication. This prevents manual dispatch from a feature branch from publishing unrelated changes into a PR targeting `main`.
 - The guard assertions passed against the updated YAML job structure. No GitHub Actions run was observable for the connector-created commits, so full CI verification remains pending.
+
+## 2026-12-16 — Remove orphaned ULTRON Rust workspace from Hub
+
+- Removed 74 tracked Rust source, manifest and test files across eight duplicated ULTRON crate directories, including both files under `crates/ultron-cdp`.
+- The deleted files were a copied Rust workspace, not active Hub application components. The canonical Rust source remains in `tanushgargjanuary-bot/ultron`; no ULTRON repository files were deleted.
+- Updated the historical Landlock task note to state that its old Hub paths are no longer current and that the canonical Rust source is in the ULTRON repository.
+- No application database, registry, task state, audit data, secrets or external resources were modified.
+- Verification boundary: GitHub's PR changed-file list confirms the CDP paths are deleted. The earlier PR CI run only performed YAML/TOML validation; continuity and relevant Hub tests must run against the corrected exact head. No local test run is claimed.

@@ -353,3 +353,11 @@ Both pass in the clean Linux clone.
 - Exact PR head: `d4992632fc1a7193316e02371b9912ae88b171fd`. PR workflow run [49808038080](https://github.com/tanushgargjanuary-bot/all-my-repositories/actions/runs/49808038080) passed: hash-verified dependency install, YAML/TOML validation, Hub Python unit tests and Ruff. Push-triggered run 49808027334 also completed successfully.
 - Both duplicate PyYAML review threads are resolved. The PR remains open and unmerged. No default-branch change occurred.
 - No local tests were run because no writable local worktree/shell was attached; the tests above ran in fresh GitHub-hosted CI runners.
+
+## 2026-12-16 — Retire duplicate ULTRON crate source from Hub
+
+- Removed 74 tracked Rust source, manifest and test files across eight duplicated ULTRON crate directories, including both files under `crates/ultron-cdp`.
+- The deleted files were a copied Rust workspace, not active Hub application components. The canonical Rust workspace remains `tanushgargjanuary-bot/ultron`; no files were deleted from that repository.
+- The Hub retains its Python application and declarative/portfolio responsibilities. No application database, registry, task state, audit data, secrets or live queue was deleted.
+- This removal is confined to PR #57's review branch. The default branch has not been changed or merged.
+- Verification boundary: GitHub's changed-file list confirms the two CDP paths are deletions. The earlier PR CI run only performed YAML/TOML validation; it did not run the continuity checker or Hub Python tests. Those checks remain required on the corrected exact head.
