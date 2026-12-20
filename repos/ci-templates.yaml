@@ -1,0 +1,27 @@
+schema_version: 1
+repository:
+  full_name: tanushgargjanuary-bot/ci-templates
+  default_branch: main
+tier: A
+topology: template
+lifecycle_state: active
+autonomy_level: 0
+verification_regime: strict
+data_classification: PUBLIC
+runner_profile: github-hosted-linux
+monthly_budget_inr: 0
+protected_paths:
+  - .github/workflows/**
+  - .github/actions/**
+  - .devkit/**
+  - policies/**
+  - policy-bundle/**
+  - Cargo.lock
+  - package-lock.json
+  - pnpm-lock.yaml
+  - yarn.lock
+tier0_allowlist: []
+notes: >-
+  Reusable GitHub Actions workflow templates for Node, Python, and Rust CI
+  (topic: ci-templates). Live workflows: _node-ci.yml, _python-ci.yml,
+  _rust-ci.yml. Consumers pin commits by full SHA.

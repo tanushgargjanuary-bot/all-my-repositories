@@ -1,0 +1,26 @@
+schema_version: 1
+repository:
+  full_name: tanushgargjanuary-bot/Comparing-programming-language-speeds
+  default_branch: main
+tier: C
+topology: single_repo
+lifecycle_state: maintenance
+autonomy_level: 0
+verification_regime: basic
+data_classification: PUBLIC
+runner_profile: github-hosted-linux
+monthly_budget_inr: 0
+protected_paths:
+  - .github/workflows/**
+  - .github/actions/**
+  - .devkit/**
+  - policies/**
+  - policy-bundle/**
+  - Cargo.lock
+  - package-lock.json
+  - pnpm-lock.yaml
+  - yarn.lock
+tier0_allowlist: []
+notes: >-
+  Static educational web atlas deployed via GitHub Pages (live workflow:
+  deploy-pages.yml).

@@ -164,3 +164,16 @@ absent and are recorded as such.
 - Updated the historical Landlock task note to state that its old Hub paths are no longer current and that the canonical Rust source is in the ULTRON repository.
 - No application database, registry, task state, audit data, secrets or external resources were modified.
 - Verification boundary: GitHub's PR changed-file list confirms the CDP paths are deleted. The earlier PR CI run only performed YAML/TOML validation; continuity and relevant Hub tests must run against the corrected exact head. No local test run is claimed.
+
+## 2026-12-20 — SQLite handle hygiene, core repo manifests, and HANDOFF workflow reconciliation
+
+- Branch: `feat/hub-manifests-and-sqlite-hygiene` (off `origin/main`; did not touch PR #61 or `policy/ultron-base.cedar`).
+- Fixed unclosed SQLite connections in `src/odp_core/security_store.py` (6 `with self._connect()` sites converted to `@contextmanager _connection()` closing in `finally:`), `src/odp_core/resource_registry.py` (`@contextmanager _connection()`), `src/odp_core/github_discovery.py` (`ResponseCache`/`BlobCache` context manager + init-error cleanup), `src/odp_core/cli.py` (`finally:` cache closure in `_discover_github` and `_inspect_github`), and 4 test files (`test_durable_security.py`, `test_orchestration.py`, `test_operations.py`, `test_security_regressions.py`).
+- Added 15 schema-valid fail-closed `repos/*.yaml` manifests grounded in live GitHub metadata (Tier A=5, B=9, C=1; `Cybersecurity-Lab` strictly `LOCAL_ONLY` + `lab-isolated` with `allowed_destinations: []`), plus `tests/test_org_manifests.py` and `tests/test_sqlite_hygiene.py`.
+- Reconciled `HANDOFF.md` against the 5 actual workflows in `.github/workflows/` and flagged retired workflow references (`remote-exec.yml`, `dispatch-bundle.yml`, `fetch-files.yml`, etc.), noting legacy `src/meta_tools/bridge.py` still references them.
+- Local verification (Windows, Python 3.14):
+  - Baseline: 551 tests, 2 failures, 40 errors (39 `WinError 32` + 1 Windows `fcntl` import in `test_bridge`), 45 skipped, 113 `unclosed database` warnings.
+  - After: 559 tests, 2 failures (CRLF policy digest check + Python 3.14 vs 3.12 wheel pins), 1 error (`test_bridge` `fcntl`), 45 skipped, **0** `WinError 32`, 11 `unclosed database` warnings (test fixtures in `test_blueprint_contracts.py` and `test_registry_perf.py`).
+  - Targeted suites (`test_discovery_cli`, `test_durable_security`, `test_operations`, `test_orchestration`, `test_security_regressions`): 50/50 passed.
+  - Manifest & hygiene suites (`test_org_manifests`, `test_sqlite_hygiene`, `test_repo_manifest_contract`): 18/18 passed.
+  - Repo gates: `check_secrets.py`, `check_workflow_hygiene.py`, `check_workflow_safety.py` exited `0`. `ruff` unavailable locally; check CI `validate-hub` on PR.

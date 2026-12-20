@@ -106,7 +106,7 @@ class DurableSecurityTests(unittest.TestCase):
         self.store.append_audit({"action":"read","decision":"allow"})
         self.store.append_audit({"action":"merge","decision":"deny"})
         self.assertTrue(self.store.verify_audit_chain())
-        with self.store._connect() as db:
+        with self.store._connection() as db:
             db.execute("UPDATE audit_events SET event_json='{}' WHERE sequence=1")
         self.assertFalse(self.store.verify_audit_chain())
 

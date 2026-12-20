@@ -1,0 +1,28 @@
+schema_version: 1
+repository:
+  full_name: tanushgargjanuary-bot/DistroBridge
+  default_branch: main
+tier: B
+topology: single_repo
+lifecycle_state: maintenance
+autonomy_level: 0
+verification_regime: standard
+data_classification: PUBLIC
+runner_profile: github-hosted-linux
+monthly_budget_inr: 0
+protected_paths:
+  - .github/workflows/**
+  - .github/actions/**
+  - .devkit/**
+  - policies/**
+  - policy-bundle/**
+  - Cargo.lock
+  - package-lock.json
+  - pnpm-lock.yaml
+  - yarn.lock
+tier0_allowlist: []
+notes: >-
+  Cross-distribution Linux app compatibility manager (ELF inspection + rootless
+  containers). Live workflows: ci.yml, release.yml. Integration remains intact
+  per 2026-12-05 owner note (parked from that session, not cancelled; active
+  maintenance commits pushed 2026-12-20).

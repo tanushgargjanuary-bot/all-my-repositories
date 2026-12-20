@@ -1,0 +1,28 @@
+schema_version: 1
+repository:
+  full_name: tanushgargjanuary-bot/Create-Bureaucracy-Minecraft-Modpack-
+  default_branch: main
+tier: B
+topology: single_repo
+lifecycle_state: active
+autonomy_level: 0
+verification_regime: standard
+data_classification: PUBLIC
+runner_profile: github-hosted-windows
+monthly_budget_inr: 0
+protected_paths:
+  - .github/workflows/**
+  - .github/actions/**
+  - .devkit/**
+  - policies/**
+  - policy-bundle/**
+  - Cargo.lock
+  - package-lock.json
+  - pnpm-lock.yaml
+  - yarn.lock
+tier0_allowlist: []
+notes: >-
+  Modpack development workspace and Rust/Python automation scripts for Create:
+  Bureaucracy. Live workflows include audit.yml, build-sync-exe.yml,
+  meta-chain-copy-review.yml, meta-chain-qa.yml, native-kernel-release.yml,
+  security-review.yml, windows-tooling-tests.yml.

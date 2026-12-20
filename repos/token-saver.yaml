@@ -1,0 +1,26 @@
+schema_version: 1
+repository:
+  full_name: tanushgargjanuary-bot/token-saver
+  default_branch: main
+tier: B
+topology: single_repo
+lifecycle_state: active
+autonomy_level: 0
+verification_regime: standard
+data_classification: PUBLIC
+runner_profile: github-hosted-linux
+monthly_budget_inr: 0
+protected_paths:
+  - .github/workflows/**
+  - .github/actions/**
+  - .devkit/**
+  - policies/**
+  - policy-bundle/**
+  - Cargo.lock
+  - package-lock.json
+  - pnpm-lock.yaml
+  - yarn.lock
+tier0_allowlist: []
+notes: >-
+  Python CLI session ledger and AST context compression toolkit for AI coding
+  agents. Live workflow: ci.yml.

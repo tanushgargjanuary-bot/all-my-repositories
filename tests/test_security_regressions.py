@@ -1,6 +1,7 @@
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -68,14 +69,15 @@ class ApprovalExemptionTests(unittest.TestCase):
             "allowed_data_classes": ["public"],
             "max_cost_units": 10,
         }
-        with sqlite3.connect(self.db) as db:
-            import json
-            db.execute(
-                "INSERT INTO grants VALUES(?,?,?,?,?)",
-                ("task-2", "agent-1", json.dumps(grant),
-                 (NOW + timedelta(hours=1)).isoformat(),
-                 NOW.isoformat()),
-            )
+        with closing(sqlite3.connect(self.db)) as db:
+            with db:
+                import json
+                db.execute(
+                    "INSERT INTO grants VALUES(?,?,?,?,?)",
+                    ("task-2", "agent-1", json.dumps(grant),
+                     (NOW + timedelta(hours=1)).isoformat(),
+                     NOW.isoformat()),
+                )
         authorizer = SecureAuthorizer(self.store, {})
         with self.assertRaisesRegex(PolicyDenied, "approval_required"):
             authorizer.authorize(
@@ -136,15 +138,16 @@ class OwnerDelegationTests(unittest.TestCase):
         # put_grant refuses an exempted deletion, so insert the hostile grant
         # directly to prove the authorizer still demands approval.
         import json
-        with sqlite3.connect(self.store.path) as db:
-            db.execute(
-                "INSERT INTO grants VALUES(?,?,?,?,?)",
-                ("task-delete", "agent-1", json.dumps({
-                    "resource_ids": ["repo-1"], "actions": ["delete_resource"],
-                    "automatic_actions": ["delete_resource"],
-                    "allowed_data_classes": ["public"], "max_cost_units": 10,
-                }), (NOW + timedelta(hours=1)).isoformat(), NOW.isoformat()),
-            )
+        with closing(sqlite3.connect(self.store.path)) as db:
+            with db:
+                db.execute(
+                    "INSERT INTO grants VALUES(?,?,?,?,?)",
+                    ("task-delete", "agent-1", json.dumps({
+                        "resource_ids": ["repo-1"], "actions": ["delete_resource"],
+                        "automatic_actions": ["delete_resource"],
+                        "allowed_data_classes": ["public"], "max_cost_units": 10,
+                    }), (NOW + timedelta(hours=1)).isoformat(), NOW.isoformat()),
+                )
         with self.assertRaisesRegex(PolicyDenied, "approval_required"):
             self.authorizer.authorize(
                 authenticated_actor_id="agent-1", task_id="task-delete",

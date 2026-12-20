@@ -4,10 +4,10 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from contextlib import closing
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 
 def _time(value: datetime) -> str:
@@ -38,8 +38,18 @@ class ResourceRegistry:
             db.execute("PRAGMA synchronous=FULL")
         return db
 
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        """Yield a SQLite connection and always close the handle on exit."""
+        db = self._connect()
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
     def _init_db(self):
-        with closing(self._connect()) as db:
+        with self._connection() as db:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS resources (
               resource_id TEXT PRIMARY KEY, provider TEXT NOT NULL,
@@ -80,7 +90,7 @@ class ResourceRegistry:
         classification = "confidential" if visibility == "private" else "public"
         payload = json.dumps(repository, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         payload_hash = hashlib.sha256(payload.encode()).hexdigest()
-        with closing(self._connect()) as db:
+        with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             duplicate = db.execute("""SELECT resource_id FROM resources
                 WHERE provider='github' AND canonical_url=? AND provider_id<>?""",
@@ -108,7 +118,7 @@ class ResourceRegistry:
         current = now or datetime.now(timezone.utc)
         current_s = _time(current)
         cutoff = _time(current - self.freshness)
-        with closing(self._connect()) as db:
+        with self._connection() as db:
             rows = db.execute("""
               SELECT r.*, o.observed_at, o.default_branch, o.archived,
                      o.description, o.payload_hash

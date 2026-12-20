@@ -1,0 +1,27 @@
+schema_version: 1
+repository:
+  full_name: tanushgargjanuary-bot/ThumbForge
+  default_branch: main
+tier: B
+topology: service
+lifecycle_state: active
+autonomy_level: 0
+verification_regime: standard
+data_classification: INTERNAL
+runner_profile: github-hosted-linux
+monthly_budget_inr: 0
+protected_paths:
+  - .github/workflows/**
+  - .github/actions/**
+  - .devkit/**
+  - policies/**
+  - policy-bundle/**
+  - Cargo.lock
+  - package-lock.json
+  - pnpm-lock.yaml
+  - yarn.lock
+tier0_allowlist: []
+notes: >-
+  Private Python thumbnail automation repository (live workflows: ci.yml,
+  daily.yml). Metadata-only entry; no private endpoints or credentials
+  recorded.

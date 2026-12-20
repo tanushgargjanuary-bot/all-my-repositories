@@ -311,51 +311,55 @@ def _discover_github(args) -> int:
     if not token.strip():
         raise ValueError(f"required token environment variable is not set: {args.token_env}")
     cache = _response_cache(args)
-    client = GitHubReadOnlyClient(
-        token, set(args.allow) if args.allow else None, max_pages=args.max_pages,
-        timeout=args.timeout, cache=cache,
-        max_workers=getattr(args, "jobs", 4) or 4,
-    )
-    history_path = Path(args.history_db) if args.history_db else Path(str(args.db) + ".workflow.sqlite3")
-    if Path(args.db).expanduser().resolve() == history_path.expanduser().resolve():
-        raise ValueError("registry and workflow databases must be separate files")
-    # Store a one-way credential fingerprint as the scan identity; never persist the token.
-    identity = "credential:" + hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
-    workflow = PortfolioWorkflowStore(history_path)
-    scan_id = workflow.start_scan("github", identity)
-    adapter = GitHubDiscoveryAdapter(client)
     try:
-        batch = adapter.discover()
-        ids = ProviderRegistry(args.db).record_adapter_batch(adapter, batch)
-        scan = workflow.finish_scan(
-            scan_id,
-            items=((item.provider_resource_id, item.display_name) for item in batch.observations),
-            pages=getattr(client, "last_pages", None) or 0,
-            complete=not batch.partial,
-            warnings=batch.warnings,
+        client = GitHubReadOnlyClient(
+            token, set(args.allow) if args.allow else None, max_pages=args.max_pages,
+            timeout=args.timeout, cache=cache,
+            max_workers=getattr(args, "jobs", 4) or 4,
         )
-        report = {
-            "provider": "github", "resources_recorded": len(ids),
-            "partial": batch.partial, "warnings": list(batch.warnings),
-            "scope": "allowlist" if args.allow else "all-accessible",
-            "registry": str(Path(args.db)), "history_db": str(history_path),
-            "scan": scan,
-        }
-        print(json.dumps(report, indent=2))
-        return 3 if batch.partial else 0
-    except ProviderError as exc:
-        # Preserve a durable failure record; do not touch existing inventory.
-        scan = workflow.finish_scan(
-            scan_id, items=(), pages=getattr(client, "last_pages", None) or 0,
-            complete=False, error=str(exc),
-        )
-        print(json.dumps({
-            "provider": "github", "resources_recorded": 0, "partial": False,
-            "scope": "allowlist" if args.allow else "all-accessible",
-            "registry": str(Path(args.db)), "history_db": str(history_path),
-            "scan": scan, "error": str(exc),
-        }, indent=2))
-        return 2
+        history_path = Path(args.history_db) if args.history_db else Path(str(args.db) + ".workflow.sqlite3")
+        if Path(args.db).expanduser().resolve() == history_path.expanduser().resolve():
+            raise ValueError("registry and workflow databases must be separate files")
+        # Store a one-way credential fingerprint as the scan identity; never persist the token.
+        identity = "credential:" + hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+        workflow = PortfolioWorkflowStore(history_path)
+        scan_id = workflow.start_scan("github", identity)
+        adapter = GitHubDiscoveryAdapter(client)
+        try:
+            batch = adapter.discover()
+            ids = ProviderRegistry(args.db).record_adapter_batch(adapter, batch)
+            scan = workflow.finish_scan(
+                scan_id,
+                items=((item.provider_resource_id, item.display_name) for item in batch.observations),
+                pages=getattr(client, "last_pages", None) or 0,
+                complete=not batch.partial,
+                warnings=batch.warnings,
+            )
+            report = {
+                "provider": "github", "resources_recorded": len(ids),
+                "partial": batch.partial, "warnings": list(batch.warnings),
+                "scope": "allowlist" if args.allow else "all-accessible",
+                "registry": str(Path(args.db)), "history_db": str(history_path),
+                "scan": scan,
+            }
+            print(json.dumps(report, indent=2))
+            return 3 if batch.partial else 0
+        except ProviderError as exc:
+            # Preserve a durable failure record; do not touch existing inventory.
+            scan = workflow.finish_scan(
+                scan_id, items=(), pages=getattr(client, "last_pages", None) or 0,
+                complete=False, error=str(exc),
+            )
+            print(json.dumps({
+                "provider": "github", "resources_recorded": 0, "partial": False,
+                "scope": "allowlist" if args.allow else "all-accessible",
+                "registry": str(Path(args.db)), "history_db": str(history_path),
+                "scan": scan, "error": str(exc),
+            }, indent=2))
+            return 2
+    finally:
+        if cache is not None:
+            cache.close()
 
 
 
@@ -389,20 +393,28 @@ def _inspect_github(args) -> int:
         or any(char not in "0123456789abcdefABCDEF" for char in revision)
     ):
         raise ValueError("--revision must be a full immutable Git commit SHA")
-    client = GitHubReadOnlyClient(token, {full_name}, timeout=args.timeout,
-                                   cache=_response_cache(args),
-                                   blob_cache=_blob_cache(args))
-    if revision is None:
-        branch = metadata.get("default_branch")
-        if not isinstance(branch, str) or not branch:
-            raise ValueError("repository has no indexed default branch; refresh inventory or pass --revision")
-        revision = client.default_branch_revision(full_name, branch)
-    snapshot = client.inspect_repository(
-        full_name, revision,
-        max_entries=args.max_entries,
-        max_file_bytes=args.max_file_bytes,
-        max_total_bytes=args.max_total_bytes,
-    )
+    cache = _response_cache(args)
+    blob_cache = None
+    try:
+        blob_cache = _blob_cache(args)
+        client = GitHubReadOnlyClient(token, {full_name}, timeout=args.timeout,
+                                       cache=cache, blob_cache=blob_cache)
+        if revision is None:
+            branch = metadata.get("default_branch")
+            if not isinstance(branch, str) or not branch:
+                raise ValueError("repository has no indexed default branch; refresh inventory or pass --revision")
+            revision = client.default_branch_revision(full_name, branch)
+        snapshot = client.inspect_repository(
+            full_name, revision,
+            max_entries=args.max_entries,
+            max_file_bytes=args.max_file_bytes,
+            max_total_bytes=args.max_total_bytes,
+        )
+    finally:
+        if blob_cache is not None:
+            blob_cache.close()
+        if cache is not None:
+            cache.close()
     store = PortfolioWorkflowStore(workflow_path)
     snapshot_id = store.store_snapshot(
         provider="github",
