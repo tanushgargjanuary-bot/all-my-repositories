@@ -64,8 +64,12 @@ class ResponseCache:
         self._db = None
         if path is not None:
             self._db = sqlite3.connect(path, check_same_thread=False)
-            self._db.execute(self.SCHEMA)
-            self._db.commit()
+            try:
+                self._db.execute(self.SCHEMA)
+                self._db.commit()
+            except Exception:
+                self.close()
+                raise
 
     def get(self, url: str) -> tuple[str, bytes, dict] | None:
         now = time.monotonic()
@@ -113,6 +117,12 @@ class ResponseCache:
                 self._db.close()
                 self._db = None
 
+    def __enter__(self) -> ResponseCache:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
     def stats(self) -> dict[str, int]:
         with self._lock:
             return {"memory_entries": len(self._memory),
@@ -149,8 +159,12 @@ class BlobCache:
         self.stats = {"hits": 0, "misses": 0, "corrupt": 0}
         if path is not None:
             self._db = sqlite3.connect(path, check_same_thread=False)
-            self._db.execute(self.SCHEMA)
-            self._db.commit()
+            try:
+                self._db.execute(self.SCHEMA)
+                self._db.commit()
+            except Exception:
+                self.close()
+                raise
 
     @staticmethod
     def _verify(sha: str, body: bytes) -> bool:
@@ -210,6 +224,12 @@ class BlobCache:
             if self._db is not None:
                 self._db.close()
                 self._db = None
+
+    def __enter__(self) -> BlobCache:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
 
 
 @dataclass(frozen=True, slots=True)

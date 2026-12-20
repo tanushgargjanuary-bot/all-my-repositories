@@ -1,0 +1,28 @@
+schema_version: 1
+repository:
+  full_name: tanushgargjanuary-bot/ultron
+  default_branch: main
+tier: A
+topology: monorepo_root
+lifecycle_state: active
+autonomy_level: 0
+verification_regime: strict
+data_classification: INTERNAL
+runner_profile: github-hosted-linux
+monthly_budget_inr: 0
+protected_paths:
+  - .github/workflows/**
+  - .github/actions/**
+  - .devkit/**
+  - policies/**
+  - policy-bundle/**
+  - Cargo.toml
+  - Cargo.lock
+  - package-lock.json
+  - pnpm-lock.yaml
+  - yarn.lock
+tier0_allowlist: []
+notes: >-
+  Canonical private Rust workspace extracted from all-my-repositories
+  (topic: tier-2-mono). Live workflow: ci.yml. Metadata-only entry; no private
+  endpoints or credentials recorded.

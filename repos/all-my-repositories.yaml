@@ -1,0 +1,32 @@
+schema_version: 1
+repository:
+  full_name: tanushgargjanuary-bot/all-my-repositories
+  default_branch: main
+tier: A
+topology: hub
+lifecycle_state: active
+autonomy_level: 0
+verification_regime: strict
+data_classification: PUBLIC
+runner_profile: github-hosted-linux
+monthly_budget_inr: 0
+protected_paths:
+  - .github/workflows/**
+  - .github/actions/**
+  - .devkit/**
+  - policy/**
+  - policies/**
+  - policy-bundle/**
+  - schemas/**
+  - org.yaml
+  - requirements-dev.txt
+  - Cargo.lock
+  - package-lock.json
+  - pnpm-lock.yaml
+  - yarn.lock
+tier0_allowlist: []
+notes: >-
+  Central Hub and Python control-plane repository (topic: tier-1-hub). Live
+  workflows: ci.yml, portfolio-sync.yml, remote-dispatch.yml,
+  repo-lifecycle.yml, rollout-standards.yml. Protected policy/ultron-base.cedar
+  digest is pinned by tests/test_agent_rules.py.

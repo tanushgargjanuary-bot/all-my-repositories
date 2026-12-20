@@ -1,0 +1,29 @@
+schema_version: 1
+repository:
+  full_name: tanushgargjanuary-bot/MinoCraft
+  default_branch: main
+tier: B
+topology: service
+lifecycle_state: active
+autonomy_level: 0
+verification_regime: standard
+data_classification: PUBLIC
+runner_profile: github-hosted-linux
+monthly_budget_inr: 0
+protected_paths:
+  - .github/workflows/**
+  - .github/actions/**
+  - .devkit/**
+  - policies/**
+  - policy-bundle/**
+  - pom.xml
+  - Cargo.lock
+  - package-lock.json
+  - pnpm-lock.yaml
+  - yarn.lock
+tier0_allowlist: []
+notes: >-
+  Minecraft server IaC and Java retention plugin repository. Live workflow:
+  build.yml. Note: repos.toml still records visibility=PRIVATE, while live
+  GitHub API reports visibility=public as of 2026-12-20; reconcile via
+  portfolio-sync.yml.

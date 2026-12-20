@@ -42,14 +42,16 @@
 - **Interactive Terminal & Server:**
   - `PYTHONPATH=src python3 -m odp_core.cli shell`
   - `PYTHONPATH=src python3 -m odp_core.cli serve --db registry/registry.sqlite3`
-- **GitHub Actions Workflows on `main`:**
-  - `remote-exec.yml`: Run bash commands on any target repo using `ODP_PORTFOLIO_TOKEN`; logs committed to `registry/exec_logs/<request_id>.log`.
-  - `dispatch-bundle.yml`: Apply file bundles from `registry/payloads/<request_id>/` to any target repo, run tests, and auto-merge PR on exit code `0`.
-  - `fetch-files.yml`: Copy files from any target repo to `registry/fetched/<request_id>/` (use **space-separated** `file_paths`).
-  - `inspect-repo.yml`, `rollout-standards.yml`, `batch-fleet.yml`, `sync-portfolio.yml`, `publish-proposal.yml`, `dispatch-patch.yml`, `code-review.yml`.
+- **GitHub Actions Workflows on `main` (5 active files in `.github/workflows/`):**
+  - `ci.yml`: Runs `changes` path filtering and `validate-hub` (hash-verified `requirements-dev.txt` install, YAML/TOML syntax check, `python -m unittest discover -s tests -v`, and scoped `ruff`).
+  - `portfolio-sync.yml`: Weekly Sunday cron (`0 0 * * 0`) and manual dispatch, restricted to `refs/heads/main`. Regenerates `repos.toml` from GitHub Topics (`GH_PAT`) and opens a draft PR (`ODP_PORTFOLIO_TOKEN`, skipped with warning if unset).
+  - `remote-dispatch.yml`: **Safe ingress stub only** (`permissions: {}`, no secrets, no checkout, no execution). Validates allowlisted operation (`portfolio_scan`, `repository_health_review`, `request_human_review`) and target repo (`ultron`, `all-my-repositories`, `Agent-Universal-Devkit`, `Ultron-Jarvis`, `ci-templates`, `Cybersecurity-Lab`) on `main` and records the validated request in the step summary.
+  - `repo-lifecycle.yml`: Manual `workflow_dispatch` (`absorb` / `graduate`, `dry_run: true` by default) in environment `control-plane-prod` (`GH_PAT`). Non-destructive `git subtree add` (draft PR) or `git filter-repo` extraction to a new branch.
+  - `rollout-standards.yml`: Manual `workflow_dispatch` (`rust` / `python` / `node`, `dry_run: true` by default) in environment `control-plane-prod` (`GH_PAT`). Proposes a draft PR wiring the pinned `ci-templates` reusable workflow SHA (`c66df559a694a161b90e3cfde3d4f1ac3c716298`).
+  - **Retired/absent workflows (do NOT dispatch):** `remote-exec.yml`, `dispatch-bundle.yml`, `fetch-files.yml`, `inspect-repo.yml`, `batch-fleet.yml`, `sync-portfolio.yml`, `publish-proposal.yml`, `dispatch-patch.yml`, and `code-review.yml` are **not present** in `.github/workflows/`. (`src/meta_tools/bridge.py` still references `fetch-files.yml`, `remote-exec.yml`, and `dispatch-bundle.yml` and should be treated as legacy/unusable against current `main`.)
 - **Important Sandbox Notes:**
-  - `gh run view <id> --log` is blocked by sandbox network allowlist; always read workflow outputs from `registry/exec_logs/` or `registry/reports/` via `gh api`.
-  - Direct `gh pr merge` against *other* repos fails with 403; use `remote-exec.yml` with `GH_TOKEN="$PAT_TOKEN"` instead.
+  - `gh run view <id> --log` may be blocked in restricted sandboxes; inspect run summaries or artifacts via `gh api` when logs are unavailable.
+  - Direct cross-repo `gh pr merge` fails with 403 without scoped write credentials; automated cross-repo execution via `remote-exec.yml` is no longer available on `main` — use draft PR workflows (`rollout-standards.yml`, `repo-lifecycle.yml`) or reviewed `tools/promote.py` flow instead.
 
 ## 2. Deployment Payloads & Delivery Results
 - PR **#29** (`https://github.com/tanushgargjanuary-bot/all-my-repositories/pull/29`) merged to `main` as `66ff7dff`; it delivered this handoff, both payloads, and parallelized `vision_ops.py` scans.
@@ -80,7 +82,7 @@
 ## 4. Other Repositories Status
 - **`ULTRON---AGI-like-JARVIS`:** 2,939 passed, 55 skipped, 3 failed, 15 errors (`ultron-pytest-3`); remaining errors are headless GUI (`AvatarIntegrationTests`).
 - **`DistroBridge`:** 228 passed, 8 skipped remotely; 220 passed on Omarchy host.
-- **`Agent-Universal-Devkit` & `token-saver`:** `batch-fleet.yml` (`inspect` and `rollout`) succeeded.
+- **`Agent-Universal-Devkit` & `token-saver`:** Historical `batch-fleet.yml` (`inspect` and `rollout`) succeeded (that workflow has since been retired; see §1 for the 5 active workflows).
 - **`MinoCraft` & `Create-Bureaucracy-Minecraft-Modpack-`:** Code/static checks and standards PRs merged; `Create-Bureaucracy` has `Bureaucracy Sync (Latest)` pre-release (`sync-latest`); only live Windows/in-game Forge testing remains.
 
 ## 5. Standing User Rules

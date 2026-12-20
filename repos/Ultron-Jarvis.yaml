@@ -1,0 +1,28 @@
+schema_version: 1
+repository:
+  full_name: tanushgargjanuary-bot/Ultron-Jarvis
+  default_branch: main
+tier: A
+topology: single_repo
+lifecycle_state: active
+autonomy_level: 0
+verification_regime: strict
+data_classification: PUBLIC
+runner_profile: github-hosted-windows
+monthly_budget_inr: 0
+protected_paths:
+  - .github/workflows/**
+  - .github/actions/**
+  - .devkit/**
+  - policies/**
+  - policy-bundle/**
+  - Cargo.lock
+  - package-lock.json
+  - pnpm-lock.yaml
+  - yarn.lock
+tier0_allowlist: []
+notes: >-
+  Local-first voice desktop assistant for Windows power users (Python/PyQt6/Rust).
+  Live workflows include fast-checks.yml, verify.yml, install-check.yml,
+  native-build.yml, rust.yml, reviewdog.yml, upstream-watch.yml,
+  archive-reviewed-branches.yml.

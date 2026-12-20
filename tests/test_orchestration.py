@@ -31,7 +31,7 @@ class OrchestrationTests(unittest.TestCase):
         self.security=SecurityStore(root/"security.db")
         self.security.put_resource("res-1","public",True)
         # Test fixture records the provider association for the trusted resource.
-        with self.security._connect() as db:
+        with self.security._connection() as db:
             db.execute("CREATE TABLE IF NOT EXISTS resource_provider(resource_id TEXT PRIMARY KEY,provider TEXT NOT NULL)")
             db.execute("INSERT INTO resource_provider VALUES('res-1','test')")
         self.auth=Tokens(); self.manager=TaskManager(self.store,self.security,self.auth)

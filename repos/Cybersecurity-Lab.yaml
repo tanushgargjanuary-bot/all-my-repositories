@@ -1,0 +1,35 @@
+schema_version: 1
+repository:
+  full_name: tanushgargjanuary-bot/Cybersecurity-Lab
+  default_branch: main
+tier: B
+topology: single_repo
+lifecycle_state: active
+autonomy_level: 0
+verification_regime: strict
+data_classification: LOCAL_ONLY
+runner_profile: lab-isolated
+monthly_budget_inr: 0
+protected_paths:
+  - .github/workflows/**
+  - .github/actions/**
+  - .devkit/**
+  - policies/**
+  - policy-bundle/**
+  - Cargo.lock
+  - package-lock.json
+  - pnpm-lock.yaml
+  - yarn.lock
+tier0_allowlist: []
+containment:
+  network_boundary: lab_network_only
+  internet_egress: false
+  allowed_destinations: []
+  host_access: restricted
+  credentials: none
+notes: >-
+  Designated LOCAL_ONLY private security lab repository (live workflows:
+  ci.yml, security.yml). No private IPs, endpoints, or credentials are stored
+  here; allowed_destinations stays empty until verified on the isolated lab
+  host. Note: remote-dispatch.yml also allowlists this repo as Tier A while
+  org.yaml sets tier_targets.A=5; reconcile tier mapping with owner approval.

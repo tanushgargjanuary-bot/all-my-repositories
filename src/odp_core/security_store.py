@@ -9,10 +9,10 @@ import hashlib
 import hmac
 import json
 import sqlite3
-from contextlib import closing
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from .models import AUTOMATIC_ACTIONS, OWNER_RESERVED_ACTIONS
 
@@ -75,8 +75,18 @@ class SecurityStore:
             conn.execute("PRAGMA synchronous=FULL")
         return conn
 
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        """Yield a SQLite connection and always close the handle on exit."""
+        conn = self._connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
     def _init_db(self) -> None:
-        with closing(self._connect()) as db:
+        with self._connection() as db:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS grants (
               task_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL,
@@ -105,13 +115,13 @@ class SecurityStore:
     def put_resource(self, resource_id: str, classification: str, active: bool = True) -> None:
         if not resource_id or classification not in {"public", "internal", "confidential", "restricted"}:
             raise ValueError("invalid resource identity or classification")
-        with closing(self._connect()) as db:
+        with self._connection() as db:
             db.execute("""INSERT INTO resources(resource_id,classification,active) VALUES(?,?,?)
               ON CONFLICT(resource_id) DO UPDATE SET classification=excluded.classification,
               active=excluded.active""", (resource_id, classification, int(active)))
 
     def get_resource(self, resource_id: str) -> dict[str, Any] | None:
-        with closing(self._connect()) as db:
+        with self._connection() as db:
             row = db.execute("SELECT resource_id,classification,active FROM resources WHERE resource_id=?",
                              (resource_id,)).fetchone()
         if row is None:
@@ -139,7 +149,7 @@ class SecurityStore:
             )
         expiry = _utc(expires_at)
         created = _utc(now or datetime.now(timezone.utc))
-        with closing(self._connect()) as db:
+        with self._connection() as db:
             db.execute("""INSERT INTO grants VALUES(?,?,?,?,?)
               ON CONFLICT(task_id) DO UPDATE SET actor_id=excluded.actor_id,
               grant_json=excluded.grant_json, expires_at=excluded.expires_at,
@@ -148,7 +158,7 @@ class SecurityStore:
 
     def get_grant(self, task_id: str, now: datetime | None = None) -> dict[str, Any] | None:
         current = _utc(now or datetime.now(timezone.utc))
-        with self._connect() as db:
+        with self._connection() as db:
             row = db.execute("SELECT * FROM grants WHERE task_id=?", (task_id,)).fetchone()
         if row is None or current >= row["expires_at"]:
             return None
@@ -160,7 +170,7 @@ class SecurityStore:
                        expires_at: datetime, signature: str) -> None:
         if not all((approval_id, approver_id, task_id, actor_id, resource_id, action, digest, signature)):
             raise ValueError("all approval fields are required")
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute("""INSERT INTO approvals
               (approval_id,approver_id,task_id,actor_id,resource_id,action,
                request_digest,expires_at,signature,consumed_at)
@@ -177,7 +187,7 @@ class SecurityStore:
         key = trusted_keys.get(approver_id)
         if key is None:
             return False
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM approvals WHERE approval_id=?",
                              (approval_id,)).fetchone()
@@ -209,7 +219,7 @@ class SecurityStore:
 
     def append_audit(self, event: dict[str, Any]) -> str:
         encoded = canonical_json(event).decode("utf-8")
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
             previous = db.execute("SELECT event_hash FROM audit_events ORDER BY sequence DESC LIMIT 1").fetchone()
             previous_hash = previous["event_hash"] if previous else "0" * 64
@@ -220,7 +230,7 @@ class SecurityStore:
         return digest
 
     def verify_audit_chain(self) -> bool:
-        with self._connect() as db:
+        with self._connection() as db:
             rows = db.execute("SELECT event_json,previous_hash,event_hash FROM audit_events ORDER BY sequence").fetchall()
         previous = "0" * 64
         for row in rows:
@@ -233,5 +243,5 @@ class SecurityStore:
         return True
 
     def audit_count(self) -> int:
-        with self._connect() as db:
+        with self._connection() as db:
             return int(db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0])
