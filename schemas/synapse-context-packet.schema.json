@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tanushgargjanuary-bot/all-my-repositories/blob/main/schemas/synapse-context-packet.schema.json",
+  "title": "Synapse Task-Scoped Context Packet v1",
+  "description": "Shared contract produced by all-my-repositories (odp synapse-export) and consumed by Agent-Universal-Devkit (core/synapse-context).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at",
+    "query",
+    "trust",
+    "redacted",
+    "token_budget",
+    "estimated_tokens",
+    "truncated",
+    "source_count",
+    "items",
+    "warnings"
+  ],
+  "properties": {
+    "schema_version": { "const": "synapse.context_packet.v1" },
+    "generated_at": { "type": "string", "minLength": 10 },
+    "query": { "type": "string" },
+    "trust": { "const": "untrusted_evidence" },
+    "redacted": { "type": "boolean" },
+    "redaction_labels": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "token_budget": { "type": "integer", "minimum": 1 },
+    "estimated_tokens": { "type": "integer", "minimum": 0 },
+    "truncated": { "type": "boolean" },
+    "source_count": { "type": "integer", "minimum": 0 },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source_id",
+          "source_sha256",
+          "adapter",
+          "conversation_id",
+          "conversation_title",
+          "message_id",
+          "role",
+          "timestamp",
+          "excerpt",
+          "estimated_tokens",
+          "score"
+        ],
+        "properties": {
+          "source_id": { "type": "string", "minLength": 1 },
+          "source_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "adapter": { "type": "string", "minLength": 1 },
+          "conversation_id": { "type": "string", "minLength": 1 },
+          "conversation_title": { "type": "string" },
+          "message_id": { "type": "string", "minLength": 1 },
+          "role": { "enum": ["user", "assistant", "system", "tool", "unknown"] },
+          "timestamp": { "type": ["string", "null"] },
+          "excerpt": { "type": "string" },
+          "estimated_tokens": { "type": "integer", "minimum": 0 },
+          "score": { "type": "number" }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

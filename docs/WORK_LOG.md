@@ -164,3 +164,10 @@ absent and are recorded as such.
 - Updated the historical Landlock task note to state that its old Hub paths are no longer current and that the canonical Rust source is in the ULTRON repository.
 - No application database, registry, task state, audit data, secrets or external resources were modified.
 - Verification boundary: GitHub's PR changed-file list confirms the CDP paths are deleted. The earlier PR CI run only performed YAML/TOML validation; continuity and relevant Hub tests must run against the corrected exact head. No local test run is claimed.
+
+## 2026-12-20 — Synapse v0.1 engine & fleet-reconcile
+
+- Added `schemas/synapse-context-packet.schema.json` (`synapse.context_packet.v1`), `src/odp_core/synapse/{__init__,adapters,store,packet}.py`, and `src/odp_core/portfolio_manifest.py`.
+- Wired `synapse-import`, `synapse-search`, `synapse-export`, `synapse-stats`, and `fleet-reconcile` into `src/odp_core/cli.py`.
+- Wrapped `SynapseStore._connect()` in a `@contextmanager` closing SQLite handles cleanly on Windows and Linux.
+- Added `tests/test_synapse.py` and `tests/test_portfolio_manifest.py` (8/8 passing locally with zero `ResourceWarning`s).
