@@ -1,3 +1,5 @@
+> **Historical / superseded:** This task originally targeted a Rust workspace copied into the Hub. That 72-file copy has been removed. The canonical Rust implementation is now in [ULTRON](https://github.com/tanushgargjanuary-bot/ultron). This file is retained as a historical task record only; its Hub-relative source paths below are not current paths.
+>
 # Task 010 — Landlock sandbox + ABI probe
 
 ## Goal

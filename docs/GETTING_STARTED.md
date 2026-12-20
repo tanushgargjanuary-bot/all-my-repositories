@@ -40,7 +40,10 @@ Install the package:
 ```bash
 python -m pip install --upgrade pip
 python -m pip install -e .
+python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.txt
 ```
+
+The second install adds the pinned, hash-verified tools used by tests and CI. They are development tools, not runtime package dependencies.
 
 Install the repository's hash-verified development and test dependencies (including
 the manifest contract test requirements). This locked wheel set targets CPython 3.12,
