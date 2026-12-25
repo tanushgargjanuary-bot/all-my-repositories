@@ -130,8 +130,9 @@ PyYAML==6.0.5 \
 # Manifest contract test dependencies. These exact CPython 3.12 wheels are
 # hash-verified for Linux, macOS and Windows. Keep CI and local setup on this
 # same file; do not install test dependencies inline in workflows.
-attrs==25.4.0 \
-    --hash=sha256:adcf7e2a1fb3b36ac48d97835bb6d8ade15b8dcce26aba8bf1d14847b57a3373
+attrs==26.1.0 \
+    --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309 \
+    --hash=sha256:d03ceb89cb322a8fd706d4fb91940737b6642aa36998fe130a9bc96c985eff32
 
 jsonschema==4.25.1 \
     --hash=sha256:3fba0169e345c7175110351d456342c364814cfcf3b964ba4587f22915230a63
