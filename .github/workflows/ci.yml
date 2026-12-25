@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       hub: ${{ steps.filter.outputs.hub }}
+      rust: ${{ steps.filter.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,6 +37,9 @@ jobs:
               - 'pyproject.toml'
               - 'requirements-dev.txt'
               - 'repos.toml'
+            rust:
+              - 'crates/**'
+              - '.github/workflows/ci.yml'
 
   validate-hub:
     needs: changes
@@ -71,6 +75,27 @@ jobs:
       - name: Run Python lint
         # Scope lint to the changed Python module; legacy repository-wide Ruff debt is tracked separately.
         run: ruff check src/meta_tools/__init__.py
+
+  rust-scanner:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Test and build the std-only scanner
+        run: |
+          cargo --version
+          cargo test --manifest-path crates/odp-scanner/Cargo.toml
+          cargo build --release --manifest-path crates/odp-scanner/Cargo.toml
+      - name: Run Python parity tests against the built binary
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -p 'test_rust_scanner.py' -v
 
   arena-error-summary:
     needs: [validate-hub]
