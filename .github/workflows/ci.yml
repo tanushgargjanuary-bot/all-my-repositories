@@ -72,6 +72,10 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
+      - name: Run Ultron worker computer-use tests
+        env:
+          PYTHONPATH: python:src
+        run: python -m unittest discover -s python/ultron_workers/tests -p 'test_computer_use.py' -v
       - name: Run Python lint
         # Scope lint to the changed Python module; legacy repository-wide Ruff debt is tracked separately.
         run: ruff check src/meta_tools/__init__.py
