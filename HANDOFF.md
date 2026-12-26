@@ -361,3 +361,5 @@ Both pass in the clean Linux clone.
 - The Hub retains its Python application and declarative/portfolio responsibilities. No application database, registry, task state, audit data, secrets or live queue was deleted.
 - This removal is confined to PR #57's review branch. The default branch has not been changed or merged.
 - Verification boundary: GitHub's changed-file list confirms the two CDP paths are deletions. The earlier PR CI run only performed YAML/TOML validation; it did not run the continuity checker or Hub Python tests. Those checks remain required on the corrected exact head.
+
+- 2026-12-26: testing-discipline rule added (AGENTS.md + AGENT_MISTAKE_LOG.md + NoEnvironmentDependentVerdictsTests): no environment-dependent verdicts - declare every test/runtime dependency, every skip names its missing capability, no unguarded optional imports. pyproject now declares PyYAML+jsonschema; ring-reader tests converted pytest->unittest.

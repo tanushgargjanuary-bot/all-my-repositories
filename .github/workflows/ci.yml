@@ -32,6 +32,7 @@ jobs:
               - '.github/actions/**'
               - '.meta_tools/**'
               - 'src/**'
+              - 'python/**'
               - 'tests/**'
               - 'tools/**'
               - 'pyproject.toml'
@@ -72,6 +73,18 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
+      - name: Run Ultron worker computer-use tests
+        env:
+          PYTHONPATH: python:src
+        run: |
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_computer_use.py' -v
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_model_discovery.py' -v
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_context_manager.py' -v
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_emergencies.py' -v
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_math_invariants.py' -v
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_math_bug_hunter.py' -v
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_ring_reader.py' -v
+          python tools/math_bug_hunter.py --scale quick
       - name: Run Python lint
         # Scope lint to the changed Python module; legacy repository-wide Ruff debt is tracked separately.
         run: ruff check src/meta_tools/__init__.py
@@ -96,6 +109,14 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -p 'test_rust_scanner.py' -v
+      - name: Test and build the std-only math-hunter engine
+        run: |
+          cargo test --manifest-path crates/math-hunter/Cargo.toml
+          cargo build --release --manifest-path crates/math-hunter/Cargo.toml
+      - name: Run math-hunter parity tests against the built binary
+        env:
+          PYTHONPATH: python:src
+        run: python -m unittest discover -s tests -p 'test_rust_math_hunter.py' -v
 
   arena-error-summary:
     needs: [validate-hub]

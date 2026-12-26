@@ -7,7 +7,14 @@ name = "odp-core"
 version = "0.1.0"
 description = "Core policy and configuration foundation for a personal digital operations platform"
 requires-python = ">=3.11"
-dependencies = []
+# yaml/jsonschema are hard runtime imports (src/odp_core/portfolio_manifest.py,
+# repo_manifest_validation.py) and must be declared: an undeclared import makes
+# the test verdict depend on the host. zstandard is deliberately absent: it is
+# one of three optional backends in ararchive and is guarded there.
+dependencies = [
+    "PyYAML>=6.0",
+    "jsonschema>=4.18",
+]
 
 [project.scripts]
 odp = "odp_core.cli:main"

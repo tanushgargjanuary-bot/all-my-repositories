@@ -117,6 +117,94 @@ instruction from the owner, in its own change:
 
 ---
 
+## 2026-12-26 — Owner read "2,536 tests" as mass failure; verdicts depended on the machine
+
+**What happened.** Verifying the Jarvis integration patch, I ran Jarvis's
+full suite in a sandbox with none of Jarvis's declared dependencies
+installed (no PyQt6, requests, google-genai, numpy, psutil, httpx, no
+display or audio hardware). The summary — 2,536 tests, 2 failures, 40
+errors, 63 skipped — was reported in chat and the owner reasonably read it
+as "2,500 tests failed". All 42 failures/errors were pre-existing and
+environmental: an unpatched Jarvis baseline produced the identical counts,
+and every skip named its missing module (`needs PyQt6`, `google-genai is
+not installed here`, `PowerShell is not installed here`, ...). The same
+disease existed here: the Hub suite showed 4 loader errors and 1 failure
+in the sandbox (`yaml`/`jsonschema` not installed on that interpreter,
+plus the pin test failing because the pin file lacked this
+interpreter's platform hashes), while CI was green — partly because it installs `requirements-dev.txt`,
+which declared those packages, and partly by luck of the runner image.
+The pin test also failed locally for a subtler reason: the `rpds-py`
+entry lacked the CPython 3.11 wheel hashes (99 missing), so the file
+installed on CI's Python 3.12 but not on this sandbox's 3.11 — the same
+class of bug, one level down.
+
+**Cost.** Owner alarm and a debugging detour into code that was never
+broken; risk of "fixing" the suite by deleting or guarding the wrong
+tests; false confidence from a green run that was green by accident of
+environment rather than by declared setup. Also found: `pyproject.toml`
+declared `dependencies = []` while `src/odp_core` imports `yaml` and
+`jsonschema` at top level — a pip-installed `odp-core` would have been
+broken on a clean machine.
+
+### Root cause
+
+Test outcomes depended on host accidents instead of declared setup:
+
+1. **Undeclared dependencies.** Packages were used (tests and `src/`) whose
+   presence was never declared where it mattered — pyproject said no
+   dependencies at all; the dev pin file was the only declaration, and
+   only CI installed it. Any other interpreter (sandbox, owner machine,
+   a future agent's shell) got loader errors instead of tests.
+2. **Inconsistent guarding.** In Jarvis's suite the same missing package
+   produced a reasoned skip in one module (`skipUnless` with a message)
+   and a loader *error* in another (unguarded top-level import). Identical
+   cause, two verdicts — so counts like "40 errors" carried no information
+   about code health.
+3. **No rule made either visible.** Nothing forced a skip to name its
+   cause, forced an import to be declared, or forced results to be
+   reported with their skip reasons. The summary line was quoted without
+   them, and the owner filled the gap with the worst reading.
+
+### The general failure class
+
+> **Environment-dependent verdicts**: pass / skip / error decided by what a
+> particular machine happens to have installed, instead of by the commit
+> plus its declared setup. It shows up as suites that are green in CI and
+> red locally (or the reverse), skip counts nobody can explain, and
+> failure totals that mix real defects with missing-package noise until
+> nobody trusts any of the numbers.
+
+### Rules adopted
+
+1. The same commit must give the same test verdict on every machine.
+2. Every pip dependency of tests or `src/` is declared (`requirements-dev.txt`
+   pinned + hashed and installed by CI; runtime imports also in
+   `pyproject.toml`). `zstandard` stays undeclared on purpose: it is a
+   guarded optional backend in `ararchive`, which is the allowed pattern.
+3. Every skip names the missing capability; bare skips are forbidden.
+4. Optional imports in tests are declared or guarded (try -> skip with
+   reason); unguarded optional imports are forbidden.
+5. CI installs everything declared, so a CI skip is treated as a missing
+   declaration or missing host capability to fix, and results are always
+   reported with skipped counts and reasons.
+6. Suites CI runs use stdlib unittest; pytest-only imports/fixtures are
+   forbidden there (the ring-reader tests were converted the same day).
+
+The standing form of these rules lives in `AGENTS.md` ("Testing
+discipline: no environment-dependent verdicts").
+
+### Mechanically checked
+
+`tests/test_agent_rules.py::NoEnvironmentDependentVerdictsTests` scans
+every test file with the AST: each `skipUnless`/`skipIf`/`skipTest` must
+carry a non-empty reason string; each unguarded third-party import in
+tests must be declared in `requirements-dev.txt`; each unguarded
+third-party import in `src/` must be declared in `pyproject.toml`; and
+this entry plus the AGENTS.md section must exist. The pin file itself is
+proven by `test_requirements_pins`, which installs it into a clean venv.
+
+---
+
 ## Adding an entry
 
 Copy this skeleton:
