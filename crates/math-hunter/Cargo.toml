@@ -1,0 +1,14 @@
+[package]
+name = "math-hunter"
+version = "0.1.0"
+edition = "2021"
+description = "Covering-array and boundary-value engine used as an optional accelerator for tools/math_bug_hunter.py"
+rust-version = "1.74"
+
+# Deliberately no dependencies: this crate must build offline with a bare
+# toolchain so Python can treat it as an optional accelerator and fall back
+# to its own pure-Python generators whenever the binary is absent.
+[dependencies]
+
+[profile.release]
+opt-level = 3

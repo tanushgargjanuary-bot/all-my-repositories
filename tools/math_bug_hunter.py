@@ -10,8 +10,9 @@ then derives everything else mechanically:
   c the hunt domains include c-1, c, c+1 (ints) or nextafter(c, ±inf)
   (floats): the classic off-by-one / threshold-crossing points.
 - **Covering arrays**: multi-parameter domains are sampled with a greedy
-  pairwise covering array, and the ledger *proves* 100% of parameter pairs
-  were exercised (pairs covered / pairs possible).
+  t-way covering array (Rust core engine when built, pure-Python fallback
+  otherwise), and the ledger *recounts* tuples covered / tuples possible
+  from the returned rows — the generator is never trusted.
 - **State-graph exploration**: CircuitBreaker and ModelSwitcher are explored
   as transition graphs — BFS computes the reachable graph from a reference
   model, then every transition is replayed on the real object.
@@ -24,6 +25,10 @@ then derives everything else mechanically:
   (ints→0, lists→sublists, strings→prefixes...) before being reported.
 - **Mutant self-test**: six planted faults must be *killed* by the hunts —
   proof the machinery finds bugs nobody hand-wrote cases for.
+- **AST mutation scoring**: operator flips and bound-constant ±1 mutants
+  generated from the subject source must also be killed (differentially).
+- **Line coverage**: subject lines executed during the hunts are measured
+  and reported (guidance only, never gated).
 
 Oracles still come from the documented contracts (docstrings/specs) — that
 is the irreducible human input. Everything else — cases, coverage,
@@ -31,26 +36,34 @@ minimisation, verdicts — is computed.
 
 Usage (repo root):
     python tools/math_bug_hunter.py [--scale quick|full] [--seed N]
-                                    [--hunts substr,...] [--self-test]
+                                    [--hunts substr,...] [--t-way 2|3|4]
+                                    [--self-test|--no-self-test]
+                                    [--no-coverage] [--no-mutation]
                                     [--json report.json]
-Exit code 0 = no violations (and no surviving mutants), 1 otherwise.
-Deterministic for a given seed. Stdlib only.
+Exit code 0 = no violations, no surviving mutants, no vacuous hunts;
+1 = any of those; 2 = usage error (e.g. unknown hunt filter).
+Deterministic for a given seed. Stdlib only (optional Rust core).
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+import copy
 import dataclasses
 import itertools
 import json
 import math
+import os
 import random
+import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
 import time
+import types
 import zlib
 from collections import deque
 from pathlib import Path
@@ -92,15 +105,32 @@ def _unique(seq):
 def boundary_pool(constants, lo=None, hi=None, extra=()) -> list:
     """c-1/c/c+1 for ints, nextafter neighbours for non-integral floats.
 
-    Tolerates unhashable extras (type-jungle values like []): dedup is by
-    repr, and the lo/hi filter only applies to numbers."""
-    vals: list = [0, 1, -1, 2]
+    The numeric neighbour generation is delegated to the Rust core engine
+    when its binary is present (identical semantics); the pure-Python path
+    below is the fallback. Tolerates unhashable extras (type-jungle values
+    like []): dedup is by repr, and the lo/hi filter only applies to numbers."""
+    ints: list[int] = []
+    floats: list[float] = []
     for c in constants:
+        if isinstance(c, bool):
+            continue
         if isinstance(c, float) and not float(c).is_integer():
-            vals += [c, math.nextafter(c, math.inf), math.nextafter(c, -math.inf)]
+            floats.append(c)
         else:
-            ci = int(c)
+            ints.append(int(c))
+    vals = None
+    if _RUST_BIN and not _RUST_STATE["disabled"]:
+        try:
+            vals = [0, 1, -1, 2] + _rust_boundaries(ints, floats)
+        except Exception:
+            _RUST_STATE["disabled"] = True
+            vals = None  # engine absent/broken: disable + pure-Python fallback
+    if vals is None:
+        vals = [0, 1, -1, 2]
+        for ci in ints:
             vals += [ci - 1, ci, ci + 1]
+        for c in floats:
+            vals += [c, math.nextafter(c, math.inf), math.nextafter(c, -math.inf)]
     vals += list(extra)
     out = []
     for v in _unique(vals):
@@ -146,17 +176,21 @@ def pairwise(dim_values, rng: random.Random):
             best, best_gain = dims[k][0], -1
             for v in dims[k]:
                 gain = 0
+                rv = repr(v)
                 for (x, y, ra, rb), (va, vb) in uncovered.items():
-                    if x == k and va == v and row[y] is not unset and row[y] == vb:
+                    if x == k and rb == rv and row[y] is not unset and repr(row[y]) == rb:
                         gain += 1
-                    elif y == k and vb == v and row[x] is not unset and row[x] == va:
+                    elif y == k and ra == rv and row[x] is not unset and repr(row[x]) == ra:
                         gain += 1
                 if gain > best_gain:
                     best_gain, best = gain, v
             row[k] = best
         rows.append(tuple(row))
+        # Removal must be repr-exact like the keys: == would conflate
+        # 1 / True / 1.0 (type-jungle domains) and drop genuinely
+        # uncovered pairs, understating coverage while claiming 100%.
         uncovered = {k2: v2 for k2, v2 in uncovered.items()
-                     if not (row[k2[0]] == v2[0] and row[k2[1]] == v2[1])}
+                     if not (repr(row[k2[0]]) == k2[2] and repr(row[k2[1]]) == k2[3])}
     return rows, total
 
 
@@ -183,7 +217,7 @@ def _shrink_variants(x):
                 yield v
     elif isinstance(x, float):
         for v in (0.0, x / 2):
-            if v != x:
+            if v != x and not (isinstance(v, float) and math.isnan(v)):
                 yield v
     elif isinstance(x, str):
         if x:
@@ -342,6 +376,118 @@ MINED = {m.__name__.rsplit(".", 1)[-1]: mine_constants(m) for m in (MD, CM, EM, 
 
 
 # ===========================================================================
+# Hybrid engine dispatch: Rust core (crates/math-hunter) when built, else
+# pure-Python fallback. The Rust side works on value *indices* only (no value
+# marshalling); Python recounts coverage from returned rows, so the engine
+# is never trusted blindly. Protocol: one command per invocation, stdin ->
+# stdout lines. Commands: BOUNDARIES, COVER (t-way), CARTESIAN.
+# ===========================================================================
+
+TWAY = 2  # covering strength, set by main (--t-way)
+
+
+def _find_rust_engine():
+    candidates = [
+        os.environ.get("MATH_HUNTER_BIN"),
+        _ROOT / "target" / "release" / "math-hunter",
+        _ROOT / "target" / "debug" / "math-hunter",
+        _ROOT / "crates" / "math-hunter" / "target" / "release" / "math-hunter",
+        _ROOT / "crates" / "math-hunter" / "target" / "debug" / "math-hunter",
+        shutil.which("math-hunter"),
+    ]
+    for cand in candidates:
+        if cand and Path(cand).is_file() and os.access(cand, os.X_OK):
+            return str(cand)
+    return None
+
+
+_RUST_BIN = _find_rust_engine()
+_RUST_STATE = {"disabled": False}  # set when the engine misbehaves: stop paying for it
+
+
+def _rust_call(payload: str) -> str:
+    proc = subprocess.run([_RUST_BIN], input=payload, capture_output=True,
+                          text=True, timeout=60)
+    if proc.returncode != 0:
+        raise RuntimeError(f"rust engine rc={proc.returncode}: {proc.stderr[:200]}")
+    return proc.stdout
+
+
+def _rust_boundaries(ints, floats) -> list:
+    bits = [struct.unpack("<Q", struct.pack("<d", f))[0] for f in floats]
+    payload = "BOUNDARIES %d %s %d %s\n" % (
+        len(ints), " ".join(str(i) for i in ints),
+        len(bits), " ".join(str(b) for b in bits))
+    toks = _rust_call(payload).split()
+    ni = int(toks[0])
+    out_ints = [int(x) for x in toks[1:1 + ni]]
+    rest = toks[1 + ni:]
+    nf = int(rest[0])
+    out_floats = [struct.unpack("<d", struct.pack("<Q", int(b)))[0]
+                  for b in rest[1:1 + nf]]
+    return out_ints + out_floats
+
+
+def _rust_cover(sizes, seed: int, t: int) -> list:
+    payload = "COVER %d %d %s\n" % (seed, t, " ".join(str(s) for s in sizes))
+    lines = _rust_call(payload).splitlines()
+    if not lines:
+        raise RuntimeError("empty engine reply")
+    if lines[0].split()[0] == "TOOLARGE":
+        raise RuntimeError("domain too large for engine")
+    return [[int(x) for x in ln.split()] for ln in lines[1:] if ln.strip()]
+
+
+def _count_coverage_idx(rows_idx, sizes, t: int):
+    """Independent recount of covered t-tuples from index rows."""
+    covered = set()
+    for row in rows_idx:
+        for combo in itertools.combinations(range(len(sizes)), t):
+            covered.add(tuple((d, row[d]) for d in combo))
+    total = 0
+    for combo in itertools.combinations(range(len(sizes)), t):
+        n = 1
+        for d in combo:
+            n *= sizes[d]
+        total += n
+    return len(covered), total
+
+
+def _count_coverage_values(rows, dims, t: int):
+    index_maps = [{repr(v): i for i, v in enumerate(d)} for d in dims]
+    rows_idx = [tuple(index_maps[d][repr(v)] for d, v in enumerate(row)) for row in rows]
+    return _count_coverage_idx(rows_idx, [len(d) for d in dims], t)
+
+
+def cover(dim_values, rng: random.Random, t=None):
+    """Unified covering-array generation: Rust engine (any t<=4) if built,
+    else the Python pairwise fallback (t=2 only, degraded honestly).
+    Returns (rows_as_value_tuples, covered, total, t_used) with coverage
+    RECOUNTED in Python from the returned rows."""
+    t = TWAY if t is None else t
+    dims = [_unique(list(v)) for v in dim_values]
+    sizes = [len(d) for d in dims]
+    t_used = max(1, min(t, len(dims))) if dims else t
+    rows_idx = None
+    if _RUST_BIN and not _RUST_STATE["disabled"] and dims:
+        try:
+            rows_idx = _rust_cover(sizes, rng.randrange(0, 2 ** 63), t_used)
+        except Exception as exc:
+            rows_idx = None
+            if "too large" not in str(exc):
+                _RUST_STATE["disabled"] = True  # broken engine: stop paying timeouts
+    if rows_idx is not None:
+        covered, total = _count_coverage_idx(rows_idx, sizes, t_used)
+        rows = [tuple(dims[d][idx] for d, idx in enumerate(row)) for row in rows_idx]
+        return rows, covered, total, t_used
+    if t_used != 2:
+        t_used = 2
+    rows, _pairs = pairwise(dims, rng)
+    covered, total = _count_coverage_values(rows, dims, 2)
+    return rows, covered, total, t_used
+
+
+# ===========================================================================
 # Spec oracles (the irreducible human input: documented contracts)
 # ===========================================================================
 
@@ -427,7 +573,7 @@ def hunt_extractive(rng, scale, seed):
     caps = boundary_pool([c for c in MINED["context_manager"] if isinstance(c, int)],
                          0, 5000, extra=[0, 1, 240, 1200])
     dims = [[0, 1, 2, 3, 5], [0, 3, 50, 240, 241, 600], caps, [0, 1, 2]]
-    rows, pairs = pairwise(dims, rng)
+    rows, covered, total, t_used = cover(dims, rng)
     def checker(case):
         count, size, cap, style = case
         texts = [_text_of(size, style)] * count
@@ -448,7 +594,7 @@ def hunt_extractive(rng, scale, seed):
             return "completeness: everything fits the cap but blocks were dropped"
         return None
     return run_cases("extractive", rows, checker,
-                     {"pairwise": f"{pairs}/{pairs} pairs (100%)", "rows": len(rows)})
+                     {"pairwise": f"t={t_used} {covered}/{total}", "rows": len(rows)})
 
 
 def _raise(_t):
@@ -523,7 +669,7 @@ def hunt_context(rng, scale, seed):
                                      extra=[5, 10, 50, 100, 500, 2000, 8192, 32768, 100000]))
     dims = [ctx_pool, [0, 1, 2, 3], [0, 5, 60, 400, 4000], [0, 1, 2, 5, 8],
             [0, 1, 60, 400, 3000], [0, 1, 2], [0, 1, 2, 3, 4]]
-    rows, pairs = pairwise(dims, rng)
+    rows, covered, total, t_used = cover(dims, rng)
 
     def gen(row):
         ctx, np_, psize, ne, esize, style, summ = row
@@ -545,7 +691,7 @@ def hunt_context(rng, scale, seed):
             rng.randrange(0, 5),
         ))
     result = run_cases("context", cases, _context_case_violation,
-                       {"pairwise": f"{pairs}/{pairs} pairs (100%)", "rows": len(rows)})
+                       {"pairwise": f"t={t_used} {covered}/{total}", "rows": len(rows)})
     # C7: kept-count monotonicity along the ctx ladder, per conversation.
     ladder = [c for c in [1, 3, 10, 50, 100, 500, 2000, 8192, 100000] if c in ctx_pool] or [100]
     mono_violations = 0
@@ -580,7 +726,7 @@ def hunt_carryover(rng, scale, seed):
                                      -10, 200000, extra=[10, 100, 1000, 8192, 131072]))
     dims = [ctx_pool, [0.0, 0.2, 0.5, 0.9, 0.99], ["", "[H]\n", "x" * 300],
             [0, 1, 3, 7], [0, 1, 10, 300, 5000], [0, 1, 2]]
-    rows, pairs = pairwise(dims, rng)
+    rows, covered, total, t_used = cover(dims, rng)
 
     def checker(row):
         ctx, ratio, heading, n, size, style = row
@@ -604,7 +750,7 @@ def hunt_carryover(rng, scale, seed):
         return None
 
     result = run_cases("carryover", rows, checker,
-                       {"pairwise": f"{pairs}/{pairs} pairs (100%)"})
+                       {"pairwise": f"t={t_used} {covered}/{total}"})
     # monotonicity chain over known contexts
     ladder = [c for c in [1, 10, 100, 1000, 4096, 8192, 131072] ]
     for _ in range(_pick(scale, 60, 20)):
@@ -630,7 +776,7 @@ def hunt_carryover(rng, scale, seed):
 
 def hunt_handoff(rng, scale, seed):
     dims = [[0, 100, 8192], [0, 1, 3], [0, 5, 400], [0, 1, 4, 8], [0, 50, 400]]
-    rows, pairs = pairwise(dims, rng)
+    rows, covered, total, t_used = cover(dims, rng)
 
     def checker(row):
         ctx, np_, psize, ne, esize = row
@@ -651,7 +797,7 @@ def hunt_handoff(rng, scale, seed):
             return "handoff progress_summary mismatch"
         return None
 
-    return run_cases("handoff", rows, checker, {"pairwise": f"{pairs}/{pairs} pairs (100%)"})
+    return run_cases("handoff", rows, checker, {"pairwise": f"t={t_used} {covered}/{total}"})
 
 
 def hunt_emergencies(rng, scale, seed):
@@ -663,9 +809,10 @@ def hunt_emergencies(rng, scale, seed):
     ram_pool = _unique(boundary_pool([0.5], 0.0, 200.0, extra=[0.0, 99.0]))
     dims = [[0, 1, 2, 3, 4, 6], [0, 1, 2, 3, 4, 6], ratio_pool, disk_pool, ram_pool,
             [1, 2, 3, 5], [1, 2, 3, 5]]
-    numeric_rows, pairs = pairwise(dims, rng)
+    numeric_rows, covered, total, t_used = cover(dims, rng)
     if scale == "quick":
         numeric_rows = numeric_rows[:48]
+        covered, total = _count_coverage_values(numeric_rows, dims, t_used)
     catalogue_ids = {s.emergency_id for s in EM.CATALOGUE}
     cases = []
     for bools in itertools.product([False, True], repeat=8):
@@ -686,7 +833,7 @@ def hunt_emergencies(rng, scale, seed):
         return None
 
     return run_cases("emergencies", cases, checker,
-                     {"bools": "256/256", "numeric_pairwise": f"{pairs}/{pairs} pairs (100%)",
+                     {"bools": "256/256", "numeric_cover": f"t={t_used} {covered}/{total}",
                       "numeric_rows": len(numeric_rows)})
 
 
@@ -869,7 +1016,6 @@ def _spec_valid(a) -> bool:
 
 
 def hunt_parse(rng, scale, seed):
-    int_pool = [0, 1, -1, 1000, 1001, True, False, 1.0, "5", None, []]
     coord_pool = boundary_pool([1000], -2, 1002, extra=[True, False, 1.0, "5", None, []])
     text_pool = ["", "x", "x" * 2000, "x" * 2001, None, 5, []]
     keys_pool = [[], ["a"], ["a", "b", "c", "d"], ["a"] * 5, [""], [" "],
@@ -881,7 +1027,7 @@ def hunt_parse(rng, scale, seed):
     cases: list[dict] = []
 
     def add_pairwise(dims):
-        rows, _pairs = pairwise(dims, rng)
+        rows, _c, _t, _tu = cover(dims, rng)
         return rows
 
     for row in add_pairwise([[ "click", "move"], coord_pool, coord_pool, cat_pool, reason_pool]):
@@ -1255,7 +1401,7 @@ def hunt_classify(rng, scale, seed):
         [int(g * 1024 ** 3) for g in (2.2, 5.5, 9.0, 16.0)] + \
         [int(g * 1024 ** 3) + d for g in (2.2, 5.5, 9.0, 16.0) for d in (-1, 1)]
     dims = [planted, suffixes, sizes, [0, 1]]
-    rows, pairs = pairwise(dims, rng)
+    rows, covered, total, t_used = cover(dims, rng)
 
     def size_params(size):
         gb = size / (1024 ** 3)
@@ -1283,7 +1429,7 @@ def hunt_classify(rng, scale, seed):
             return f"tier {tier} != {want_tier} name={name} params={params}"
         return None
 
-    result = run_cases("classify", rows, checker, {"pairwise": f"{pairs}/{pairs} pairs (100%)"})
+    result = run_cases("classify", rows, checker, {"pairwise": f"t={t_used} {covered}/{total}"})
     # monotone size sweep for number-free names
     prev = -1.0
     for size in sorted(set(sizes)):
@@ -1313,7 +1459,7 @@ def hunt_selection(rng, scale, seed):
         [False, True], [False, True],                          # need_vision/need_code
         [0.0, 1.0, 4.0],                                       # max_size_gb
     ]
-    rows, pairs = pairwise(dims, rng)
+    rows, covered, total, t_used = cover(dims, rng)
 
     def checker(case):
         ctx, min_ctx, size, vision, code, header_ok, running, need_v, need_c, cap = case
@@ -1344,7 +1490,7 @@ def hunt_selection(rng, scale, seed):
         return None
 
     result = run_cases("selection", rows, checker,
-                       {"pairwise": f"{pairs}/{pairs} pairs (100%)", "rows": len(rows)})
+                       {"pairwise": f"t={t_used} {covered}/{total}", "rows": len(rows)})
     # sorting + permutation + score-monotonicity chains
     chain_cases = [("perm", i) for i in range(_pick(scale, 200, 60))] + \
                   [("ctxchain", i) for i in range(_pick(scale, 120, 40))]
@@ -1603,7 +1749,7 @@ def hunt_parsers(rng, scale, seed):
         ["", "?x=1"],
         ["", "#f"],
     ]
-    rows, pairs = pairwise(dims, rng)
+    rows, covered, total, t_used = cover(dims, rng)
 
     def loopback_checker(row):
         scheme, host, port, userinfo, path, query, frag = row
@@ -1623,12 +1769,12 @@ def hunt_parsers(rng, scale, seed):
         return None
 
     sub = run_cases("loopback", rows, loopback_checker,
-                    {"pairwise": f"{pairs}/{pairs} pairs (100%)"})
+                    {"pairwise": f"t={t_used} {covered}/{total}"})
     result.cases += sub.cases
     result.violations += sub.violations
     result.examples += sub.examples[:1]
     result.coverage = {"garbage_fuzz": str(_pick(scale, 3000, 900)),
-                       "loopback_pairs": f"{pairs}/{pairs} (100%)"}
+                       "loopback_pairs": f"t={t_used} {covered}/{total}"}
     return result
 
 
@@ -1735,7 +1881,11 @@ def run_self_test(seed: int, only=None) -> dict:
         detail = ""
         try:
             for hn in hunt_names:
-                res = _HUNT_BY_NAME[hn](_rng_for(hn, seed), "quick", seed)
+                try:
+                    res = _HUNT_BY_NAME[hn](_rng_for(hn, seed), "quick", seed)
+                except Exception as exc:
+                    detail = f"{hn} crashed under mutant: {type(exc).__name__}: {exc}"
+                    break
                 if res.violations > 0:
                     killed = True
                     detail = f"{hn}: {res.violations} violations, e.g. {res.examples[:1]}"
@@ -1747,6 +1897,278 @@ def run_self_test(seed: int, only=None) -> dict:
 
 
 # ===========================================================================
+# Line coverage of subject modules (measurement only, settrace-based)
+# ===========================================================================
+
+class _LineTracer:
+    """Counts executed lines in subject files via sys.settrace."""
+
+    def __init__(self, paths):
+        self.files = {str(Path(pth).resolve()) for pth in paths}
+        self.hits = {f: set() for f in self.files}
+        self._resolve_cache: dict[str, str] = {}
+
+    def _resolve(self, name):
+        hit = self._resolve_cache.get(name)
+        if hit is None:
+            try:
+                hit = str(Path(name).resolve())
+            except Exception:
+                hit = name
+            self._resolve_cache[name] = hit
+        return hit
+
+    def _global(self, frame, event, arg):
+        if event != "call":
+            return None
+        fn = self._resolve(frame.f_code.co_filename)
+        return self._local if fn in self.files else None
+
+    def _local(self, frame, event, arg):
+        if event == "line":
+            fn = self._resolve(frame.f_code.co_filename)
+            bucket = self.hits.get(fn)
+            if bucket is not None:
+                bucket.add(frame.f_lineno)
+        return self._local
+
+    def __enter__(self):
+        sys.settrace(self._global)
+        return self
+
+    def __exit__(self, *exc):
+        sys.settrace(None)
+        return False
+
+
+def _executable_lines(path):
+    code = compile(Path(path).read_text(encoding="utf-8"), str(path), "exec")
+    lines: set = set()
+    stack = [code]
+    while stack:
+        current = stack.pop()
+        for _start, _end, lineno in current.co_lines():
+            if lineno is not None:
+                lines.add(lineno)
+        for const in current.co_consts:
+            if hasattr(const, "co_lines"):
+                stack.append(const)
+    return lines
+
+
+def _coverage_report(tracer) -> dict:
+    report = {}
+    names = {str(Path(m.__file__).resolve()): m.__name__.rsplit(".", 1)[-1]
+             for m in (MD, CM, EM, CU)}
+    for fpath, short in sorted(names.items(), key=lambda kv: kv[1]):
+        exec_lines = _executable_lines(fpath)
+        hit = tracer.hits.get(fpath, set()) & exec_lines
+        report[short] = {
+            "hit": len(hit), "executable": len(exec_lines),
+            "pct": round(100.0 * len(hit) / len(exec_lines), 1) if exec_lines else 0.0}
+    return report
+
+
+# ===========================================================================
+# AST mutation scoring: comparison-operator flips in evaluate() / decide()
+# and bound-constant +-1 mutants in parse_action(), killed by differential
+# comparison against the original module on generated inputs. Survivors are
+# printed; only documented equivalents (EXPECTED_SURVIVORS) are tolerated.
+# ===========================================================================
+
+_CMP_FLIPS = {ast.GtE: ast.Gt, ast.Gt: ast.GtE, ast.LtE: ast.Lt, ast.Lt: ast.LtE,
+              ast.Eq: ast.NotEq, ast.NotEq: ast.Eq, ast.In: ast.NotIn, ast.NotIn: ast.In}
+_PARSE_BOUNDS = {1000, 2000, 4, 32, 500, 5000}
+EXPECTED_SURVIVORS: dict[str, str] = {}  # desc-substring -> why equivalent
+
+
+def _walk_funcs(node, func=None):
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        func = node.name
+    yield node, func
+    for child in ast.iter_child_nodes(node):
+        yield from _walk_funcs(child, func)
+
+
+def _is_cmp_target(node):
+    return (isinstance(node, ast.Compare) and len(node.ops) == 1
+            and type(node.ops[0]) in _CMP_FLIPS)
+
+
+def _is_const_target(node):
+    return (isinstance(node, ast.Constant) and isinstance(node.value, int)
+            and not isinstance(node.value, bool) and node.value in _PARSE_BOUNDS)
+
+
+def _ast_mutants(module, func_names, kinds):
+    """Yield (desc, module_namespace, modname) for each single-site mutant."""
+    src_path = Path(module.__file__)
+    base_tree = ast.parse(src_path.read_text(encoding="utf-8"))
+    targets = []
+    ordinals = {"cmp": 0, "const": 0}
+    for node, func in _walk_funcs(base_tree):
+        if func not in func_names:
+            continue
+        if "cmp" in kinds and _is_cmp_target(node):
+            targets.append(("cmp", func, node.lineno,
+                            type(node.ops[0]).__name__, ordinals["cmp"]))
+            ordinals["cmp"] += 1
+        elif "const" in kinds and _is_const_target(node):
+            targets.append(("const", func, node.lineno, str(node.value), ordinals["const"]))
+            ordinals["const"] += 1
+    counter = 0
+    for kind, func, lineno, detail, ordinal in targets:
+        deltas = (1, -1) if kind == "const" else (0,)
+        for delta in deltas:
+            counter += 1
+            tree = copy.deepcopy(base_tree)
+            counts = {"cmp": 0, "const": 0}
+            for node2, func2 in _walk_funcs(tree):
+                if func2 != func:
+                    continue
+                if kind == "cmp" and _is_cmp_target(node2):
+                    if counts["cmp"] == ordinal:
+                        node2.ops[0] = _CMP_FLIPS[type(node2.ops[0])]()
+                        break
+                    counts["cmp"] += 1
+                elif kind == "const" and _is_const_target(node2):
+                    if counts["const"] == ordinal:
+                        node2.value = node2.value + delta
+                        break
+                    counts["const"] += 1
+            if kind == "cmp":
+                desc = (f"{module.__name__}:{func} L{lineno} "
+                        f"{detail}->{_CMP_FLIPS[getattr(ast, detail)].__name__}")
+            else:
+                desc = f"{module.__name__}:{func} L{lineno} const {detail}{delta:+d}"
+            modname = f"__mh_mutant_{counter}"
+            ast.fix_missing_locations(tree)
+            mod = types.ModuleType(modname)
+            mod.__file__ = str(src_path)
+            sys.modules[modname] = mod
+            try:
+                exec(compile(tree, str(src_path), "exec"), mod.__dict__)
+            except Exception:
+                sys.modules.pop(modname, None)
+                continue
+            yield desc, mod, modname
+
+
+def _eval_inputs():
+    fields = ["user_interrupted", "protected_overflow", "context_known",
+              "side_effect_unknown", "permission_denied", "modality_ok",
+              "model_alive", "model_responsive"]
+    numerics = [(0, 0, 0.0, 99.0, 99.0), (2, 2, 0.7, 99.0, 99.0),
+                (3, 3, 0.8, 99.0, 99.0), (0, 3, 1.0, 99.0, 99.0),
+                (5, 1, 0.79, 0.5, 0.4), (1, 4, 0.99, 1.0, 0.5),
+                (0, 0, 0.8, 99.0, 99.0),   # exact 0.8 context boundary, unmasked
+                (0, 0, 0.0, 1.0, 99.0),    # exact disk boundary
+                (0, 0, 0.0, 99.0, 0.5)]    # exact RAM boundary
+    out = []
+    for bools in itertools.product([False, True], repeat=8):
+        base = dict(zip(fields, bools))
+        for rep, fail, ratio, disk, ram in numerics:
+            for lt, fl in ((3, 3), (1, 5)):
+                out.append((EM.HealthSignals(
+                    repeated_actions=rep, consecutive_failures=fail,
+                    context_ratio=ratio, free_disk_gb=disk, free_ram_gb=ram, **base), lt, fl))
+    return out
+
+
+def _gate_inputs():
+    out = []
+    for kind in sorted(CU.ACTION_KINDS) + ["bogus", ""]:
+        for cat in ("general", "delete", "pay"):
+            for mode in ("read_only", "supervised"):
+                for keys in [(), ("a",), ("Delete",), ("ctrl", "s")]:
+                    out.append((CU.Action(kind=kind, category=cat, keys=keys), mode))
+    return out
+
+
+def _parse_inputs():
+    cases = []
+    for x in (999, 1000, 1001):
+        cases.append({"type": "click", "x": x, "y": 0})
+        cases.append({"type": "move", "x": 0, "y": x})
+    for n in (2000, 2001):
+        cases.append({"type": "type", "text": "x" * n})
+    for n in (1, 4, 5):
+        cases.append({"type": "key", "keys": ["a"] * n})
+    for n in (32, 33):
+        cases.append({"type": "key", "keys": ["x" * n]})
+    for d in (-1001, -1000, -1, 0, 1, 1000, 1001):
+        cases.append({"type": "scroll", "dx": d, "dy": 0})
+    for n in (500, 501):
+        cases.append({"type": "wait", "reason": "x" * n})
+    for n in (5000, 5001):
+        cases.append({"type": "wait", "duration_ms": n})
+    cases.append({"type": "done"})
+    return cases
+
+
+def _outcome(fn):
+    try:
+        result = fn()
+    except Exception as exc:
+        return ("raise", type(exc).__name__)
+    if dataclasses.is_dataclass(result) and not isinstance(result, type):
+        return ("ok", dataclasses.astuple(result))
+    return ("ok", getattr(result, "kind", result))
+
+
+def run_mutation_score() -> dict:
+    """Kill rate over generated operator/constant mutants (differential)."""
+    total = 0
+    killed = 0
+    survivors: list[str] = []
+
+    def judge(desc, mod, modname, inputs, run_one):
+        nonlocal total, killed
+        total += 1
+        is_killed = False
+        try:
+            for inp in inputs:
+                if run_one(inp, mutant=True) != run_one(inp, mutant=False):
+                    is_killed = True
+                    break
+        except Exception:
+            is_killed = True  # mutant crashed where original did not (or vice versa)
+        finally:
+            sys.modules.pop(modname, None)
+        if is_killed:
+            killed += 1
+        else:
+            survivors.append(desc)
+
+    eval_inputs = _eval_inputs()
+    for desc, mod, modname in list(_ast_mutants(EM, {"evaluate"}, {"cmp"})):
+        def run_eval(inp, mutant, _mod=mod):
+            s, lt, fl = inp
+            fn = _mod.evaluate if mutant else EM.evaluate
+            d = fn(s, loop_threshold=lt, failure_limit=fl)
+            return (d.kind.value, d.emergency_ids, d.reasons)
+        judge(desc, mod, modname, eval_inputs, run_eval)
+
+    gate_inputs = _gate_inputs()
+    for desc, mod, modname in list(_ast_mutants(CU, {"decide"}, {"cmp"})):
+        def run_gate(inp, mutant, _mod=mod):
+            action, mode = inp
+            cls = _mod.PolicyGate if mutant else CU.PolicyGate
+            d = cls(mode).decide(action)
+            return (d.verdict, d.reason)
+        judge(desc, mod, modname, gate_inputs, run_gate)
+
+    parse_inputs = _parse_inputs()
+    for desc, mod, modname in list(_ast_mutants(CU, {"parse_action"}, {"const"})):
+        def run_parse(inp, mutant, _mod=mod):
+            fn = _mod.parse_action if mutant else CU.parse_action
+            return _outcome(lambda: fn(inp))
+        judge(desc, mod, modname, parse_inputs, run_parse)
+
+    return {"total": total, "killed": killed, "survivors": survivors}
+
+
+# ===========================================================================
 # CLI
 # ===========================================================================
 
@@ -1755,43 +2177,93 @@ def main(argv=None) -> int:
     parser.add_argument("--scale", choices=["quick", "full"], default="full")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--hunts", type=str, default="",
-                        help="comma-separated substrings to filter hunt names")
+                        help="comma-separated substrings to filter hunt names; "
+                             "the token 'selftest' runs only the mutant self-test")
+    parser.add_argument("--t-way", type=int, default=2, choices=[2, 3, 4],
+                        help="covering-array strength (engine permitting)")
     parser.add_argument("--self-test", action="store_true",
-                        help="also (or only, with --hunts selftest) run planted mutants")
+                        help="run planted mutants + AST mutation score "
+                             "(also runs when scale=quick or no hunt filter)")
     parser.add_argument("--no-self-test", action="store_true")
+    parser.add_argument("--no-coverage", action="store_true",
+                        help="skip subject line-coverage measurement")
+    parser.add_argument("--no-mutation", action="store_true",
+                        help="skip AST mutation scoring in the self-test")
     parser.add_argument("--json", type=str, default="")
     args = parser.parse_args(argv)
 
-    print(f"MATH BUG HUNTER  seed={args.seed} scale={args.scale}")
+    global TWAY
+    TWAY = args.t_way
+
+    print(f"MATH BUG HUNTER  seed={args.seed} scale={args.scale} t-way={TWAY}")
     mined_total = sum(len(v) for v in MINED.values())
     print(f"constants mined from AST: " +
           ", ".join(f"{k}={len(v)}" for k, v in sorted(MINED.items())) +
           f"  (total {mined_total}; domains use c-1/c/c+1 around each)")
+    engine_desc = f"rust core ({_RUST_BIN})" if _RUST_BIN else "python fallback (no rust binary found)"
+    print(f"engine: {engine_desc}")
     print("-" * 100)
 
     filters = [f.strip() for f in args.hunts.split(",") if f.strip()]
-    selected = [(n, f) for n, f in HUNTS if not filters or any(f in n for f in filters)]
+    selftest_token = "selftest" in filters
+    hunt_filters = [f for f in filters if f != "selftest"]
+    selected = [(n, f) for n, f in HUNTS
+                if (hunt_filters and any(x in n for x in hunt_filters))
+                or (not filters)]
+    if hunt_filters and not selected:
+        print(f"error: no hunts match filter {hunt_filters}", file=sys.stderr)
+        return 2
+
+    def _run_hunts():
+        out = []
+        for name, fn in selected:
+            t0 = time.time()
+            res = fn(_rng_for(name, args.seed), args.scale, args.seed)
+            res.name = name
+            res.coverage["_seconds"] = round(time.time() - t0, 2)
+            out.append(res)
+        return out
+
     started = time.time()
-    results: list[HuntResult] = []
-    for name, fn in selected:
-        t0 = time.time()
-        res = fn(_rng_for(name, args.seed), args.scale, args.seed)
-        res.name = name
-        results.append(res)
-        status = "OK  " if res.violations == 0 else "FAIL"
-        cov = " ".join(f"{k}={v}" for k, v in res.coverage.items())
-        print(f"[{status}] {name:<14} cases={res.cases:<7} violations={res.violations:<3} "
-              f"({time.time() - t0:.1f}s)  {cov}")
+    tracer = None if args.no_coverage else _LineTracer(
+        [MD.__file__, CM.__file__, EM.__file__, CU.__file__])
+    if tracer is not None:
+        with tracer:
+            results = _run_hunts()
+    else:
+        results = _run_hunts()
+
+    vacuous = []
+    for res in results:
+        is_vacuous = res.cases == 0
+        if is_vacuous:
+            vacuous.append(res.name)
+        status = "OK  " if (res.violations == 0 and not is_vacuous) else "FAIL"
+        cov = " ".join(f"{k}={v}" for k, v in res.coverage.items() if not k.startswith("_"))
+        print(f"[{status}] {res.name:<14} cases={res.cases:<7} violations={res.violations:<3} "
+              f"({res.coverage.get('_seconds', 0)}s)  {cov}")
+        if is_vacuous:
+            print("       VACUOUS HUNT: 0 cases executed — treating as failure")
         for case, detail in res.examples:
             print(f"       counterexample: {repr(case)[:220]}")
             print(f"                     -> {detail[:220]}")
+
+    coverage_report = _coverage_report(tracer) if tracer is not None else {}
+    if coverage_report:
+        print("-" * 100)
+        print("subject line coverage during hunts (measurement only):")
+        for mod_name, stats in coverage_report.items():
+            print(f"  {mod_name:<18} {stats['hit']}/{stats['executable']} lines ({stats['pct']}%)")
 
     total_cases = sum(r.cases for r in results)
     total_violations = sum(r.violations for r in results)
     mutant_outcomes = {}
     survivors = []
-    if not args.no_self_test and (args.self_test or args.scale == "quick"
-                                  or not filters):
+    mutation_report = None
+    unexpected_survivors: list[str] = []
+    want_self_test = (args.self_test or selftest_token or args.scale == "quick"
+                      or not hunt_filters)
+    if not args.no_self_test and want_self_test:
         print("-" * 100)
         print("SELF-TEST (planted mutants must be killed):")
         mutant_outcomes = run_self_test(args.seed)
@@ -1800,6 +2272,18 @@ def main(argv=None) -> int:
             if not outcome["killed"]:
                 survivors.append(mname)
             print(f"  [{mark}] {mname:<22} {outcome['detail'][:160]}")
+        if not args.no_mutation:
+            mutation_report = run_mutation_score()
+            unexpected_survivors = [
+                s for s in mutation_report["survivors"]
+                if not any(key in s for key in EXPECTED_SURVIVORS)]
+            score = (100.0 * mutation_report["killed"] / mutation_report["total"]
+                     if mutation_report["total"] else 100.0)
+            print(f"AST MUTATION SCORE: {mutation_report['killed']}/{mutation_report['total']} "
+                  f"killed ({score:.1f}%)")
+            for s in mutation_report["survivors"]:
+                tag = "equivalent (documented)" if s not in unexpected_survivors else "SURVIVED"
+                print(f"  [{tag}] {s}")
 
     elapsed = time.time() - started
     print("-" * 100)
@@ -1807,13 +2291,19 @@ def main(argv=None) -> int:
     print(f"TOTAL cases={total_cases} violations={total_violations} "
           f"mutants_killed={killed}/{len(mutant_outcomes) if mutant_outcomes else '-'} "
           f"time={elapsed:.1f}s")
-    passed = total_violations == 0 and not survivors
+    if not results and not mutant_outcomes and mutation_report is None:
+        vacuous.append("(entire run)")
+        print("VACUOUS RUN: no hunts and no self-test executed — treating as failure")
+    passed = (total_violations == 0 and not survivors and not vacuous
+              and not unexpected_survivors)
     print(f"RESULT: {'PASS' if passed else 'FAIL'}")
 
     if args.json:
         payload = {
-            "seed": args.seed, "scale": args.scale, "elapsed_s": round(elapsed, 2),
+            "seed": args.seed, "scale": args.scale, "t_way": TWAY,
+            "engine": engine_desc, "elapsed_s": round(elapsed, 2),
             "mined_constants": {k: len(v) for k, v in MINED.items()},
+            "line_coverage": coverage_report,
             "hunts": [
                 {"name": r.name, "cases": r.cases, "violations": r.violations,
                  "coverage": r.coverage,
@@ -1821,6 +2311,7 @@ def main(argv=None) -> int:
                 for r in results
             ],
             "mutants": mutant_outcomes,
+            "mutation_score": mutation_report,
             "passed": passed,
         }
         Path(args.json).write_text(json.dumps(payload, indent=2), encoding="utf-8")

@@ -69,6 +69,15 @@ class PairwiseTests(unittest.TestCase):
         self.assertEqual(len(covered), total)
         self.assertEqual(total, 3 * 2 + 3 * 2 + 2 * 2)  # pairs: (3x2)+(3x2)+(2x2)
 
+    def test_equal_but_distinct_values_not_conflated(self):
+        # Regression: 1 == True == 1.0 under ==, but they are distinct
+        # domain values. Pair removal must be repr-exact or pairs vanish.
+        dims = [[1, True, 1.0, 2], ["a", "b"]]
+        rows, total = H.pairwise(dims, random.Random(7))
+        covered, total2 = H._count_coverage_values(rows, dims, 2)
+        self.assertEqual(total2, total)
+        self.assertEqual(covered, total2)
+
     def test_none_is_a_value_not_sentinel(self):
         # Regression: row-fill used None as "unset", so a (None, None) pair
         # could never be covered and the greedy loop never terminated.
@@ -115,6 +124,60 @@ class HunterSmokeTests(unittest.TestCase):
         outcomes = H.run_self_test(H.DEFAULT_SEED, only=["estimate+1", "gate-unknown-allow"])
         self.assertTrue(outcomes["estimate+1"]["killed"], outcomes)
         self.assertTrue(outcomes["gate-unknown-allow"]["killed"], outcomes)
+
+
+class CoverHonestyTests(unittest.TestCase):
+    """Regression: the ledger must recount coverage from rows actually used.
+
+    (Pre-v2 bug: quick-mode emergencies sliced cover rows to 48 but the
+    ledger still claimed the full pre-slice pair count.)"""
+
+    def test_cover_recounts_to_complete(self):
+        dims = [[0, 1, 2], [10, 20], [True, False]]
+        rows, covered, total, t_used = H.cover(dims, random.Random(3))
+        self.assertEqual((covered, total, t_used), (16, 16, 2))
+        self.assertEqual(H._count_coverage_values(rows, dims, 2), (covered, total))
+
+    def test_emergencies_quick_ledger_is_honest(self):
+        res = H.hunt_emergencies(
+            H._rng_for("emergencies", H.DEFAULT_SEED), "quick", H.DEFAULT_SEED)
+        cov = res.coverage["numeric_cover"]
+        frac = cov.split()[-1]
+        covered_s, total_s = frac.split("/")
+        self.assertEqual(int(total_s), 745)
+        self.assertLess(int(covered_s), 745,
+                        "48 sliced rows cannot cover 745 pairs; ledger must not claim so")
+
+
+class VacuousRunTests(unittest.TestCase):
+    """Regression: a run executing zero hunts must FAIL, never PASS vacuously."""
+
+    def test_selftest_token_without_selftest_fails(self):
+        self.assertEqual(H.main(["--hunts", "selftest", "--no-self-test"]), 1)
+
+    def test_unknown_hunt_filter_is_an_error(self):
+        self.assertEqual(H.main(["--hunts", "nonexistent-xyz"]), 2)
+
+
+class MutationScoreTests(unittest.TestCase):
+    def test_all_ast_mutants_killed(self):
+        report = H.run_mutation_score()
+        self.assertGreater(report["total"], 0)
+        self.assertEqual(report["killed"] + len(report["survivors"]), report["total"])
+        unexpected = [s for s in report["survivors"]
+                      if not any(k in s for k in H.EXPECTED_SURVIVORS)]
+        self.assertEqual(unexpected, [],
+                         "surviving AST mutants (input-grid gaps?): " + "; ".join(unexpected))
+
+
+class TracerTests(unittest.TestCase):
+    def test_tracer_records_subject_lines(self):
+        signals, lt, fl = H._eval_inputs()[0]
+        with H._LineTracer([H.EM.__file__]) as tracer:
+            H.EM.evaluate(signals, loop_threshold=lt, failure_limit=fl)
+        report = H._coverage_report(tracer)
+        self.assertGreater(report["emergencies"]["hit"], 0)
+        self.assertGreater(report["emergencies"]["pct"], 0.0)
 
 
 if __name__ == "__main__":

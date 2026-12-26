@@ -108,6 +108,14 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -p 'test_rust_scanner.py' -v
+      - name: Test and build the std-only math-hunter engine
+        run: |
+          cargo test --manifest-path crates/math-hunter/Cargo.toml
+          cargo build --release --manifest-path crates/math-hunter/Cargo.toml
+      - name: Run math-hunter parity tests against the built binary
+        env:
+          PYTHONPATH: python:src
+        run: python -m unittest discover -s tests -p 'test_rust_math_hunter.py' -v
 
   arena-error-summary:
     needs: [validate-hub]
