@@ -1,5 +1,21 @@
 # Which Ultron repo to keep: `ultron` vs `Ultron-Jarvis`
 
+## TL;DR — read this first
+
+| Repo | One-line truth | Verdict |
+|---|---|---|
+| `ultron` (private) | The original Rust core (8 crates). | Diff it against Jarvis's copy, fold in fixes, then archive. Never delete. |
+| `Ultron-Jarvis` (public) | The Jarvis you can actually run — voice, HUD, desktop control — with a *copy* of those crates inside. | Recommended single private keeper, after the diff and your approval. |
+| `JARVIS-v1` (public) | Old small assistant you never worked on. | Already archived on GitHub. Nothing to salvage. |
+
+Three things needed from the owner: (1) reconnect GitHub in Arena
+including the private `ultron` repo — this session gets 403 on it, so its
+column below is from Hub records, marked unverified; (2) approve the
+keeper recommendation; (3) then the crate diff runs.
+
+Readable living version of this documentation (all projects, no code):
+Notion — https://app.notion.com/p/GitHub-Projects-Documentation-Summaries-4427855d70f1815a89cff9c32c7aedbf
+
 Corrected comparison (supersedes an earlier Hub-vs-Jarvis draft): the pair
 is the owner's two Ultron repos — private **`ultron`** and public
 **`Ultron-Jarvis`** — plus archived ancestor `JARVIS-v1` for context.
