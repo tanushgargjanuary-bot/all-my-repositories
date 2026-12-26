@@ -8,10 +8,13 @@
 | `Ultron-Jarvis` (public) | The Jarvis you can actually run — voice, HUD, desktop control — with a *copy* of those crates inside. | Recommended single private keeper, after the diff and your approval. |
 | `JARVIS-v1` (public) | Old small assistant you never worked on. | Already archived on GitHub. Nothing to salvage. |
 
-Three things needed from the owner: (1) reconnect GitHub in Arena
-including the private `ultron` repo — this session gets 403 on it, so its
-column below is from Hub records, marked unverified; (2) approve the
-keeper recommendation; (3) then the crate diff runs.
+Working arrangement: this workspace runs from the Hub, and the Hub
+session cannot read the private `ultron` repo (403) — no reconnect is
+needed or requested. Its column below is from Hub records, marked
+unverified. The crate diff runs on the owner's own machine with
+`tools/compare_ultron_crates.py` (see checklist); the report can be
+shared back here. Still needed from the owner: approve the keeper
+recommendation.
 
 Readable living version of this documentation (all projects, no code):
 Notion — https://app.notion.com/p/GitHub-Projects-Documentation-Summaries-4427855d70f1815a89cff9c32c7aedbf
@@ -28,10 +31,11 @@ about `ultron` below therefore come from this Hub's own records
 (`docs/PROJECT_STATUS.md`, `docs/WORK_LOG.md`, `repos.toml`, `docs/TASKS/`
 blueprint crate map, Notion PIS-8 verification record) and are marked as
 such. Everything about `Ultron-Jarvis` and `JARVIS-v1` was verified by
-cloning them today. To finish this comparison with verified numbers for
-`ultron`, grant this Arena GitHub installation access to that repo (or
-reconnect GitHub and include it), then the missing cells can be filled
-exactly.
+cloning them today. Working from the Hub is the arrangement — no
+reconnect is requested. To finish this comparison with verified numbers
+for `ultron`, run `tools/compare_ultron_crates.py` on a machine where
+both repos are cloned (the owner's PC) and share the report back; the
+missing cells can then be filled exactly.
 
 ## The relationship (why there are two Ultron repos)
 
@@ -126,14 +130,16 @@ Why Jarvis wins despite `ultron` being canonical for Rust:
   keeper for tidiness, or leave the public archive as a frozen record.
   Nothing unique must be salvaged first (see salvage verdict above).
 - Nothing is flipped, archived, or deleted until the owner approves
-  this recommendation and access to `ultron` is granted for the diff.
+  this recommendation and the crate-diff report (owner-run, see
+  checklist) is available.
 
 ### Immediate checklist
 
 1. Owner confirms the keeper pair is `ultron` vs `Ultron-Jarvis`
    (`JARVIS-v1` checked as third repo: already archived, excluded).
-2. Grant Arena GitHub access to `ultron` (403 today) — reconnect GitHub
-   in Arena including that repo.
+2. Run the crate diff where both repos are cloned (owner's PC — this
+   Hub workspace cannot read `ultron`, 403, and no reconnect is needed):
+   `python tools/compare_ultron_crates.py <ultron> <Ultron-Jarvis> --out crate-diff.md`
 3. Re-run this comparison with verified `ultron` numbers; diff
    `ultron/crates/*` + `native/` vs Ultron-Jarvis copies; check PR #4.
 4. Owner approval → make keeper private; fold canonical-only fixes in.
