@@ -115,15 +115,7 @@ jobs:
       - name: Run math-hunter parity tests against the built binary
         env:
           PYTHONPATH: python:src
-        run: |
-          set +e
-          python -m unittest discover -s tests -p 'test_rust_math_hunter.py' -v > /tmp/mh-parity.out 2>&1
-          rc=$?
-          set -e
-          if [ $rc -ne 0 ]; then
-            grep -E "^(FAIL:|ERROR:|AssertionError|.*AssertionError.*)" -A6 /tmp/mh-parity.out | head -60 | while IFS= read -r line; do echo "::error::MH ${line}"; done
-            exit $rc
-          fi
+        run: python -m unittest discover -s tests -p 'test_rust_math_hunter.py' -v
 
   arena-error-summary:
     needs: [validate-hub]

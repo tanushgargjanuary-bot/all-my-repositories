@@ -114,7 +114,7 @@ class RustParityTests(unittest.TestCase):
     def test_boundaries_match_python_reference_bit_for_bit(self):
         ints = [0, 5, -3, 1000]
         floats = [0.8, 2.2, -1.5, 0.0, -0.0, 1e300]
-        got = H._rust_boundaries(ints, [_bits(f) for f in floats])
+        got = H._rust_boundaries(ints, list(floats))  # values, not bit patterns
         expected_ints = [v for c in ints for v in (c - 1, c, c + 1)]
         expected_float_bits = [
             _bits(v) for f in floats
