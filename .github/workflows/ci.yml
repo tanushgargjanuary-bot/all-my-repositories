@@ -81,6 +81,7 @@ jobs:
           python -m unittest discover -s python/ultron_workers/tests -p 'test_model_discovery.py' -v
           python -m unittest discover -s python/ultron_workers/tests -p 'test_context_manager.py' -v
           python -m unittest discover -s python/ultron_workers/tests -p 'test_emergencies.py' -v
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_math_invariants.py' -v
       - name: Run Python lint
         # Scope lint to the changed Python module; legacy repository-wide Ruff debt is tracked separately.
         run: ruff check src/meta_tools/__init__.py

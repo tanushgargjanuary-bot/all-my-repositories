@@ -114,10 +114,10 @@ def parse_action(raw: Any) -> Action:
     if unknown:
         raise ComputerUseError(f"unknown action fields: {', '.join(sorted(unknown))}")
     kind = raw.get("type")
-    if kind not in ACTION_KINDS:
+    if not isinstance(kind, str) or kind not in ACTION_KINDS:
         raise ComputerUseError(f"unknown action type: {kind!r}")
     category = raw.get("category", "general")
-    if category not in CATEGORIES:
+    if not isinstance(category, str) or category not in CATEGORIES:
         raise ComputerUseError(f"unknown action category: {category!r}")
     reason = raw.get("reason", "")
     if not isinstance(reason, str) or len(reason) > 500:
@@ -186,13 +186,15 @@ class PolicyGate:
         self.approver = approver
 
     def decide(self, action: Action) -> GateDecision:
+        if not isinstance(action.kind, str) or action.kind not in ACTION_KINDS:
+            return GateDecision("block", "unknown_action_kind")
         if action.kind not in MUTATING_KINDS:
             return GateDecision("allow", f"non_mutating_{action.kind}")
         if self.mode == "read_only":
             return GateDecision("block", "read_only_mode")
-        lowered_keys = {key.casefold() for key in action.keys}
+        lowered_keys = {key.casefold() for key in action.keys if isinstance(key, str)}
         sensitive = action.category in SENSITIVE_CATEGORIES or bool(
-            lowered_keys & {"delete", "backspace"})
+            lowered_keys & {"delete", "backspace"}) or len(lowered_keys) != len(action.keys)
         if sensitive:
             return GateDecision("review", "sensitive_action_requires_approval")
         return GateDecision("allow", "supervised_allowed")

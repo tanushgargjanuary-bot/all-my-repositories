@@ -21,7 +21,10 @@ This module is that missing layer, standard-library only:
   larger-context model or split the task — the code refuses silently.
 - The emergency ladder for the rest: keep the newest turns, summarise the
   older ones (injected summariser, deterministic extractive fallback),
-  then drop oldest kept turns with a counted, reported ``dropped_count``.
+  then drop the summary itself (counted in ``dropped_count``) if it cannot
+  fit — verbatim kept turns are never sacrificed for a lossy summary, and a
+  truncation retaining no meaningful source fragment (>= ~40 chars and at
+  least half the summary) is dropped, not counted as summarised.
 - Full history stays with the caller (on disk in Jarvis's memory store);
   this only decides what is *sent* in one model call.
 
@@ -262,29 +265,27 @@ class ContextManager:
         if older:
             summary_text = self._summarise(older, char_cap=max(200, remaining * 4))
             summary_tokens = estimate_tokens(summary_text)
+            marker = "…[summary truncated]"
+            summary_dropped = False
             if summary_tokens > remaining:
-                char_cap = max(0, remaining * 4 - len("…[summary truncated]"))
-                summary_text = summary_text[:char_cap].rstrip() + "…[summary truncated]"
-                summary_tokens = estimate_tokens(summary_text)
-                actions.append("summary_truncated_to_fit")
-            if summary_tokens <= remaining or not kept:
+                keep_chars = remaining * 4 - len(marker)
+                if keep_chars < 40 and keep_chars * 2 < len(summary_text):
+                    # No room for a meaningful fragment of source content. A
+                    # marker-only shell must not count as summarised, and
+                    # verbatim kept turns are never sacrificed to fit it.
+                    summary_dropped = True
+                else:
+                    summary_text = summary_text[:keep_chars].rstrip() + marker
+                    summary_tokens = estimate_tokens(summary_text)
+                    actions.append("summary_truncated_to_fit")
+            if not summary_dropped and summary_text and summary_tokens <= remaining:
                 summary_message = Message(role="system", content=summary_text, kind="summary")
                 summarised = len(older)
                 remaining -= summary_tokens
                 actions.append(f"summarised:{len(older)}")
             else:
-                # Summary cannot fit alongside the kept suffix: drop oldest kept turns.
-                while kept and summary_tokens > remaining:
-                    dropped += 1
-                    remaining += kept.pop(0).tokens
-                if summary_tokens <= remaining:
-                    summary_message = Message(role="system", content=summary_text, kind="summary")
-                    summarised = len(older)
-                    actions.append(f"summarised:{len(older)}")
-                    remaining -= summary_tokens
-                else:
-                    dropped += len(older)
-                    actions.append("summary_dropped_did_not_fit")
+                dropped += len(older)
+                actions.append("summary_dropped_did_not_fit")
 
         if dropped:
             actions.append(f"dropped_oldest_kept:{dropped}")

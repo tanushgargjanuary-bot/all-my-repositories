@@ -168,7 +168,9 @@ def _read_string(buf: bytes, off: int) -> tuple[str, int]:
     return buf[off:off + length].decode("utf-8", "replace"), off + length
 
 
-def _read_value(buf: bytes, off: int, vtype: int) -> tuple[Any, int]:
+def _read_value(buf: bytes, off: int, vtype: int, depth: int = 0) -> tuple[Any, int]:
+    if depth > 32:
+        raise ValueError("metadata nesting too deep")
     if vtype == 8:  # string
         return _read_string(buf, off)
     if vtype == 9:  # array: u32 elem type + u64 count + elements
@@ -181,7 +183,7 @@ def _read_value(buf: bytes, off: int, vtype: int) -> tuple[Any, int]:
             raise ValueError("array too large")
         values: list[Any] = []
         for _ in range(count):
-            value, off = _read_value(buf, off, etype)
+            value, off = _read_value(buf, off, etype, depth + 1)
             values.append(value)
         return values, off
     size = _FIXED_SIZES.get(vtype)
@@ -484,8 +486,14 @@ def parse_ollama_tags(data: Any, base_url: str) -> list[LocalModel]:
 def _context_hint(item: dict[str, Any]) -> int:
     for key in ("max_context_length", "context_length", "max_model_len", "context_tokens"):
         value = item.get(key)
-        if isinstance(value, (int, float)) and value > 0:
-            return int(value)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        try:
+            ivalue = int(value)
+        except (OverflowError, ValueError):
+            continue  # inf/nan hints are garbage, never a crash
+        if ivalue > 0:
+            return ivalue
     return 0
 
 
@@ -578,7 +586,7 @@ def select_models(models: Iterable[LocalModel], req: Requirements | None = None)
             continue
         if req.need_code and not model.has_code:
             continue
-        if req.max_size_gb > 0 and model.size_bytes and model.size_gb > req.max_size_gb:
+        if req.max_size_gb > 0 and model.size_bytes and model.size_bytes / (1024 ** 3) > req.max_size_gb:
             continue
         if not model.header_ok:
             continue

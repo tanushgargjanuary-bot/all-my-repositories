@@ -8,7 +8,7 @@ repo). They are not applied automatically.
 
 **Target:** `tanushgargjanuary-bot/Ultron-Jarvis`
 **Base:** `main` at `a1bc0e7bbf1261e8e8ae511a642693a6cf2486db` (2026-12-26)
-**Size:** 12 files, ~2,773 insertions
+**Size:** 13 files, ~4,082 insertions
 
 ### What it does (plain English)
 
@@ -54,5 +54,14 @@ the Hub checkout use its full path.
   (`requests` missing) — identical failure on the unmodified baseline,
   pre-existing, unrelated.
 - The four worker test files (65 tests) pass inside the Jarvis tree.
+- The mathematical invariant suite (59 tests,
+  `python/ultron_workers/tests/test_math_invariants.py`, spec in Hub
+  `docs/ULTRON_MATH_INVARIANTS.md`) passes inside the Jarvis tree and ships
+  with this patch. It caught 8 bugs in the Jun-2026 modules; the fixes are
+  included in this regenerated patch (GGUF recursion crash, over-budget
+  `ok_to_send`, contentless summary shells, kept-turn popping, rounded
+  size-cap, unknown-kind gate allow, unhashable-field `TypeError`, hint
+  `inf`/`True` crash — the last two also fixed in Jarvis's own
+  `core/local_detector.py` copy).
 - Full Jarvis suite was **not** run in the sandbox (no Qt/audio stack);
   run its `verify` workflow after applying.
