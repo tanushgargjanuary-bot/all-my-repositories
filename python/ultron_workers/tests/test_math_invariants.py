@@ -701,6 +701,10 @@ class _RecExecutor:
         self.calls.append(action)
 
 
+def _raising_approver(action, reason):
+    raise RuntimeError("approver died")
+
+
 class SessionInvariantTests(unittest.TestCase):
     """U6: sessions terminate within fuel; executor only sees gate-allowed
     actions; audit is contiguous; history == executed actions."""
@@ -758,6 +762,7 @@ class SessionInvariantTests(unittest.TestCase):
             ([sens_click, done], {"mode": "supervised"}, "blocked", None),
             ([sens_click, done], {"mode": "supervised", "approver": lambda a, r: False}, "blocked", False),
             ([sens_click, done], {"mode": "supervised", "approver": lambda a, r: True}, "completed", True),
+            ([sens_click, done], {"mode": "supervised", "approver": _raising_approver}, "blocked", False),
             ([done], {"interrupt": True}, "interrupted", None),
             ([wait, done], {"fail_at": 0}, "execution_failed", None),
             ([{"type": "key", "keys": ["Delete"]}, done],

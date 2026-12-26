@@ -8,7 +8,7 @@ repo). They are not applied automatically.
 
 **Target:** `tanushgargjanuary-bot/Ultron-Jarvis`
 **Base:** `main` at `a1bc0e7bbf1261e8e8ae511a642693a6cf2486db` (2026-12-26)
-**Size:** 13 files, ~4,082 insertions
+**Size:** 15 files, ~6,048 insertions (incl. `tools/math_bug_hunter.py`)
 
 ### What it does (plain English)
 
@@ -63,5 +63,12 @@ the Hub checkout use its full path.
   size-cap, unknown-kind gate allow, unhashable-field `TypeError`, hint
   `inf`/`True` crash — the last two also fixed in Jarvis's own
   `core/local_detector.py` copy).
+- The **math bug hunter** (`tools/math_bug_hunter.py`, spec:
+  `docs/MATH_BUG_HUNTER.md` in Hub) ships with this patch: AST-mined
+  constants, covering arrays, state-graph exploration, 53k-case full runs,
+  mutant self-test 6/6. It additionally caught a raising approver crashing
+  sessions and gate `TypeError` on unhashable categories — both fixes are
+  in this patch. Verified inside a fresh Jarvis clone after applying:
+  hunter quick PASS (42,014 cases) plus the suites above.
 - Full Jarvis suite was **not** run in the sandbox (no Qt/audio stack);
   run its `verify` workflow after applying.

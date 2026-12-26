@@ -193,8 +193,11 @@ class PolicyGate:
         if self.mode == "read_only":
             return GateDecision("block", "read_only_mode")
         lowered_keys = {key.casefold() for key in action.keys if isinstance(key, str)}
-        sensitive = action.category in SENSITIVE_CATEGORIES or bool(
-            lowered_keys & {"delete", "backspace"}) or len(lowered_keys) != len(action.keys)
+        sensitive = (
+            not isinstance(action.category, str)
+            or action.category in SENSITIVE_CATEGORIES
+            or bool(lowered_keys & {"delete", "backspace"})
+            or len(lowered_keys) != len(action.keys))
         if sensitive:
             return GateDecision("review", "sensitive_action_requires_approval")
         return GateDecision("allow", "supervised_allowed")
@@ -283,10 +286,15 @@ class ComputerUseSession:
 
             decision = self.gate.decide(action)
             if decision.verdict == "review":
-                approved = self.gate.approver is not None and bool(
-                    self.gate.approver(action, decision.reason))
+                if self.gate.approver is None:
+                    approved, reason = False, "approval_unavailable"
+                else:
+                    try:
+                        approved = bool(self.gate.approver(action, decision.reason))
+                        reason = "approval_declined"
+                    except Exception:  # a dead approver is a declined approval, never a crash
+                        approved, reason = False, "approval_failed"
                 if not approved:
-                    reason = "approval_unavailable" if self.gate.approver is None else "approval_declined"
                     decision = GateDecision("block", reason)
                     record(step, frame, action, decision, "blocked")
                     return self._finish("blocked", step - 1, history, audit)

@@ -8,7 +8,9 @@
   small, seeded fuzzing where it is not.
 - **59 tests, ~2.5 s, stdlib only, deterministic.** Run:
   `PYTHONPATH=python python3 -m unittest discover -s python/ultron_workers/tests -p 'test_math_invariants.py'`
-- It found **8 real bugs** the example tests missed (table below). All fixed
+- It found **8 real bugs** the example tests missed (table below); the
+  machine-generated hunter (`tools/math_bug_hunter.py`,
+  `docs/MATH_BUG_HUNTER.md`) added 2 more. All fixed
   and pinned by regression invariants. The same suite ships inside the
   Ultron-Jarvis integration patch (`registry/patches/`).
 - One honest limitation, documented at the bottom (coverage counting).
@@ -50,6 +52,8 @@
 
 ## Bugs found by the maths (all fixed + pinned)
 
+<!-- #1-#8: invariant suite; #9-#10: math bug hunter (see docs/MATH_BUG_HUNTER.md) -->
+
 | # | Bug | Caught by | Fix |
 |---|---|---|---|
 | 1 | GGUF parser: `RecursionError` crash on deeply nested arrays (contract: fail-soft) | M3 | depth cap 32 → `metadata_ok=False` (Hub + Jarvis copies) |
@@ -60,6 +64,8 @@
 | 6 | Gate **allowed unknown action kinds** (`non_mutating_bogus`) | U1 | unknown kind ⇒ block |
 | 7 | `parse_action` raised `TypeError` on unhashable `type`/`category` (list/dict) instead of `ComputerUseError` | U4 fuzz | `isinstance(str)` guards |
 | 8 | `_context_hint`: `True` accepted as context 1; `inf` crashed with `OverflowError` | M12 | bool excluded; int conversion guarded (Hub + Jarvis copies) |
+| 9 | Raising approver crashed `ComputerUseSession.run()` instead of ending the session blocked | hunter sessions hunt | approver exceptions ⇒ `approval_failed` block |
+| 10 | `PolicyGate.decide` raised `TypeError` on unhashable category (`[]`/`{}`) | hunter gate hunt | non-string category ⇒ sensitive (fail-closed) |
 
 ## Known limitation (found, classified, not hidden)
 
