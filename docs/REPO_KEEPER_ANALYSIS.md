@@ -40,23 +40,32 @@ exactly.
 - `ULTRON---AGI-like-JARVIS` is simply Ultron-Jarvis's former name
   (GitHub API redirects it there); `...-owner-dev` is listed in
   `repos.toml` as private + archived.
-- **`JARVIS-v1`** (public, archived, last push 2026-11-09): the small
-  ancestor — 35 files, 18 Python modules (`jarvis_main/core/hud/rag…`),
-  already archived. Superseded; not a keeper candidate.
+- **`JARVIS-v1`** (public, **already archived on GitHub — verified
+  2026-12-25**, last push 2026-11-09, 9 commits total): the small
+  ancestor the owner never worked on — CustomTkinter HUD, persistent
+  SQLite chat, PC/app control, and a ChromaDB RAG document-Q&A
+  (`jarvis_rag.py`). Its tree is duplicated verbatim into a nested
+  `workspace-019f…/` folder inside itself. Superseded; not a keeper
+  candidate. Salvage verdict: nothing needs porting — its one
+  capability absent from Ultron-Jarvis (vector document Q&A) is
+  governed by the PAI context-gateway rule (no vector sidecar without
+  measured justification), so `jarvis_rag.py` stays a frozen reference
+  inside the archived repo, not a port.
 
 ## Measured comparison
 
 | | `ultron` (private) | `Ultron-Jarvis` (public) | `JARVIS-v1` (public, archived) |
 |---|---|---|---|
 | What it is | Canonical Rust workspace (8 crates) | Runnable Windows voice Jarvis: Python app + embedded Rust crates copy | First small Python voice assistant |
-| Files / lines | **Not measurable today (403)**; Hub's deleted copy had 74 Rust files / 8 crates | 1,686 files; Python 410 files ~136k lines; Rust 89 files ~19k lines (crates 17.6k + native) | 35 files; 18 Python modules |
-| Runnable Jarvis | No evidence of Python UI/voice app in Hub records (described as Rust workspace); **unverified — main uncertainty** | Yes: `main.py` (3,573 lines), PyQt HUD (`ui_hud.py`), `run.bat`/`run.ps1`, bounded `requirements.txt` | Yes historically (`run.bat`, `install.bat`), frozen Nov 2026 |
-| Local-model scan + switching | n/a (Rust cores; no detector recorded) | Partial: `core/local_detector.py` probes 6 loopback servers + Ollama/LM Studio/Jan disk; **no context-length field, no HF cache, no load verification; `local_models` plugin read-only** | none |
-| Low-context handling | `ultron-memory` is the bitemporal store design; no prompt budgeting recorded | Fixed 24,000-char carryover regardless of model (`core/conversation_context.py`) | none (persistent chat DB only) |
-| Computer control | `ultron-execution`/`ultron-cdp` crates (browser/CDP side) | `actions/computer_control.py` (858 lines pyautogui) + 32 more tools; new safety-gated loop in this PR | basic PC controls |
-| Tests / CI | Notion PIS-8 record (18–19 Dec): default-branch commit `d14e9e3…`, PR #4 open/unmerged then, its workflow run succeeded | 152 test modules; 8 workflows (`fast-checks`, `verify`, `install-check`, `native-build`, `rust`, …); Dec-05 measured review: ~1,737 tests, CI green, hardware paths untested | 1 test file |
-| Commits / activity | unknown (403); active in Dec per PIS-8 record | ~807 commits; last push 2026-12-20 | frozen 2026-11-09, archived |
-| Licence | unknown (403) | CC BY-NC 4.0 badge + third-party notices | unknown |
+| Files / lines | **Not measurable today (403)**; Hub's deleted copy had 74 Rust files / 8 crates | 1,686 files; Python 410 files ~136k lines; Rust 89 files ~19k lines (crates 17.6k + native) | 35 files but only ~17 unique: the whole tree is duplicated verbatim into a nested `workspace-019f…/` folder (identity verified); root Python ~6.4k lines incl. test |
+| Runnable Jarvis | No evidence of Python UI/voice app in Hub records (described as Rust workspace); **unverified — main uncertainty** | Yes: `main.py` (3,573 lines), PyQt HUD (`ui_hud.py`), `run.bat`/`run.ps1`, bounded `requirements.txt` | Yes historically: CustomTkinter HUD, `run.bat`/`run_text_mode.bat`; frozen — last commit "Remove duplicate Google site verification file" |
+| Local-model scan + switching | n/a (Rust cores; no detector recorded) | Partial: `core/local_detector.py` probes 6 loopback servers + Ollama/LM Studio/Jan disk; **no context-length field, no HF cache, no load verification; `local_models` plugin read-only** | none (Groq/cloud-oriented config) |
+| Low-context handling | `ultron-memory` is the bitemporal store design; no prompt budgeting recorded | Fixed 24,000-char carryover regardless of model (`core/conversation_context.py`) | none (persistent SQLite chat DB only) |
+| Computer control | `ultron-execution`/`ultron-cdp` crates (browser/CDP side) | `actions/computer_control.py` (858 lines pyautogui) + 32 more tools; new safety-gated loop in this PR | 25+ app control, volume/brightness/screenshot, multi-agent tools incl. Python execution (574-line `jarvis_rag.py` is its largest file) |
+| Tests / CI | Notion PIS-8 record (18–19 Dec): default-branch commit `d14e9e3…`, PR #4 open/unmerged then, its workflow run succeeded | 152 test modules; 8 workflows (`fast-checks`, `verify`, `install-check`, `native-build`, `rust`, …); Dec-05 measured review: ~1,737 tests, CI green, hardware paths untested | 1 test file (378 lines); no CI workflows; floating `>=` dependency pins |
+| Commits / activity | unknown (403); active in Dec per PIS-8 record | ~807 commits; last push 2026-12-20 | **9 commits total**; created 2026-07-21; last push 2026-11-09 |
+| Secrets hygiene | unknown (403) | no keys tracked (example config only) | clean: no key-shaped strings in config/core; `.env` gitignored, only `.env.example` tracked |
+| Licence / visibility | unknown (403); private per `repos.toml` | CC BY-NC 4.0; public | no licence file; public but **already archived on GitHub (verified 2026-12-25)** |
 
 ## Score against the current goals
 
@@ -96,21 +105,23 @@ Why Jarvis wins despite `ultron` being canonical for Rust:
 
 - `ultron`: archive read-only after the crate diff + fold-in. No
   deletion — it is the canonical history of the cores.
-- `JARVIS-v1`: already archived; leave as-is (optionally flip private
-  alongside the keeper for tidiness — cosmetic, low priority).
+- `JARVIS-v1`: **already archived** (verified) — the requested end
+  state; no action needed. Optionally flip it private alongside the
+  keeper for tidiness, or leave the public archive as a frozen record.
+  Nothing unique must be salvaged first (see salvage verdict above).
 - Nothing is flipped, archived, or deleted until the owner approves
   this recommendation and access to `ultron` is granted for the diff.
 
 ### Immediate checklist
 
-1. Owner confirms the pair meant here is `ultron` vs `Ultron-Jarvis`
-   (not `JARVIS-v1`, included above only for completeness).
+1. Owner confirms the keeper pair is `ultron` vs `Ultron-Jarvis`
+   (`JARVIS-v1` checked as third repo: already archived, excluded).
 2. Grant Arena GitHub access to `ultron` (403 today) — reconnect GitHub
    in Arena including that repo.
 3. Re-run this comparison with verified `ultron` numbers; diff
    `ultron/crates/*` + `native/` vs Ultron-Jarvis copies; check PR #4.
 4. Owner approval → make keeper private; fold canonical-only fixes in.
-5. Archive `ultron` (and confirm `JARVIS-v1` stays archived).
+5. Archive `ultron` (`JARVIS-v1` is already archived — verified).
 6. Port this PR's modules into the keeper (identical `python/ultron_workers/`
    layout): `computer_use.py`, `model_discovery.py` (add `context_tokens`
    to Jarvis `LocalModelInfo`), `context_manager.py` (replace fixed
