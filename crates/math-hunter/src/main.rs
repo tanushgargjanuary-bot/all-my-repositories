@@ -458,7 +458,7 @@ mod tests {
         assert_eq!(cmd_cover(&["COVER", "1", "2", "70000"]).unwrap(), "TOOLARGE");
         // more than 8 dims
         assert_eq!(
-            cmd_cover(&["COVER", "1", "2", "2", "2", "2", "2", "2", "2", "2", "2"]).unwrap(),
+            cmd_cover(&["COVER", "1", "2", "2", "2", "2", "2", "2", "2", "2", "2", "2"]).unwrap(),
             "TOOLARGE"
         );
         // tuple count over cap: 6 dims of 100, t=3 -> 20 * 1e6 = 2e7 > 4e6
