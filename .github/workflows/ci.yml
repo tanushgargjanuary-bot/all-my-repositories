@@ -83,6 +83,7 @@ jobs:
           python -m unittest discover -s python/ultron_workers/tests -p 'test_emergencies.py' -v
           python -m unittest discover -s python/ultron_workers/tests -p 'test_math_invariants.py' -v
           python -m unittest discover -s python/ultron_workers/tests -p 'test_math_bug_hunter.py' -v
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_ring_reader.py' -v
           python tools/math_bug_hunter.py --scale quick
       - name: Run Python lint
         # Scope lint to the changed Python module; legacy repository-wide Ruff debt is tracked separately.
