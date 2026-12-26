@@ -1,181 +1,143 @@
-# Which repo to keep: `all-my-repositories` (Hub) vs `Ultron-Jarvis`
+# Which Ultron repo to keep: `ultron` vs `Ultron-Jarvis`
 
-Owner decision needed: keep **one** repo for private personal use. This note
-compares both repos on measured facts (2026-12-25), scores them against the
-current goals, recommends a keeper, and lists exactly what must move before
-the other repo is retired. **No visibility has been changed yet** — flipping
-either repo waits for the owner's approval of the recommendation below.
+Corrected comparison (supersedes an earlier Hub-vs-Jarvis draft): the pair
+is the owner's two Ultron repos — private **`ultron`** and public
+**`Ultron-Jarvis`** — plus archived ancestor `JARVIS-v1` for context.
+Goal: keep **one** repo for private personal use; decide the other's fate.
+
+**Access limit, stated plainly:** Arena's GitHub connection gets HTTP 403
+("Resource not accessible by integration") for `tanushgargjanuary-bot/ultron`
+on every route (REST, GraphQL, git clone — all tried 2026-12-25). Facts
+about `ultron` below therefore come from this Hub's own records
+(`docs/PROJECT_STATUS.md`, `docs/WORK_LOG.md`, `repos.toml`, `docs/TASKS/`
+blueprint crate map, Notion PIS-8 verification record) and are marked as
+such. Everything about `Ultron-Jarvis` and `JARVIS-v1` was verified by
+cloning them today. To finish this comparison with verified numbers for
+`ultron`, grant this Arena GitHub installation access to that repo (or
+reconnect GitHub and include it), then the missing cells can be filled
+exactly.
+
+## The relationship (why there are two Ultron repos)
+
+- **`ultron`** (private, tier `tier-2-mono` in `repos.toml`): per Hub
+  records of 2026-12-16, "the canonical Rust workspace lives in
+  `tanushgargjanuary-bot/ultron`" — 8 crates: `ultron-authority`,
+  `ultron-core` (Tokio runtime, DAG planner, Cedar policy, Ed25519, nonce
+  store, leases), `ultron-ipc` (frame codec, ring lifecycle),
+  `ultron-memory` (SQLite single-writer queue, bitemporal queries),
+  `ultron-proto` (protobuf, deterministic serialization),
+  `ultron-supervisor` (Erlang-style supervisor, reaper, OOM guard),
+  `ultron-execution`, `ultron-cdp`. Hub already deleted *its* copy of
+  this workspace in Dec 2026 (74 Rust files, PRs #53/#57) for exactly
+  this reason — duplicate copies diverge.
+- **`Ultron-Jarvis`** (public): the runnable Python Jarvis product —
+  and it **embeds a copy of the same 8 crates** under `crates/`
+  (verified today: 66 `.rs` files, ~17.6k lines, plus 22 more under
+  `native/`). Same names, same layout as the canonical workspace.
+  Whether the embedded copy still matches canonical `ultron` is exactly
+  what cannot be checked until access is granted — divergence risk is
+  the core finding of this comparison.
+- `ULTRON---AGI-like-JARVIS` is simply Ultron-Jarvis's former name
+  (GitHub API redirects it there); `...-owner-dev` is listed in
+  `repos.toml` as private + archived.
+- **`JARVIS-v1`** (public, archived, last push 2026-11-09): the small
+  ancestor — 35 files, 18 Python modules (`jarvis_main/core/hud/rag…`),
+  already archived. Superseded; not a keeper candidate.
 
 ## Measured comparison
 
-| | `all-my-repositories` (Hub) | `Ultron-Jarvis` |
-|---|---|---|
-| Purpose (own README) | Central control plane: inventory all repos, grants, approvals, audit, context packets for agents | Runnable local-first voice desktop assistant for Windows (Jarvis itself) |
-| Visibility today | **Public** (despite README calling it private) | **Public** |
-| Files | 1,441 tracked | 1,686 files |
-| Python | 188 files, ~33k lines | 410 files, ~136k lines |
-| Rust | 4 files, ~0.6k lines (only the `odp-scanner` crate) | 89 files, ~19k lines, 8 crates (authority, core, execution, ipc, memory, proto, supervisor, cdp) |
-| Docs | 141 markdown files (~2 MB) | 92 markdown files |
-| Tests | 50 test modules + `tests/phase1` fixtures | 152 test modules + the **same** `tests/phase1` fixtures (1,004 `.bin`, byte-identical — verified by hash) |
-| Commits | ~347 | ~807 |
-| Last push | 2026-12-25 | 2026-12-20 |
-| CI workflows | 5: `ci`, `portfolio-sync`, `remote-dispatch`, `repo-lifecycle`, `rollout-standards` (fleet management of *other* repos) | 8: `fast-checks`, `verify`, `install-check`, `native-build`, `rust`, `reviewdog`, `upstream-watch`, `archive-reviewed-branches` |
-| Licence | none | CC BY-NC 4.0 badge + third-party notices |
-| Secrets tracked | none found (checker exists) | no `api_keys.json` tracked (example pricing only) |
-
-### Identical overlap (duplication already present)
-
-- `python/ultron_workers/` (`base.py`, `echo.py`, `ring.py`, `proto/`) is
-  byte-identical in both repos, except the safety-gated `computer_use.py`
-  added here (see `docs/COMPUTER_USE.md`).
-- `tests/phase1/` — 1,004 `.bin` canonical fixtures, identical in both.
-- Blueprint lineage: Hub `docs/BLUEPRINT*.md` family vs Jarvis
-  `ARCHITECTURE.md`/`docs/specifications/` describe the same system at
-  different dates.
-
-### Unique to Hub
-
-- `src/odp_core/` (35 modules): portfolio inventory of all repos
-  (`registry/`, 55 files, `repos.toml`), GitHub discovery/writes, durable
-  SQLite grants/approvals/audit (`security_store.py`, `fleet_ops.py`),
-  **Synapse** memory import/search/context packets
-  (`src/odp_core/synapse/`: token-budgeted, redacted, provenance-linked).
-- `src/meta_tools/` self-healing suite; fleet workflows that operate on
-  the owner's other repositories.
-- The Notion PAI tasks (PIS-9/10, context gateway) are written against
-  this Hub architecture.
-
-### Unique to Ultron-Jarvis
-
-- The runnable product: `main.py` (3,573 lines), PyQt HUD (`ui_hud.py`),
-  `run.bat`/`run.ps1`, bounded `requirements.txt`.
-- `core/` (108 files): provider ladder/routing (`routing.py`, `gemini.py`),
-  `local_detector.py`, memory manager, tool gateway, crash/reconnect policy.
-- `actions/` (33 tools incl. `computer_control.py`, 858 lines of pyautogui
-  screen control), `providers/` (audio/STT/TTS/LLM), `plugins/` (18),
-  `custom_jarvis/` (39, incl. consent-gated Ollama fallback), `memory/`,
-  `packaging/` (Inno installer), `native/`, and the full 8-crate Rust
-  workspace.
-- Hub history explicitly *removed* its copy of this workspace
-  ("chore: remove extracted ultron workspace from Hub" #53; "remove
-  orphaned ULTRON Rust workspace copy" #57) because Ultron-Jarvis is its
-  home. Re-importing it into Hub would undo that decision and move ~136k
-  Python lines + 8 Rust crates.
+| | `ultron` (private) | `Ultron-Jarvis` (public) | `JARVIS-v1` (public, archived) |
+|---|---|---|---|
+| What it is | Canonical Rust workspace (8 crates) | Runnable Windows voice Jarvis: Python app + embedded Rust crates copy | First small Python voice assistant |
+| Files / lines | **Not measurable today (403)**; Hub's deleted copy had 74 Rust files / 8 crates | 1,686 files; Python 410 files ~136k lines; Rust 89 files ~19k lines (crates 17.6k + native) | 35 files; 18 Python modules |
+| Runnable Jarvis | No evidence of Python UI/voice app in Hub records (described as Rust workspace); **unverified — main uncertainty** | Yes: `main.py` (3,573 lines), PyQt HUD (`ui_hud.py`), `run.bat`/`run.ps1`, bounded `requirements.txt` | Yes historically (`run.bat`, `install.bat`), frozen Nov 2026 |
+| Local-model scan + switching | n/a (Rust cores; no detector recorded) | Partial: `core/local_detector.py` probes 6 loopback servers + Ollama/LM Studio/Jan disk; **no context-length field, no HF cache, no load verification; `local_models` plugin read-only** | none |
+| Low-context handling | `ultron-memory` is the bitemporal store design; no prompt budgeting recorded | Fixed 24,000-char carryover regardless of model (`core/conversation_context.py`) | none (persistent chat DB only) |
+| Computer control | `ultron-execution`/`ultron-cdp` crates (browser/CDP side) | `actions/computer_control.py` (858 lines pyautogui) + 32 more tools; new safety-gated loop in this PR | basic PC controls |
+| Tests / CI | Notion PIS-8 record (18–19 Dec): default-branch commit `d14e9e3…`, PR #4 open/unmerged then, its workflow run succeeded | 152 test modules; 8 workflows (`fast-checks`, `verify`, `install-check`, `native-build`, `rust`, …); Dec-05 measured review: ~1,737 tests, CI green, hardware paths untested | 1 test file |
+| Commits / activity | unknown (403); active in Dec per PIS-8 record | ~807 commits; last push 2026-12-20 | frozen 2026-11-09, archived |
+| Licence | unknown (403) | CC BY-NC 4.0 badge + third-party notices | unknown |
 
 ## Score against the current goals
 
-Goals: run Jarvis manually · private personal use · many smart features ·
-scan the computer for local models + switch · survive low-context local
-models · PAI alignment.
-
-| Goal | Hub | Ultron-Jarvis |
+| Goal | `ultron` | `Ultron-Jarvis` |
 |---|---|---|
-| Run Jarvis today | **Cannot** — no UI, voice, actions, or providers; library/CLI only | **Yes** — `run.bat`, live session, HUD |
-| Local-model scan | none | Partial: loopback servers + Ollama manifests/LM Studio/Jan disk; **no context-length field, no HF cache, no whole-disk bounded scan, no load verification** |
-| Model switching | none | Routing per purpose + voice switch (next request); consent-gated local fallback; `local_models` plugin is read-only and **cannot activate** a model |
-| Low-context handling | Synapse packets are token-budgeted (better design) | Fixed 24,000-char carryover regardless of model (`core/conversation_context.py`); memory trim deletes oldest at 200k chars |
-| Smart features | fleet/meta-tools | large existing surface (routing, self-healing, computer control) |
-| PAI PIS-9 (one canonical authority) | Designed as the authority (grants/security stores) | Competing stores exist here too: `core/policy.py`, `secret_store.py`, `ultron-authority` crate |
+| Run Jarvis manually | Cannot be shown to run Jarvis (Rust workspace per all Hub records) | **Yes, today** |
+| Scan computer for local models + switch | No | Partially built; this PR's `model_discovery.py` closes the gaps (GGUF context, HF homes, bounded whole-disk scan, load verification, between-task switching) |
+| Survive low-context models | Memory-store design only | Weak today (fixed carryover); this PR's `context_manager.py` is the fix, portable in |
+| Smart features breadth | Depth in cores (supervisor, memory, authority, IPC) | Breadth in product (voice, HUD, routing, 33 actions, plugins, self-healing) |
+| Single-source-of-truth (PAI PIS-9) | **Canonical by owner's own Dec-16 decision** | Holds a possibly-diverged copy of the canonical crates |
 
 ## Recommendation
 
-**Keep `Ultron-Jarvis` as the single private repo. Retire Hub after porting.**
+**Keep `Ultron-Jarvis` as the one private keeper — but only after a
+crate-by-crate diff against canonical `ultron`. Retire `ultron` after
+that diff (archive, never delete).**
 
-Why: the owner's immediate goal is *running Jarvis*. Hub cannot do that at
-all, and making it the keeper means moving the entire Jarvis product
-(136k lines + Rust workspace) into it — reversing Hub PRs #53/#57 and
-maximally risking breakage. The reverse direction is small and already
-partly done: the shared `python/ultron_workers/` layout is identical in
-both repos, so portable single-file modules drop in unchanged.
+Why Jarvis wins despite `ultron` being canonical for Rust:
 
-Where Hub genuinely wins (context packets, authority design, fleet
-registry), the port list below carries those pieces over instead of
-keeping a second live repo — which is also exactly what PAI PIS-9 demands
-(one canonical authority, no second store).
+1. The owner's goal is *running Jarvis*. Only Ultron-Jarvis can do that;
+   choosing `ultron` strands the entire Python product (136k lines)
+   unless `ultron` secretly contains it too — unverifiable today, and
+   every Hub record describes `ultron` as the Rust workspace.
+2. Jarvis already embeds the Rust workspace, so "keep Jarvis" loses no
+   Rust *capability* — it only risks losing canonical-only *fixes*.
+   That risk is bounded and checkable: diff the 8 crates (and `native/`)
+   against `ultron`, fold in anything canonical-only (including whatever
+   PR #4 carried), then archive `ultron`.
+3. This reverses the Dec-16 Hub decision (canonical = `ultron`) purely
+   because the keeper question changed: one-repo personal use means the
+   product repo absorbs the core repo, with the diff as the safeguard.
+   If the diff shows `ultron` has substantially newer core work,
+   flip the order: merge Jarvis's Python product *into* `ultron`
+   instead and keep that as keeper. The diff decides; guesses don't.
 
-### What happens to the other repo (Hub)
+### Fate of the other repo
 
-1. **Do not delete.** Archive (read-only) once the port checklist is done;
-   frozen history and the fleet registry stay available for reference.
-2. Until then Hub stays public-but-frozen-in-practice: no new features
-   land there except ports *out*.
-3. If a public edition is wanted later, it is made as a clean copy from
-   the archived Hub at that time — not by keeping two live repos now.
+- `ultron`: archive read-only after the crate diff + fold-in. No
+  deletion — it is the canonical history of the cores.
+- `JARVIS-v1`: already archived; leave as-is (optionally flip private
+  alongside the keeper for tidiness — cosmetic, low priority).
+- Nothing is flipped, archived, or deleted until the owner approves
+  this recommendation and access to `ultron` is granted for the diff.
 
-### Port checklist (Hub → Ultron-Jarvis), in order
+### Immediate checklist
 
-1. `python/ultron_workers/computer_use.py` + tests, `docs/COMPUTER_USE.md`
-   (already written here; identical destination layout in Jarvis).
-2. `python/ultron_workers/model_discovery.py` — adds GGUF `context_length`
-   extraction, HF/generic homes, bounded whole-disk scan with honest
-   truncation reporting, load verification, and between-task switch
-   governance. Port step: add `context_tokens` to Jarvis
-   `LocalModelInfo` and read it in `_scan_gguf_folder`.
-3. `python/ultron_workers/context_manager.py` — replaces the fixed
-   24,000-char carryover: budget derived from the detected model's
-   context, protected system/goal text never trimmed, summarise/drop
-   ladder fully counted, task-split handoff. Port step: use
-   `build_carryover(turns, model.context_tokens)` in session changes.
-4. `python/ultron_workers/emergencies.py` — 24-entry emergency catalogue
-   + deterministic supervisor decisions + circuit breaker. Port step:
-   call `evaluate(HealthSignals(...))` from the supervisor/heartbeat loop;
-   recurring autonomy remains gated per PIS-10 until fault-injection
-   tests pass against live models.
-5. Synapse essence: provenance/budget/redaction rules from
-   `src/odp_core/synapse/packet.py` into Jarvis memory recall. The
-   context-gateway acceptance criteria (freshness/expiry, supersession,
-   negative knowledge, retrieval-failure behaviour, precision/recall
-   gold set) are **not yet implemented anywhere** — tracked there, not
-   claimed here.
-6. Authority decision (PIS-9): pick Jarvis's `ultron-authority`/policy
-   stack *or* Hub's SQLite grant/approval store as the single canonical
-   authority, with scoped revocable grants, stable task IDs, idempotency,
-   and negative tests (spoofed actors, replayed tasks, prompt injection,
-   out-of-scope writes). No second store survives the port.
-7. Fleet registry snapshot: export `registry/` + `repos.toml` findings
-   into Jarvis `docs/` as a frozen inventory; stop `portfolio-sync`.
+1. Owner confirms the pair meant here is `ultron` vs `Ultron-Jarvis`
+   (not `JARVIS-v1`, included above only for completeness).
+2. Grant Arena GitHub access to `ultron` (403 today) — reconnect GitHub
+   in Arena including that repo.
+3. Re-run this comparison with verified `ultron` numbers; diff
+   `ultron/crates/*` + `native/` vs Ultron-Jarvis copies; check PR #4.
+4. Owner approval → make keeper private; fold canonical-only fixes in.
+5. Archive `ultron` (and confirm `JARVIS-v1` stays archived).
+6. Port this PR's modules into the keeper (identical `python/ultron_workers/`
+   layout): `computer_use.py`, `model_discovery.py` (add `context_tokens`
+   to Jarvis `LocalModelInfo`), `context_manager.py` (replace fixed
+   carryover via `build_carryover(turns, model.context_tokens)`),
+   `emergencies.py` (supervisor ladder; PIS-10 autonomy stays gated).
 
-### PAI fit (Notion: PIS-9, PIS-10, context gateway)
+## PAI fit
 
-- **PIS-9** (unify task/grant/approval/audit authority; approval required;
-  not started): the keeper choice above is the prerequisite decision.
-  This PR creates **no new store** — the three new modules are stateless
-  libraries — so it does not add a competing authority.
-- **PIS-10** (event-driven execution/recovery; only after context-gateway
-  and control-plane foundations pass; fault-injection before recurring
-  autonomy): `emergencies.py` supplies the decision ladder such a loop
-  needs, but recurring autonomous execution is **not** enabled by it.
-- **Context gateway** (task-scoped Notion retrieval, provenance, freshness,
-  supersession, negative knowledge, measured precision@k/recall@k):
-  `context_manager.py` covers the local-model consumption side (budget,
-  protected text, counted compaction, split handoff). Retrieval-side
-  criteria remain open work listed in port step 5.
-
-## Manual Jarvis run — readiness checklist (owner, on Windows)
-
-Verified in Ultron-Jarvis `main`: `run.bat` exists, `core/launch_guard.py`
-refuses unpackable starts in words, providers are lazy-imported, and
-`custom_jarvis/local_fallback.py` is consent-gated (`local_fallback_consent`
-in `config/api_keys.json`, never written by code). Before the first manual
-run: install with `python setup.py` / `run.bat` path per its README,
-confirm Python 3.11–3.13, place keys only in the untracked config the app
-expects, and start with cloud quota healthy. Local-model trial order:
-(1) ask Jarvis for the local-model inventory, (2) verify one small Ollama
-model answers, (3) only then try local fallback with consent enabled.
-Note: the new discovery/context modules are not wired into Jarvis yet —
-port steps 2–4 above are the wiring; until then Jarvis's own detector and
-its fixed-size carryover are what run, with the low-context caveat above.
+- **PIS-9** (one canonical authority, no second store): a copied Rust
+  workspace inside Jarvis *is* a second source of truth today; the
+  diff-and-archive steps are exactly the unification PIS-9 asks for,
+  with the keeper's authority stack (crates + `core/policy.py`) as the
+  single survivor. This PR adds no store — stateless modules only.
+- **PIS-10** (event loop after foundations; fault-injection before
+  autonomy): unchanged — `emergencies.py` is the decision design, not
+  enabled autonomy.
+- **Context gateway**: retrieval-side criteria (freshness, supersession,
+  negative knowledge, measured precision/recall) remain open work;
+  `context_manager.py` covers the consumption side only.
 
 ## Risks and honest limits
 
-- Jarvis is large and fast-moving (807 commits, ~136k Python lines):
-  private use removes public-contribution pressure but not sprawl; the
-  port-into-Jarvis route should add modules without new parallel systems.
-- Hub's fleet workflows (`remote-dispatch`, `repo-lifecycle`) operate on
-  other repos from Hub; archiving Hub stops that automation — decide
-  whether any of it must move before archiving.
-- Licence mismatch to resolve before any future public copy: Hub has no
-  licence file; Jarvis is CC BY-NC 4.0 (non-commercial) — a later public
-  edition cannot silently relicense either.
-- Nothing in this change flips visibility, archives either repo, or
-  touches Ultron-Jarvis itself. Those are owner-approved follow-ups.
+- `ultron` numbers above are from Hub records, not inspection — the
+  "Rust-only" description could be incomplete (label `tier-2-mono`
+  hints at more). The recommendation explicitly branches on the diff.
+- Embedded-crate divergence is assumed possible, not proven — Jarvis's
+  copy may be identical and newer. The diff settles it.
+- Licence mismatch for any future public copy: Jarvis is CC BY-NC 4.0;
+  `ultron`'s licence is unknown until access is granted.
+- No visibility, archive, or merge action has been taken on any repo.
