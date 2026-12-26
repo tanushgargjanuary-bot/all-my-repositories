@@ -110,8 +110,17 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_rust_scanner.py' -v
       - name: Test and build the std-only math-hunter engine
         run: |
-          cargo test --manifest-path crates/math-hunter/Cargo.toml
-          cargo build --release --manifest-path crates/math-hunter/Cargo.toml
+          set +e
+          cargo test --manifest-path crates/math-hunter/Cargo.toml > /tmp/mh-test.out 2>&1
+          rc1=$?
+          cargo build --release --manifest-path crates/math-hunter/Cargo.toml > /tmp/mh-build.out 2>&1
+          rc2=$?
+          set -e
+          if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+            echo "cargo test rc=$rc1, cargo build rc=$rc2"
+            grep -hE "^(error|test .* FAILED|failures:|---- .* stdout)" -A4 /tmp/mh-test.out /tmp/mh-build.out | head -60 | while IFS= read -r line; do echo "::error::MH ${line}"; done
+            exit 1
+          fi
       - name: Run math-hunter parity tests against the built binary
         env:
           PYTHONPATH: python:src
