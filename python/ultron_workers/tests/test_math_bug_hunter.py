@@ -8,7 +8,6 @@ the generic shrinker, and mutant-killing. These tests pin that machinery.
 from __future__ import annotations
 
 import importlib.util
-import itertools
 import math
 import random
 import sys
@@ -37,7 +36,7 @@ class MiningTests(unittest.TestCase):
         self.assertIn(1200, H.mine_constants(H.CM))
         self.assertIn(0.8, H.mine_constants(H.EM))
         self.assertIn(2.2, H.mine_constants(H.MD))
-        self.assertEqual(sum(len(v) for v in H.MINED.values()), 75)
+        self.assertEqual(sum(len(v) for v in H.MINED.values()), 76)
 
 
 class BoundaryPoolTests(unittest.TestCase):

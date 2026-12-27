@@ -198,7 +198,7 @@ class PolicyGate:
             return GateDecision("allow", f"non_mutating_{action.kind}")
         if self.mode == "read_only":
             return GateDecision("block", "read_only_mode")
-        lowered_keys = {key.casefold() for key in action.keys if isinstance(key, str)}
+        lowered_keys = {key.strip().casefold() for key in action.keys if isinstance(key, str)}
         sensitive = (
             not isinstance(action.category, str)
             or action.category in SENSITIVE_CATEGORIES

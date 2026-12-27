@@ -534,19 +534,33 @@ def cover(dim_values, rng: random.Random, t=None):
 # Spec oracles (the irreducible human input: documented contracts)
 # ===========================================================================
 
+def _ladder_measurements(s):
+    context_ratio = s.context_ratio
+    if isinstance(context_ratio, float) and math.isnan(context_ratio):
+        context_ratio = 1.0 if s.context_known else 0.0
+    free_disk_gb = s.free_disk_gb
+    if isinstance(free_disk_gb, float) and math.isnan(free_disk_gb):
+        free_disk_gb = 0.0
+    free_ram_gb = s.free_ram_gb
+    if isinstance(free_ram_gb, float) and math.isnan(free_ram_gb):
+        free_ram_gb = 0.0
+    return context_ratio, free_disk_gb, free_ram_gb
+
+
 def ref_ladder_kind(s, loop_threshold: int, failure_limit: int) -> str:
     """evaluate()'s documented precedence, transcribed as the oracle."""
+    context_ratio, free_disk_gb, free_ram_gb = _ladder_measurements(s)
     if s.user_interrupted:
         return "safe_stop"
     if s.repeated_actions >= loop_threshold:
         return "pause_and_ask_user"
     if s.consecutive_failures >= failure_limit:
         return "safe_stop"
-    if s.protected_overflow or s.context_ratio >= 1.0:
+    if s.protected_overflow or context_ratio >= 1.0:
         return "split_task"
     if not s.context_known:
         return "pause_and_ask_user"
-    if s.context_ratio >= 0.8:
+    if context_ratio >= 0.8:
         return "compact_context"
     if s.side_effect_unknown:
         return "pause_and_ask_user"
@@ -558,9 +572,9 @@ def ref_ladder_kind(s, loop_threshold: int, failure_limit: int) -> str:
         return "restart_model"
     if s.consecutive_failures >= 2:
         return "restart_model"
-    if s.free_disk_gb < 1.0:
+    if free_disk_gb < 1.0:
         return "pause_and_ask_user"
-    if s.free_ram_gb < 0.5:
+    if free_ram_gb < 0.5:
         return "pause_and_ask_user"
     return "continue"
 
@@ -576,7 +590,7 @@ def ref_gate(kind, category, mode, keys) -> str:
     sensitive = (
         not isinstance(category, str)
         or category in CU.SENSITIVE_CATEGORIES
-        or any(isinstance(k, str) and k.casefold() in {"delete", "backspace"} for k in keys)
+        or any(isinstance(k, str) and k.strip().casefold() in {"delete", "backspace"} for k in keys)
         or any(not isinstance(k, str) for k in keys))
     return "review" if sensitive else "allow"
 

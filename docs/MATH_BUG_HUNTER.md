@@ -23,7 +23,7 @@
 
 | Technique | What it does | Why guessing loses |
 |---|---|---|
-| **AST constant mining** | Extracts all 75 numeric literals from the 4 modules; domains are built as `c−1, c, c+1` (or `nextafter` for floats) around each | Boundaries come from the code, incl. ones nobody remembers (2.2 GB tier steps, 240-char caps, 0.8 ratios) |
+| **AST constant mining** | Extracts all 76 numeric literals from the 4 modules; domains are built as `c−1, c, c+1` (or `nextafter` for floats) around each | Boundaries come from the code, incl. ones nobody remembers (2.2 GB tier steps, 240-char caps, 0.8 ratios) |
 | **Covering arrays** | Greedy t-way covering arrays (t=2 default, `--t-way 3|4` with the Rust core): the ledger reports tuples covered / tuples possible, **recounted from the returned rows every run** | Hand tests sample pairs accidentally; this proves none are missed — and a lying ledger is impossible (see self-audit) |
 | **Exhaustive domains** | Full boolean space × boundary numerics (emergency ladder), full gate truth table, every x∈[0,1000] for pixels, **every truncation offset** of generated GGUF blobs | Removes whole bug classes (threshold flips, prefix crashes) by enumeration |
 | **State-graph exploration** | BFS computes the reachable transition graph of CircuitBreaker / ModelSwitcher from a reference model; every transition is replayed on the real object (64/64 switcher transitions, both breaker limits) | Sequence guessing can't prove state coverage; BFS can |

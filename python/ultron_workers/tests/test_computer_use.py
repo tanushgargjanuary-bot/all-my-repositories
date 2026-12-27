@@ -15,6 +15,7 @@ from unittest import mock
 
 from ultron_workers import computer_use
 from ultron_workers.computer_use import (
+    Action,
     ComputerUseError,
     ComputerUseSession,
     ExecutionInterrupted,
@@ -153,6 +154,14 @@ class GateAndSessionTests(unittest.TestCase):
         self.assertEqual(result.outcome, "blocked")
         self.assertEqual(executor.executed, [])
         self.assertEqual(seen[0][1], "delete")
+
+    def test_whitespace_padded_sensitive_keys_require_review(self):
+        gate = PolicyGate(mode="supervised")
+        for keys in [(" delete ",), ("DELETE ",), (" backspace",)]:
+            decision = gate.decide(Action(kind="key", keys=keys, category="general"))
+            self.assertEqual(decision.verdict, "review", keys)
+        allowed = gate.decide(Action(kind="key", keys=("a",), category="general"))
+        self.assertEqual(allowed.verdict, "allow")
 
     def test_sensitive_action_approved_executes(self):
         session, _, _, executor = make_session(
