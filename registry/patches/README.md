@@ -13,7 +13,7 @@ repo). They are not applied automatically.
 offline gate x2, rust test/format/clippy, browser x2; CodeFactor and
 Kilo were non-required advisories).
 **Base (this patch file):** `main` at `1d49117` (2026-12-27)
-**Size:** 25 files, +2,188/−154 — post-merge delta only (see below)
+**Size:** 28 files, +2,701/−155 — post-merge delta only (see below)
 
 ### What the integration did (now on Jarvis `main`)
 
@@ -119,6 +119,20 @@ python tools/math_bug_hunter.py --scale quick
   PyQt6-import subprocess test). Re-verified after regenerating this
   patch on a fresh clone (metacog 76 OK, workers 179 OK, hunter quick
   PASS, fast gate PASS).
+- 2026-12-27 (paste-any-key): `providers/key_detect.py` — one setup
+  field for every machine: paste any API key, the platform is
+  recognised from the key's format (offline, no probe call), selected
+  in the service combo with its address filled, and the key placed in
+  that platform's field. Gemini → Live-brain field; distinctive
+  prefixes (Groq `gsk_`, OpenRouter, xAI, Cerebras, OpenAI project)
+  certain; shared shapes (DeepSeek `sk-`+hex, Together 64-hex,
+  MiniMax JWT) likely; bare 32-hex ambiguous (Mistral vs ElevenLabs
+  voice) and never guessed; Anthropic/Hugging Face detected but
+  reported as no-preset-here instead of mis-slotted. Potato-PC route:
+  a cloud key needs no local model download to run. Tests: detector
+  14 OK; overlay Qt glue test (runs where Qt loads); fresh-clone
+  verify — clean apply, `fast_verify` 12/12, hunter quick PASS
+  43,396/0, health+proto 26 OK, metacog 76 OK.
 - 2026-12-27 (overlooked depths): patch regenerated (25 files,
   +2,188/−154 vs `1d49117`) and fresh-clone verified — clean apply,
   workers suite 182 OK (skipped=1, now incl. 3 proto-parity tests),
