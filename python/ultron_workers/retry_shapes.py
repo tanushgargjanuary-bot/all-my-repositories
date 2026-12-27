@@ -80,6 +80,20 @@ _UNKNOWN_SHAPE = (2, 0.5, 2.0, True,
                   "unknown error class; one conservative bounded retry, then stop")
 
 
+# Caller-facing aliases normalised before lookup, so passing a raw HTTP
+# status ("404", "http_503") classifies like the named kind instead of
+# falling into the conservative unknown bucket and retrying pointlessly.
+_ERROR_ALIASES: dict[str, str] = {
+    "401": "auth", "403": "auth", "unauthorized": "auth", "forbidden": "auth",
+    "404": "not_found",
+    "400": "invalid_request", "422": "invalid_request",
+    "bad_request": "invalid_request", "validation": "invalid_request",
+    "429": "rate_limit",
+    "500": "server_error", "502": "server_error", "503": "server_error",
+    "408": "timeout", "504": "timeout", "timed_out": "timeout",
+}
+
+
 def compile_retry_shape(error_kind: str, *, attempt: int = 0) -> RetryShape:
     """Compile the retry policy for ``error_kind`` at 0-based ``attempt``.
 
@@ -88,6 +102,9 @@ def compile_retry_shape(error_kind: str, *, attempt: int = 0) -> RetryShape:
     and says so — callers never need their own loop guard.
     """
     kind = str(error_kind or "").strip().lower()
+    if kind.startswith("http_"):
+        kind = kind[5:]
+    kind = _ERROR_ALIASES.get(kind, kind)
     if kind in _NEVER_RETRY:
         action, reason = _NEVER_RETRY[kind]
         return RetryShape(action=action, max_attempts=0, base_delay_s=0.0,

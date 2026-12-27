@@ -117,6 +117,19 @@ class TaxonomyDriftTests(unittest.TestCase):
         self.assertNotIn("events.OR", subjects)
         self.assertNotIn("events.AND", subjects)
 
+    def test_storage_only_table_is_one_info_not_column_warnings(self) -> None:
+        sql = (SQL_CLEAN +
+               "CREATE TABLE beliefs (\n"
+               "  id INTEGER PRIMARY KEY,\n"
+               "  confidence REAL NOT NULL,\n"
+               "  state TEXT NOT NULL\n"
+               ");\n")
+        findings = td.diff_schemas(td.parse_proto(PROTO_CLEAN), td.parse_sql(sql))
+        infos = [f for f in findings if f.kind == "storage_only_table"]
+        self.assertEqual([f.subject for f in infos], ["beliefs"])
+        self.assertEqual(infos[0].severity, "info")
+        self.assertEqual([f for f in findings if f.subject.startswith("beliefs.")], [])
+
     def test_cli_exit_codes(self) -> None:
         tool = ROOT / "tools" / "taxonomy_drift.py"
         with tempfile.TemporaryDirectory() as tmp:

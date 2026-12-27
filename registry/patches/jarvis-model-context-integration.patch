@@ -856,10 +856,10 @@ index 2354612..72c3be6 100644
                          ("ram_pressure", "memory_contention_two_models"))
 diff --git a/python/ultron_workers/health_check.py b/python/ultron_workers/health_check.py
 new file mode 100644
-index 0000000..3a7c37d
+index 0000000..531b14f
 --- /dev/null
 +++ b/python/ultron_workers/health_check.py
-@@ -0,0 +1,1146 @@
+@@ -0,0 +1,1162 @@
 +"""Predetermined 'is Ultron actually working on this machine?' checks — v2.
 +
 +Deliberately thorough, still disciplined. One fixed registry of checks
@@ -1832,10 +1832,14 @@ index 0000000..3a7c37d
 +
 +    ``fail`` when anything failed; ``partial`` when nothing failed but the
 +    evidence is incomplete — a CRITICAL check did not pass (skipped or
-+    warned), any check warned, or nothing ran at all; ``pass`` otherwise.
++    warned), any CRITICAL/STANDARD check warned, no CRITICAL check was
++    evidenced at all, or nothing ran at all; ``pass`` otherwise.
 +    Optional STANDARD/INFO skips (no camera on a headless box) stay ``pass``
 +    so partial keeps meaning "look closer", not "everything is always
-+    partial". The legacy ``summary()`` shape is unchanged; the verdict is
++    partial". A run with no CRITICAL result at all (e.g. an ``--only``
++    subset) is likewise partial: nothing critical was evidenced, whatever
++    the present checks say — an all-standard pass must not read as a
++    healthy system (regressive-audit finding, 2026-12-27). The legacy ``summary()`` shape is unchanged; the verdict is
 +    carried here so existing consumers are not silently re-typed.
 +    """
 +    counts = summary(results)
@@ -1843,16 +1847,28 @@ index 0000000..3a7c37d
 +        result.name for result in results
 +        if result.tier is Tier.CRITICAL and result.status is not Status.PASS
 +    ]
++    present = {result.name for result in results}
++    # INFO-tier warns are tallied but do not by themselves force partial:
++    # an INFO warn (e.g. fd_limit on a constrained host) is chronic there
++    # and would cry partial forever (regressive-audit tuning, 2026-12-27).
++    warn_partial = any(
++        result.status is Status.WARN and result.tier is not Tier.INFO
++        for result in results)
++    critical_absent = [
++        spec.name for spec in CHECKS
++        if spec.tier is Tier.CRITICAL and spec.name not in present
++    ]
 +    if counts[Status.FAIL.value]:
 +        verdict = "fail"
-+    elif not results or critical_not_pass or counts[Status.WARN.value]:
++    elif not results or critical_not_pass or critical_absent or warn_partial:
 +        verdict = "partial"
 +    else:
 +        verdict = "pass"
 +    return {"verdict": verdict, "pass": counts[Status.PASS.value],
 +            "fail": counts[Status.FAIL.value], "skip": counts[Status.SKIP.value],
 +            "warn": counts[Status.WARN.value],
-+            "critical_not_pass": critical_not_pass}
++            "critical_not_pass": critical_not_pass,
++            "critical_absent": critical_absent}
 +
 +
 +def overall_verdict(results: list[CheckResult]) -> str:
@@ -2008,10 +2024,10 @@ index 0000000..3a7c37d
 +    raise SystemExit(main())
 diff --git a/python/ultron_workers/inference.py b/python/ultron_workers/inference.py
 new file mode 100644
-index 0000000..fd46979
+index 0000000..152d4e6
 --- /dev/null
 +++ b/python/ultron_workers/inference.py
-@@ -0,0 +1,397 @@
+@@ -0,0 +1,469 @@
 +"""Symbolic inference engine: predeterministic reasoning over typed facts.
 +
 +This is the L1 layer of the design in ``docs/INFERENCE_NEED.md``: the
@@ -2039,6 +2055,14 @@ index 0000000..fd46979
 +- Budgets are hard: exceeding ``max_rounds``/``max_steps``/``max_facts``
 +  stops inference and marks the result ``truncated``; a partial round is
 +  discarded rather than half-applied, so verdicts stay honest.
++  ``max_steps`` counts candidate examinations during joins.
++
++Evaluation is semi-naive: each round only joins combinations involving
++at least one fact derived in the previous round (seeds count as round
++zero). The fixpoint is identical to naive re-derivation, but deep
++chains cost roughly one join sweep per hop instead of re-scanning the
++whole fact base every round — the regressive-audit probe measured a
++400-hop chain at 18.5 s naive versus milliseconds semi-naive.
 +
 +``assess_need`` implements the need contract from INFERENCE_NEED.md:
 +contradiction and consequential ambiguity go to a human, coverage gaps
@@ -2196,7 +2220,7 @@ index 0000000..fd46979
 +
 +
 +class InferenceEngine:
-+    """Bounded forward chaining over Horn rules (see module docstring)."""
++    """Bounded semi-naive forward chaining over Horn rules (see module docstring)."""
 +
 +    def __init__(self, rules: Iterable[Rule], *, max_rounds: int = 32,
 +                 max_facts: int = 10_000, max_steps: int = 200_000) -> None:
@@ -2222,25 +2246,24 @@ index 0000000..fd46979
 +                by_key[fact.key] = fact
 +                facts[facts.index(existing)] = fact
 +        proofs: dict[FactKey, ProofStep] = {}
-+        steps = 0
++        steps_box = [0]
 +        truncated = False
 +        rounds_run = 0
++        delta: list[Fact] = list(facts)  # seeds are the round-zero delta
 +        try:
 +            for round_no in range(self.max_rounds):
 +                rounds_run = round_no + 1
-+                if len(facts) >= self.max_facts and round_no > 0:
-+                    truncated = True
-+                    break
-+                index: dict[tuple[str, bool], list[Fact]] = {}
++                full_index: dict[tuple[str, bool], list[Fact]] = {}
 +                for fact in facts:
-+                    index.setdefault((fact.predicate, fact.negated), []).append(fact)
++                    full_index.setdefault((fact.predicate, fact.negated), []).append(fact)
++                delta_index: dict[tuple[str, bool], list[Fact]] = {}
++                for fact in delta:
++                    delta_index.setdefault((fact.predicate, fact.negated), []).append(fact)
 +                queued: list[tuple[Fact, ProofStep]] = []
 +                queued_keys: set[FactKey] = set()
 +                for rule in self.rules:
-+                    for bindings, antecedents in self._join(rule.body, index):
-+                        steps += 1
-+                        if steps > self.max_steps:
-+                            raise _BudgetExceeded
++                    for bindings, antecedents in self._rule_derivations(
++                            rule, full_index, delta_index, steps_box):
 +                        head_args = _instantiate(rule.head_args, bindings)
 +                        if head_args is None:
 +                            continue
@@ -2260,10 +2283,12 @@ index 0000000..fd46979
 +                        queued_keys.add(head_key)
 +                if not queued:
 +                    break
++                delta = []
 +                for derived, step in queued:
 +                    by_key[derived.key] = derived
 +                    facts.append(derived)
 +                    proofs[derived.key] = step
++                    delta.append(derived)
 +            else:
 +                truncated = bool(self.rules) and rounds_run >= self.max_rounds
 +        except _BudgetExceeded:
@@ -2276,21 +2301,83 @@ index 0000000..fd46979
 +        )
 +        return InferenceResult(facts=tuple(facts), proofs=proofs,
 +                               rounds_run=rounds_run, truncated=truncated,
-+                               steps_used=steps, conflicts=conflicts)
++                               steps_used=steps_box[0], conflicts=conflicts)
 +
-+    def _join(self, body: tuple[AtomSpec, ...],
-+              index: dict[tuple[str, bool], list[Fact]]):
-+        """Yield (bindings, antecedents) for every match of the whole body."""
-+        def rec(position: int, bindings: dict[str, str], chosen: list[Fact]):
-+            if position == len(body):
-+                yield dict(bindings), tuple(chosen)
++    def _rule_derivations(self, rule: Rule,
++                          full_index: dict[tuple[str, bool], list[Fact]],
++                          delta_index: dict[tuple[str, bool], list[Fact]],
++                          steps_box: list[int]):
++        """All (bindings, antecedents) for one rule this round, semi-naive.
++
++        Each focus position joins against the previous round's delta while
++        the other positions range over the full snapshot — every derivable
++        fact is found (a derivation using only older facts was found in an
++        earlier round), and combinations of two delta facts are simply
++        found twice and de-duplicated by the caller.
++        """
++        if not rule.body:
++            yield {}, ()
++            return
++        for focus in range(len(rule.body)):
++            lists = []
++            for position, (predicate, _template, negated) in enumerate(rule.body):
++                source = delta_index if position == focus else full_index
++                lists.append(source.get((predicate, negated), ()))
++            yield from self._join(rule.body, lists, steps_box)
++
++    def _join(self, body: tuple[AtomSpec, ...], lists: list[tuple[Fact, ...]],
++              steps_box: list[int]):
++        """Yield (bindings, antecedents) per match; counts candidate examinations.
++
++        Join order is dynamic: at each step the remaining atom with the
++        fewest candidates given current bindings goes next, and atoms
++        whose arguments are fully bound resolve by exact-args dict lookup
++        instead of a list scan. Without this, a chain rule such as
++        ``reach($y) :- edge($x, $y), reach($x)`` re-scans every edge fact
++        on every hop (the regressive audit measured 18.5 s at 400 hops
++        naive, and budget-truncation with plain semi-naive); with bound
++        indexing each hop examines O(1) candidates. Antecedents are
++        yielded in body order regardless of evaluation order.
++        """
++        by_args: list[dict[tuple[str, ...], list[Fact]]] = []
++        for candidates in lists:
++            index: dict[tuple[str, ...], list[Fact]] = {}
++            for fact in candidates:
++                index.setdefault(fact.args, []).append(fact)
++            by_args.append(index)
++
++        def candidates_for(position: int, bindings: dict[str, str]) -> tuple[Fact, ...]:
++            template = body[position][1]
++            resolved: list[str] = []
++            for term in template:
++                if term.startswith("$") and len(term) > 1:
++                    bound = bindings.get(term)
++                    if bound is None:
++                        return lists[position]
++                    resolved.append(bound)
++                else:
++                    resolved.append(term)
++            return tuple(by_args[position].get(tuple(resolved), ()))
++
++        def rec(remaining: tuple[int, ...], bindings: dict[str, str],
++                chosen: dict[int, Fact]):
++            if not remaining:
++                yield dict(bindings), tuple(chosen[i] for i in range(len(body)))
 +                return
-+            predicate, template, negated = body[position]
-+            for fact in index.get((predicate, negated), ()):
++            position = min(
++                remaining,
++                key=lambda pos: (len(candidates_for(pos, bindings)), pos))
++            rest = tuple(pos for pos in remaining if pos != position)
++            template = body[position][1]
++            for fact in candidates_for(position, bindings):
++                steps_box[0] += 1
++                if steps_box[0] > self.max_steps:
++                    raise _BudgetExceeded
 +                merged = _unify(template, fact.args, bindings)
 +                if merged is not None:
-+                    yield from rec(position + 1, merged, [*chosen, fact])
-+        yield from rec(0, {}, [])
++                    yield from rec(rest, merged, {**chosen, position: fact})
++
++        yield from rec(tuple(range(len(body))), {}, {})
 +
 +
 +@dataclass(frozen=True)
@@ -2361,13 +2448,14 @@ index 0000000..fd46979
 +                            f"ambiguity: {len(distinct)} competing conclusions within "
 +                            f"margin {margin:.2f} (< {AMBIGUITY_MARGIN:.2f}) at tier T{tier}")
 +    if verdict == "unknown":
++        prefix = ("inference truncated by budget; " if result.truncated else "")
 +        if tier >= 4:
 +            return assessed(True, "human_required",
-+                            "coverage gap at T4: no derivation available; an LLM may "
-+                            "inform the human but must not decide")
++                            prefix + "coverage gap at T4: no derivation available; an LLM "
++                            "may inform the human but must not decide")
 +        return assessed(True, "llm_backup",
-+                        "coverage gap: goal is unknown from current facts and rules; "
-+                        "a proposer may supply candidate knowledge or interpretation")
++                        prefix + "coverage gap: goal is unknown from current facts and "
++                        "rules; a proposer may supply candidate knowledge or interpretation")
 +    assert confidence is not None  # proved/refuted always carry a fact
 +    if confidence < required:
 +        route = "human_required" if tier >= 3 else "llm_backup"
@@ -2639,10 +2727,10 @@ index 9cb71f9..3c44e8a 100644
  # @@protoc_insertion_point(module_scope)
 diff --git a/python/ultron_workers/retry_shapes.py b/python/ultron_workers/retry_shapes.py
 new file mode 100644
-index 0000000..ac41f91
+index 0000000..81ddf4d
 --- /dev/null
 +++ b/python/ultron_workers/retry_shapes.py
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,149 @@
 +"""Retry-shape compiler: error class in, deterministic retry policy out.
 +
 +Retries are where assistants quietly burn money, hammer rate limits, and
@@ -2725,6 +2813,20 @@ index 0000000..ac41f91
 +                  "unknown error class; one conservative bounded retry, then stop")
 +
 +
++# Caller-facing aliases normalised before lookup, so passing a raw HTTP
++# status ("404", "http_503") classifies like the named kind instead of
++# falling into the conservative unknown bucket and retrying pointlessly.
++_ERROR_ALIASES: dict[str, str] = {
++    "401": "auth", "403": "auth", "unauthorized": "auth", "forbidden": "auth",
++    "404": "not_found",
++    "400": "invalid_request", "422": "invalid_request",
++    "bad_request": "invalid_request", "validation": "invalid_request",
++    "429": "rate_limit",
++    "500": "server_error", "502": "server_error", "503": "server_error",
++    "408": "timeout", "504": "timeout", "timed_out": "timeout",
++}
++
++
 +def compile_retry_shape(error_kind: str, *, attempt: int = 0) -> RetryShape:
 +    """Compile the retry policy for ``error_kind`` at 0-based ``attempt``.
 +
@@ -2733,6 +2835,9 @@ index 0000000..ac41f91
 +    and says so — callers never need their own loop guard.
 +    """
 +    kind = str(error_kind or "").strip().lower()
++    if kind.startswith("http_"):
++        kind = kind[5:]
++    kind = _ERROR_ALIASES.get(kind, kind)
 +    if kind in _NEVER_RETRY:
 +        action, reason = _NEVER_RETRY[kind]
 +        return RetryShape(action=action, max_attempts=0, base_delay_s=0.0,
@@ -3385,10 +3490,10 @@ index 0000000..2f5d06f
 +    unittest.main()
 diff --git a/python/ultron_workers/tests/test_inference.py b/python/ultron_workers/tests/test_inference.py
 new file mode 100644
-index 0000000..88ad3d9
+index 0000000..216655f
 --- /dev/null
 +++ b/python/ultron_workers/tests/test_inference.py
-@@ -0,0 +1,220 @@
+@@ -0,0 +1,246 @@
 +"""Symbolic inference engine + need policy (docs/INFERENCE_NEED.md).
 +
 +Pins: chained derivation with proof traces, variable-binding consistency,
@@ -3506,6 +3611,32 @@ index 0000000..88ad3d9
 +        result = engine.infer(facts)
 +        self.assertTrue(result.truncated)
 +        self.assertGreater(result.steps_used, 2)
++
++    def test_deep_chain_completes_within_budget(self) -> None:
++        # Regression (regressive audit): naive fixpoint re-derivation made
++        # a 400-hop chain take 18.5 s. Semi-naive evaluation must complete
++        # deep chains with a small step count.
++        engine = InferenceEngine([
++            Rule("step", "reach", ("$y",),
++                 body=(atom("edge", "$x", "$y"), atom("reach", "$x"))),
++            Rule("base", "reach", ("$x",), body=(atom("start", "$x"),)),
++        ], max_rounds=500)
++        facts = [Fact("start", ("n0",))] + [
++            Fact("edge", (f"n{i}", f"n{i + 1}")) for i in range(150)]
++        result = engine.infer(facts)
++        self.assertEqual(result.verdict("reach", ("n150",)), "proved")
++        self.assertFalse(result.truncated)
++        self.assertLess(result.steps_used, 100_000)
++
++    def test_truncated_unknown_reason_names_truncation(self) -> None:
++        engine = InferenceEngine(
++            [Rule("c", "connected", ("$w",), body=(atom("link_up", "$w"),))],
++            max_steps=0)
++        result = engine.infer([Fact("link_up", ("wan",))])
++        self.assertTrue(result.truncated)
++        need = assess_need(result, "connected", ("wan",), tier=1)
++        self.assertEqual(need.route, "llm_backup")
++        self.assertIn("truncated", need.reasons[0])
 +
 +    def test_validation_guards(self) -> None:
 +        with self.assertRaises(ValueError):
@@ -3761,10 +3892,10 @@ index ba19036..7853bc1 100644
          return [
 diff --git a/python/ultron_workers/tests/test_partial_verdict.py b/python/ultron_workers/tests/test_partial_verdict.py
 new file mode 100644
-index 0000000..495129a
+index 0000000..6a1d454
 --- /dev/null
 +++ b/python/ultron_workers/tests/test_partial_verdict.py
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,103 @@
 +"""Partial-verdict states for the health check (fractal SYS2, batch D8).
 +
 +overall_verdict must name three honest states: pass (everything that ran
@@ -3792,14 +3923,22 @@ index 0000000..495129a
 +    return CheckResult(name=name, status=status, tier=tier)
 +
 +
++def _all_criticals_pass() -> list[CheckResult]:
++    # Every CRITICAL check in the registry, passing — a run that evidences
++    # less than this is (correctly, since the audit) only ever partial.
++    return [_result(name, Status.PASS, Tier.CRITICAL) for name in (
++        "python_version", "worker_imports", "loopback_roundtrip",
++        "ring_roundtrip", "audio_devices", "jarvis_tree")]
++
++
 +class PartialVerdictTests(unittest.TestCase):
 +    def test_all_pass_is_pass(self) -> None:
-+        results = [_result("a", Status.PASS, Tier.CRITICAL),
-+                   _result("b", Status.PASS)]
++        results = _all_criticals_pass() + [_result("b", Status.PASS)]
 +        self.assertEqual(overall_verdict(results), "pass")
 +        detail = verdict_detail(results)
 +        self.assertEqual(detail["verdict"], "pass")
 +        self.assertEqual(detail["critical_not_pass"], [])
++        self.assertEqual(detail["critical_absent"], [])
 +
 +    def test_any_fail_is_fail(self) -> None:
 +        results = [_result("a", Status.PASS, Tier.CRITICAL),
@@ -3820,12 +3959,27 @@ index 0000000..495129a
 +    def test_standard_skip_alone_stays_pass(self) -> None:
 +        # Optional STANDARD checks skipping (no camera on a headless box) must
 +        # not cry wolf: only criticals and warnings make a run partial.
-+        results = [_result("a", Status.PASS, Tier.CRITICAL),
-+                   _result("camera", Status.SKIP)]
++        results = _all_criticals_pass() + [_result("camera", Status.SKIP)]
 +        self.assertEqual(overall_verdict(results), "pass")
 +
 +    def test_empty_run_is_partial(self) -> None:
 +        self.assertEqual(overall_verdict([]), "partial")
++
++    def test_info_warn_alone_stays_pass(self) -> None:
++        # INFO warns are tallied, not verdict-forcing (fd_limit-style
++        # chronic warns must not cry partial on every run forever).
++        results = _all_criticals_pass() + [_result("fd_limit", Status.WARN, Tier.INFO)]
++        self.assertEqual(overall_verdict(results), "pass")
++        self.assertEqual(verdict_detail(results)["warn"], 1)
++
++    def test_absent_criticals_are_partial_not_pass(self) -> None:
++        # An --only subset (or any run that never evidenced a critical
++        # check) must not read as a healthy system.
++        results = [_result("camera", Status.PASS)]
++        self.assertEqual(overall_verdict(results), "partial")
++        absent = verdict_detail(results)["critical_absent"]
++        self.assertIn("python_version", absent)
++        self.assertIn("worker_imports", absent)
 +
 +    def test_detail_carries_recomputable_tallies(self) -> None:
 +        results = [_result("a", Status.PASS, Tier.CRITICAL),
@@ -4012,10 +4166,10 @@ index 724010f..0accc11 100644
 +    unittest.main()
 diff --git a/python/ultron_workers/tests/test_retry_shapes.py b/python/ultron_workers/tests/test_retry_shapes.py
 new file mode 100644
-index 0000000..a046bd7
+index 0000000..545b9a3
 --- /dev/null
 +++ b/python/ultron_workers/tests/test_retry_shapes.py
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,112 @@
 +"""Retry-shape compiler: class-driven shapes, exhaustion, cheap-first order.
 +
 +Every error class gets an exact-shape assertion; the never-retry classes
@@ -4073,6 +4227,16 @@ index 0000000..a046bd7
 +        self.assertIn("exhausted", shape.reason)
 +        self.assertFalse(should_retry(shape, 3))
 +        self.assertTrue(should_retry(compile_retry_shape("timeout", attempt=2), 2))
++
++    def test_http_status_aliases_classify_named(self) -> None:
++        # Regression (regressive audit): raw statuses must not fall into
++        # the unknown bucket and pointlessly retry a permanent failure.
++        self.assertEqual(compile_retry_shape("404").action, "give_up")
++        self.assertEqual(compile_retry_shape("http_404").action, "give_up")
++        self.assertEqual(compile_retry_shape("403").action, "fix_first")
++        self.assertEqual(compile_retry_shape("429").max_attempts, 2)
++        self.assertEqual(compile_retry_shape("http_503").action, "retry")
++        self.assertEqual(compile_retry_shape("validation").action, "fix_first")
 +
 +    def test_kind_normalisation_and_attempt_guard(self) -> None:
 +        self.assertEqual(compile_retry_shape("  TIMEOUT ").action, "retry")

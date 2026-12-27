@@ -25,6 +25,14 @@ Deliberate fragment limits (the efficiency contract):
 - Budgets are hard: exceeding ``max_rounds``/``max_steps``/``max_facts``
   stops inference and marks the result ``truncated``; a partial round is
   discarded rather than half-applied, so verdicts stay honest.
+  ``max_steps`` counts candidate examinations during joins.
+
+Evaluation is semi-naive: each round only joins combinations involving
+at least one fact derived in the previous round (seeds count as round
+zero). The fixpoint is identical to naive re-derivation, but deep
+chains cost roughly one join sweep per hop instead of re-scanning the
+whole fact base every round — the regressive-audit probe measured a
+400-hop chain at 18.5 s naive versus milliseconds semi-naive.
 
 ``assess_need`` implements the need contract from INFERENCE_NEED.md:
 contradiction and consequential ambiguity go to a human, coverage gaps
@@ -182,7 +190,7 @@ def _instantiate(template: tuple[str, ...], bindings: dict[str, str]) -> tuple[s
 
 
 class InferenceEngine:
-    """Bounded forward chaining over Horn rules (see module docstring)."""
+    """Bounded semi-naive forward chaining over Horn rules (see module docstring)."""
 
     def __init__(self, rules: Iterable[Rule], *, max_rounds: int = 32,
                  max_facts: int = 10_000, max_steps: int = 200_000) -> None:
@@ -208,25 +216,24 @@ class InferenceEngine:
                 by_key[fact.key] = fact
                 facts[facts.index(existing)] = fact
         proofs: dict[FactKey, ProofStep] = {}
-        steps = 0
+        steps_box = [0]
         truncated = False
         rounds_run = 0
+        delta: list[Fact] = list(facts)  # seeds are the round-zero delta
         try:
             for round_no in range(self.max_rounds):
                 rounds_run = round_no + 1
-                if len(facts) >= self.max_facts and round_no > 0:
-                    truncated = True
-                    break
-                index: dict[tuple[str, bool], list[Fact]] = {}
+                full_index: dict[tuple[str, bool], list[Fact]] = {}
                 for fact in facts:
-                    index.setdefault((fact.predicate, fact.negated), []).append(fact)
+                    full_index.setdefault((fact.predicate, fact.negated), []).append(fact)
+                delta_index: dict[tuple[str, bool], list[Fact]] = {}
+                for fact in delta:
+                    delta_index.setdefault((fact.predicate, fact.negated), []).append(fact)
                 queued: list[tuple[Fact, ProofStep]] = []
                 queued_keys: set[FactKey] = set()
                 for rule in self.rules:
-                    for bindings, antecedents in self._join(rule.body, index):
-                        steps += 1
-                        if steps > self.max_steps:
-                            raise _BudgetExceeded
+                    for bindings, antecedents in self._rule_derivations(
+                            rule, full_index, delta_index, steps_box):
                         head_args = _instantiate(rule.head_args, bindings)
                         if head_args is None:
                             continue
@@ -246,10 +253,12 @@ class InferenceEngine:
                         queued_keys.add(head_key)
                 if not queued:
                     break
+                delta = []
                 for derived, step in queued:
                     by_key[derived.key] = derived
                     facts.append(derived)
                     proofs[derived.key] = step
+                    delta.append(derived)
             else:
                 truncated = bool(self.rules) and rounds_run >= self.max_rounds
         except _BudgetExceeded:
@@ -262,21 +271,83 @@ class InferenceEngine:
         )
         return InferenceResult(facts=tuple(facts), proofs=proofs,
                                rounds_run=rounds_run, truncated=truncated,
-                               steps_used=steps, conflicts=conflicts)
+                               steps_used=steps_box[0], conflicts=conflicts)
 
-    def _join(self, body: tuple[AtomSpec, ...],
-              index: dict[tuple[str, bool], list[Fact]]):
-        """Yield (bindings, antecedents) for every match of the whole body."""
-        def rec(position: int, bindings: dict[str, str], chosen: list[Fact]):
-            if position == len(body):
-                yield dict(bindings), tuple(chosen)
+    def _rule_derivations(self, rule: Rule,
+                          full_index: dict[tuple[str, bool], list[Fact]],
+                          delta_index: dict[tuple[str, bool], list[Fact]],
+                          steps_box: list[int]):
+        """All (bindings, antecedents) for one rule this round, semi-naive.
+
+        Each focus position joins against the previous round's delta while
+        the other positions range over the full snapshot — every derivable
+        fact is found (a derivation using only older facts was found in an
+        earlier round), and combinations of two delta facts are simply
+        found twice and de-duplicated by the caller.
+        """
+        if not rule.body:
+            yield {}, ()
+            return
+        for focus in range(len(rule.body)):
+            lists = []
+            for position, (predicate, _template, negated) in enumerate(rule.body):
+                source = delta_index if position == focus else full_index
+                lists.append(source.get((predicate, negated), ()))
+            yield from self._join(rule.body, lists, steps_box)
+
+    def _join(self, body: tuple[AtomSpec, ...], lists: list[tuple[Fact, ...]],
+              steps_box: list[int]):
+        """Yield (bindings, antecedents) per match; counts candidate examinations.
+
+        Join order is dynamic: at each step the remaining atom with the
+        fewest candidates given current bindings goes next, and atoms
+        whose arguments are fully bound resolve by exact-args dict lookup
+        instead of a list scan. Without this, a chain rule such as
+        ``reach($y) :- edge($x, $y), reach($x)`` re-scans every edge fact
+        on every hop (the regressive audit measured 18.5 s at 400 hops
+        naive, and budget-truncation with plain semi-naive); with bound
+        indexing each hop examines O(1) candidates. Antecedents are
+        yielded in body order regardless of evaluation order.
+        """
+        by_args: list[dict[tuple[str, ...], list[Fact]]] = []
+        for candidates in lists:
+            index: dict[tuple[str, ...], list[Fact]] = {}
+            for fact in candidates:
+                index.setdefault(fact.args, []).append(fact)
+            by_args.append(index)
+
+        def candidates_for(position: int, bindings: dict[str, str]) -> tuple[Fact, ...]:
+            template = body[position][1]
+            resolved: list[str] = []
+            for term in template:
+                if term.startswith("$") and len(term) > 1:
+                    bound = bindings.get(term)
+                    if bound is None:
+                        return lists[position]
+                    resolved.append(bound)
+                else:
+                    resolved.append(term)
+            return tuple(by_args[position].get(tuple(resolved), ()))
+
+        def rec(remaining: tuple[int, ...], bindings: dict[str, str],
+                chosen: dict[int, Fact]):
+            if not remaining:
+                yield dict(bindings), tuple(chosen[i] for i in range(len(body)))
                 return
-            predicate, template, negated = body[position]
-            for fact in index.get((predicate, negated), ()):
+            position = min(
+                remaining,
+                key=lambda pos: (len(candidates_for(pos, bindings)), pos))
+            rest = tuple(pos for pos in remaining if pos != position)
+            template = body[position][1]
+            for fact in candidates_for(position, bindings):
+                steps_box[0] += 1
+                if steps_box[0] > self.max_steps:
+                    raise _BudgetExceeded
                 merged = _unify(template, fact.args, bindings)
                 if merged is not None:
-                    yield from rec(position + 1, merged, [*chosen, fact])
-        yield from rec(0, {}, [])
+                    yield from rec(rest, merged, {**chosen, position: fact})
+
+        yield from rec(tuple(range(len(body))), {}, {})
 
 
 @dataclass(frozen=True)
@@ -347,13 +418,14 @@ def assess_need(result: InferenceResult, predicate: str,
                             f"ambiguity: {len(distinct)} competing conclusions within "
                             f"margin {margin:.2f} (< {AMBIGUITY_MARGIN:.2f}) at tier T{tier}")
     if verdict == "unknown":
+        prefix = ("inference truncated by budget; " if result.truncated else "")
         if tier >= 4:
             return assessed(True, "human_required",
-                            "coverage gap at T4: no derivation available; an LLM may "
-                            "inform the human but must not decide")
+                            prefix + "coverage gap at T4: no derivation available; an LLM "
+                            "may inform the human but must not decide")
         return assessed(True, "llm_backup",
-                        "coverage gap: goal is unknown from current facts and rules; "
-                        "a proposer may supply candidate knowledge or interpretation")
+                        prefix + "coverage gap: goal is unknown from current facts and "
+                        "rules; a proposer may supply candidate knowledge or interpretation")
     assert confidence is not None  # proved/refuted always carry a fact
     if confidence < required:
         route = "human_required" if tier >= 3 else "llm_backup"

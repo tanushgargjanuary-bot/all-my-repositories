@@ -56,6 +56,16 @@ class CompileShapeTests(unittest.TestCase):
         self.assertFalse(should_retry(shape, 3))
         self.assertTrue(should_retry(compile_retry_shape("timeout", attempt=2), 2))
 
+    def test_http_status_aliases_classify_named(self) -> None:
+        # Regression (regressive audit): raw statuses must not fall into
+        # the unknown bucket and pointlessly retry a permanent failure.
+        self.assertEqual(compile_retry_shape("404").action, "give_up")
+        self.assertEqual(compile_retry_shape("http_404").action, "give_up")
+        self.assertEqual(compile_retry_shape("403").action, "fix_first")
+        self.assertEqual(compile_retry_shape("429").max_attempts, 2)
+        self.assertEqual(compile_retry_shape("http_503").action, "retry")
+        self.assertEqual(compile_retry_shape("validation").action, "fix_first")
+
     def test_kind_normalisation_and_attempt_guard(self) -> None:
         self.assertEqual(compile_retry_shape("  TIMEOUT ").action, "retry")
         self.assertEqual(compile_retry_shape("").action, "retry")  # unknown bucket

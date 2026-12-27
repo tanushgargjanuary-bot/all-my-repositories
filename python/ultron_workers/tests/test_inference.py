@@ -116,6 +116,32 @@ class DerivationTests(unittest.TestCase):
         self.assertTrue(result.truncated)
         self.assertGreater(result.steps_used, 2)
 
+    def test_deep_chain_completes_within_budget(self) -> None:
+        # Regression (regressive audit): naive fixpoint re-derivation made
+        # a 400-hop chain take 18.5 s. Semi-naive evaluation must complete
+        # deep chains with a small step count.
+        engine = InferenceEngine([
+            Rule("step", "reach", ("$y",),
+                 body=(atom("edge", "$x", "$y"), atom("reach", "$x"))),
+            Rule("base", "reach", ("$x",), body=(atom("start", "$x"),)),
+        ], max_rounds=500)
+        facts = [Fact("start", ("n0",))] + [
+            Fact("edge", (f"n{i}", f"n{i + 1}")) for i in range(150)]
+        result = engine.infer(facts)
+        self.assertEqual(result.verdict("reach", ("n150",)), "proved")
+        self.assertFalse(result.truncated)
+        self.assertLess(result.steps_used, 100_000)
+
+    def test_truncated_unknown_reason_names_truncation(self) -> None:
+        engine = InferenceEngine(
+            [Rule("c", "connected", ("$w",), body=(atom("link_up", "$w"),))],
+            max_steps=0)
+        result = engine.infer([Fact("link_up", ("wan",))])
+        self.assertTrue(result.truncated)
+        need = assess_need(result, "connected", ("wan",), tier=1)
+        self.assertEqual(need.route, "llm_backup")
+        self.assertIn("truncated", need.reasons[0])
+
     def test_validation_guards(self) -> None:
         with self.assertRaises(ValueError):
             Fact("p", confidence=1.5)

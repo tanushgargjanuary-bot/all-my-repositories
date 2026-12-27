@@ -970,10 +970,14 @@ def verdict_detail(results: list[CheckResult]) -> dict:
 
     ``fail`` when anything failed; ``partial`` when nothing failed but the
     evidence is incomplete — a CRITICAL check did not pass (skipped or
-    warned), any check warned, or nothing ran at all; ``pass`` otherwise.
+    warned), any CRITICAL/STANDARD check warned, no CRITICAL check was
+    evidenced at all, or nothing ran at all; ``pass`` otherwise.
     Optional STANDARD/INFO skips (no camera on a headless box) stay ``pass``
     so partial keeps meaning "look closer", not "everything is always
-    partial". The legacy ``summary()`` shape is unchanged; the verdict is
+    partial". A run with no CRITICAL result at all (e.g. an ``--only``
+    subset) is likewise partial: nothing critical was evidenced, whatever
+    the present checks say — an all-standard pass must not read as a
+    healthy system (regressive-audit finding, 2026-12-27). The legacy ``summary()`` shape is unchanged; the verdict is
     carried here so existing consumers are not silently re-typed.
     """
     counts = summary(results)
@@ -981,16 +985,28 @@ def verdict_detail(results: list[CheckResult]) -> dict:
         result.name for result in results
         if result.tier is Tier.CRITICAL and result.status is not Status.PASS
     ]
+    present = {result.name for result in results}
+    # INFO-tier warns are tallied but do not by themselves force partial:
+    # an INFO warn (e.g. fd_limit on a constrained host) is chronic there
+    # and would cry partial forever (regressive-audit tuning, 2026-12-27).
+    warn_partial = any(
+        result.status is Status.WARN and result.tier is not Tier.INFO
+        for result in results)
+    critical_absent = [
+        spec.name for spec in CHECKS
+        if spec.tier is Tier.CRITICAL and spec.name not in present
+    ]
     if counts[Status.FAIL.value]:
         verdict = "fail"
-    elif not results or critical_not_pass or counts[Status.WARN.value]:
+    elif not results or critical_not_pass or critical_absent or warn_partial:
         verdict = "partial"
     else:
         verdict = "pass"
     return {"verdict": verdict, "pass": counts[Status.PASS.value],
             "fail": counts[Status.FAIL.value], "skip": counts[Status.SKIP.value],
             "warn": counts[Status.WARN.value],
-            "critical_not_pass": critical_not_pass}
+            "critical_not_pass": critical_not_pass,
+            "critical_absent": critical_absent}
 
 
 def overall_verdict(results: list[CheckResult]) -> str:

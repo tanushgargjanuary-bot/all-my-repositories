@@ -12,8 +12,11 @@ that comparison, standard-library only and read-only:
   only are **breaking** drift: the two stores no longer speak the same
   vocabulary. Enums with no plausible SQL counterpart are reported once as
   info, not flooded as drift.
-- Column coverage: SQL columns with no same-named proto field anywhere are
-  warnings (storage the wire format cannot express).
+- Column coverage: in partially-wired tables, SQL columns with no
+  same-named proto field (and no paired enum) are warnings. A table with
+  *no* wire counterpart at all is storage-internal by design and is
+  reported once as info, not as one warning per column — per-column
+  warnings for whole internal tables are alert fatigue, not drift.
 - Baseline diff (``--baseline OLD.proto``): field-number continuity separates
   the cases humans confuse — same number + new name = **rename** (warning),
   same number + new type = **breaking**, number gone = **deleted**
@@ -227,15 +230,23 @@ def diff_schemas(proto: ProtoSchema, sql: SqlSchema,
                 f"SQL column {column} allows '{value}' but proto enum {enum_name} lacks it",
                 "breaking"))
     proto_fields = {field for fields in proto.messages.values() for field in fields}
+    covered = proto_fields | paired_columns
     for table, columns in sorted(sql.tables.items()):
-        for column in columns:
-            # Enum-backed columns are covered through their paired proto enum,
-            # not through a same-named field; only truly unexposed columns warn.
-            if column == "id" or column in proto_fields or column in paired_columns:
-                continue
-            kind = "column_only_in_sql"
+        # Enum-backed columns are covered through their paired proto enum,
+        # not through a same-named field; only truly unexposed columns warn.
+        exposed = [column for column in columns if column in covered]
+        if columns and not exposed:
             findings.append(Finding(
-                kind, f"{table}.{column}",
+                "storage_only_table", table,
+                f"table {table} has no proto field/enum counterpart "
+                f"({len(columns)} columns: {', '.join(columns)}); "
+                "storage-internal unless the wire format should grow", "info"))
+            continue
+        for column in columns:
+            if column == "id" or column in covered:
+                continue
+            findings.append(Finding(
+                "column_only_in_sql", f"{table}.{column}",
                 f"column {table}.{column} has no same-named proto field", "warning"))
     if baseline is not None:
         findings.extend(_baseline_findings(proto, baseline))

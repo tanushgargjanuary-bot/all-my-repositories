@@ -25,14 +25,22 @@ def _result(name: str, status: Status, tier: Tier = Tier.STANDARD) -> CheckResul
     return CheckResult(name=name, status=status, tier=tier)
 
 
+def _all_criticals_pass() -> list[CheckResult]:
+    # Every CRITICAL check in the registry, passing — a run that evidences
+    # less than this is (correctly, since the audit) only ever partial.
+    return [_result(name, Status.PASS, Tier.CRITICAL) for name in (
+        "python_version", "worker_imports", "loopback_roundtrip",
+        "ring_roundtrip", "audio_devices", "jarvis_tree")]
+
+
 class PartialVerdictTests(unittest.TestCase):
     def test_all_pass_is_pass(self) -> None:
-        results = [_result("a", Status.PASS, Tier.CRITICAL),
-                   _result("b", Status.PASS)]
+        results = _all_criticals_pass() + [_result("b", Status.PASS)]
         self.assertEqual(overall_verdict(results), "pass")
         detail = verdict_detail(results)
         self.assertEqual(detail["verdict"], "pass")
         self.assertEqual(detail["critical_not_pass"], [])
+        self.assertEqual(detail["critical_absent"], [])
 
     def test_any_fail_is_fail(self) -> None:
         results = [_result("a", Status.PASS, Tier.CRITICAL),
@@ -53,12 +61,27 @@ class PartialVerdictTests(unittest.TestCase):
     def test_standard_skip_alone_stays_pass(self) -> None:
         # Optional STANDARD checks skipping (no camera on a headless box) must
         # not cry wolf: only criticals and warnings make a run partial.
-        results = [_result("a", Status.PASS, Tier.CRITICAL),
-                   _result("camera", Status.SKIP)]
+        results = _all_criticals_pass() + [_result("camera", Status.SKIP)]
         self.assertEqual(overall_verdict(results), "pass")
 
     def test_empty_run_is_partial(self) -> None:
         self.assertEqual(overall_verdict([]), "partial")
+
+    def test_info_warn_alone_stays_pass(self) -> None:
+        # INFO warns are tallied, not verdict-forcing (fd_limit-style
+        # chronic warns must not cry partial on every run forever).
+        results = _all_criticals_pass() + [_result("fd_limit", Status.WARN, Tier.INFO)]
+        self.assertEqual(overall_verdict(results), "pass")
+        self.assertEqual(verdict_detail(results)["warn"], 1)
+
+    def test_absent_criticals_are_partial_not_pass(self) -> None:
+        # An --only subset (or any run that never evidenced a critical
+        # check) must not read as a healthy system.
+        results = [_result("camera", Status.PASS)]
+        self.assertEqual(overall_verdict(results), "partial")
+        absent = verdict_detail(results)["critical_absent"]
+        self.assertIn("python_version", absent)
+        self.assertIn("worker_imports", absent)
 
     def test_detail_carries_recomputable_tallies(self) -> None:
         results = [_result("a", Status.PASS, Tier.CRITICAL),
