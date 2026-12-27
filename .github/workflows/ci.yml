@@ -150,7 +150,13 @@ jobs:
           lean lean/CedarModel.lean > /tmp/lean-out.txt 2>&1
           status=$?
           cat /tmp/lean-out.txt
-          grep -E "error|warning|sorry|declaration uses" /tmp/lean-out.txt | head -20 | cut -c1-160 | while IFS= read -r line; do echo "::error::$line"; done
+          python3 - <<'PYEOF'
+          import re
+          text = open("/tmp/lean-out.txt").read()
+          for m in re.finditer(r"(lean/CedarModel\.lean:\d+:\d+: (?:error|warning):[^\n]*(?:\n[^\n]*){0,5})", text):
+              msg = " ".join(m.group(1).split())[:300].replace("%", "%25")
+              print(f"::error::{msg}")
+          PYEOF
           exit $status
 
   arena-error-summary:

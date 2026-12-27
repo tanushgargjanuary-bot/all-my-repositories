@@ -130,5 +130,7 @@ theorem credential_only_user_typed_read (p : String) (a : ActionType) (r : Strin
         | true => exact absurd hsc2 hsc
         | false => exact hsc2
       simp [is_safe_action, hf] at hsafe
-  simp [is_safe_action, hs, hcred] at hsafe
-  exact hsafe
+  have h2 : (decide (p = "user-typed") && decide (a = ActionType.read)) = true := by
+    simpa [is_safe_action, hs, hcred] using hsafe
+  exact ⟨of_decide_eq_true (Bool.and_eq_true.mp h2).1,
+    of_decide_eq_true (Bool.and_eq_true.mp h2).2⟩
