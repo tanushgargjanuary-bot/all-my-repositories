@@ -13,7 +13,7 @@ repo). They are not applied automatically.
 offline gate x2, rust test/format/clippy, browser x2; CodeFactor and
 Kilo were non-required advisories).
 **Base (this patch file):** `main` at `1d49117` (2026-12-27)
-**Size:** 18 files, +1,141/−122 — post-merge delta only (see below)
+**Size:** 18 files, +1,995/−122 — post-merge delta only (see below)
 
 ### What the integration did (now on Jarvis `main`)
 
@@ -44,12 +44,16 @@ branch after PR #112. This file is exactly that remaining delta
 - `5bd0729` ring-reader tests converted pytest→stdlib unittest.
 - Mining re-pin (76 literals) and hunter oracle updates.
 - `ultron_workers.health_check` + a **RUN HEALTH CHECK** button in
-  `ui.py`'s Tools panel (+51 lines): 12 predetermined checks (imports,
-  disk/GGUF scan, loopback servers, audio/camera/GPU/display detection,
-  ring round-trip, Jarvis core imports) run in a subprocess off the UI
-  thread; PASS/FAIL/SKIP lines typed into the log. Also runnable
-  headless: `python -m ultron_workers.health_check [--json] [--root DIR]`
-  (exit 1 iff any FAIL). The `ui.py` hunk is syntax-verified
+  `ui.py`'s Tools panel (+51 lines): 29 predetermined checks in tiers (critical/standard/info) with
+  declared dependencies, parallel waves, per-check timeouts/retries
+  and measured evidence: imports, ring round-trip + wrap, disk-space/
+  RAM, disk+GGUF scan with verify and selection dry-run, loopback
+  servers, audio/camera/GPU/display detection, Jarvis core + PyQt6
+  imports, and functional smokes of the emergency ladder, context
+  budgeting and the computer-use gate. Runs in a subprocess off the
+  UI thread; PASS/FAIL/WARN/SKIP lines typed into the log. Also
+  runnable headless with `--json`, `--list`, `--only`, `--compare`
+  (baseline diffing) and `--html` reports (exit 1 iff any FAIL). The `ui.py` hunk is syntax-verified
   (`py_compile`) but was not GUI-run where it was written (no Qt stack
   in the sandbox) — smoke-test on launch; `git checkout 1d49117 -- ui.py`
   restores the panel if it misbehaves.
@@ -81,5 +85,10 @@ python tools/math_bug_hunter.py --scale quick
   clone. Live CLI run on the headless sandbox: 5 pass / 0 fail /
   7 named skips (no audio, camera, GPU or display there), and the
   `jarvis_tree` check PASSes against the real Jarvis tree.
+- 2026-12-27 (health check v2): 29 checks; Hub suite **179 OK
+  (skipped=1)**, hunter full PASS (94,696/0); delta regenerated
+  (18 files, +1,995/−122) and re-verified on a fresh clone (suite +
+  hunter quick PASS; CLI vs the real Jarvis tree 19 pass / 0 fail /
+  10 skip, exit 0; full 29-check run 0.11s wall on the sandbox).
 - Arena's token cannot write or merge `Ultron-Jarvis` (403 scope), so
   the owner applies/pushes deltas from their own checkout/Codespace.
