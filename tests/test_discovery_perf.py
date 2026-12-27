@@ -109,7 +109,7 @@ class CacheTests(unittest.TestCase):
         transport = PagedTransport(6)
         cache = ResponseCache()
         cold, client = run(transport, workers=4, cache=cache)
-        calls_after_cold = transport.calls
+        _calls_after_cold = transport.calls
         warm, _ = run(transport, workers=4, cache=cache)
         self.assertEqual([x["full_name"] for x in cold.repositories],
                          [x["full_name"] for x in warm.repositories])
@@ -119,7 +119,7 @@ class CacheTests(unittest.TestCase):
         transport = PagedTransport(6)
         cache = ResponseCache()
         run(transport, workers=4, cache=cache)
-        first = transport.calls
+        _first = transport.calls
         run(transport, workers=4, cache=cache)
         # every page answered 304: same number of calls, zero fresh content
         self.assertGreaterEqual(transport.not_modified, 6)

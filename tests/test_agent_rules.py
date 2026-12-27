@@ -10,8 +10,10 @@ The distinction that matters:
 * A rule that only exists in prose gets ignored. Anything worth a rule is worth
   a check.
 """
+import ast
 import pathlib
 import re
+import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -128,6 +130,160 @@ class AmbiguousInstructionTests(unittest.TestCase):
         for word in ("forget", "remove"):
             self.assertIn(word, text.lower())
         self.assertIn("scope-of-conversation", text)
+
+
+class NoEnvironmentDependentVerdictsTests(unittest.TestCase):
+    """2026-12-26: the same commit gave different verdicts per machine.
+
+    See docs/AGENT_MISTAKE_LOG.md ("Environment-dependent verdicts") and
+    AGENTS.md ("Testing discipline"). The class of failure: a test's
+    pass/skip/error outcome decided by what happens to be installed on the
+    host — undeclared dependencies, unguarded optional imports, and bare
+    skips that hide the missing capability. These checks make it
+    impossible to reintroduce by accident.
+    """
+
+    IMPORT_ALIASES = {"yaml": "pyyaml", "rpds": "rpds-py"}
+
+    def _test_files(self):
+        return (sorted((ROOT / "tests").glob("test_*.py"))
+                + sorted((ROOT / "python" / "ultron_workers" / "tests").glob("test_*.py")))
+
+    def _first_party_modules(self):
+        names = set()
+        for base in (ROOT / "src", ROOT / "python"):
+            if base.is_dir():
+                names.update(p.name for p in base.iterdir() if p.is_dir())
+        for base in (ROOT / "tools", ROOT / "tests",
+                     ROOT / "python" / "ultron_workers" / "tests"):
+            if base.is_dir():
+                names.update(p.stem for p in base.glob("*.py"))
+        return names
+
+    def _declared_dists(self, text):
+        dists = set()
+        for line in text.splitlines():
+            if not line or line[0] in "# \t":
+                continue
+            name = re.split(r"[<>=!~\[]", line.split("\\")[0].strip())[0]
+            dists.add(name.strip().lower().replace("_", "-"))
+        return dists
+
+    def _imports(self, tree, guarded=False):
+        """Yield (top_level_module, guarded, lineno) for every import.
+
+        Guarded means inside a Try body or handler — the one allowed way to
+        import something that is not declared.
+        """
+        if isinstance(tree, ast.Try):
+            for child in tree.body:
+                yield from self._imports(child, True)
+            for handler in tree.handlers:
+                yield from self._imports(handler, True)
+            for child in tree.orelse + tree.finalbody:
+                yield from self._imports(child, guarded)
+            return
+        if isinstance(tree, ast.Import):
+            for alias in tree.names:
+                yield alias.name.split(".")[0], guarded, tree.lineno
+            return
+        if isinstance(tree, ast.ImportFrom):
+            if tree.level == 0 and tree.module:
+                yield tree.module.split(".")[0], guarded, tree.lineno
+            return
+        for child in ast.iter_child_nodes(tree):
+            yield from self._imports(child, guarded)
+
+    def _allowed_import_names(self, declared_dists):
+        names = set(declared_dists)
+        names.update(d.replace("-", "_") for d in declared_dists)
+        names.update(self.IMPORT_ALIASES)
+        return names
+
+    def test_every_skip_carries_a_reason(self):
+        violations = []
+        for path in self._test_files():
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                if isinstance(func, ast.Attribute):
+                    name = func.attr
+                elif isinstance(func, ast.Name):
+                    name = func.id
+                else:
+                    continue
+                if name not in {"skipUnless", "skipIf", "skipTest", "SkipTest"}:
+                    continue
+                reason = None
+                if name in {"skipUnless", "skipIf"} and len(node.args) >= 2:
+                    reason = node.args[1]
+                elif node.args:
+                    reason = node.args[0]
+                else:
+                    for kw in node.keywords:
+                        if kw.arg in {"reason", "msg"}:
+                            reason = kw.value
+                ok = isinstance(reason, ast.JoinedStr) or (
+                    isinstance(reason, ast.Constant)
+                    and isinstance(reason.value, str) and reason.value.strip())
+                if not ok:
+                    violations.append(
+                        f"{path.relative_to(ROOT)}:{node.lineno}: {name} without a reason")
+        self.assertEqual(violations, [],
+                         "bare skips hide the missing capability:\n"
+                         + "\n".join(violations))
+
+    def test_every_third_party_test_import_is_declared(self):
+        declared = self._declared_dists(
+            (ROOT / "requirements-dev.txt").read_text(encoding="utf-8"))
+        allowed = self._allowed_import_names(declared)
+        first_party = self._first_party_modules()
+        violations = []
+        for path in self._test_files():
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for module, guarded, lineno in self._imports(tree):
+                if guarded or module in sys.stdlib_module_names:
+                    continue
+                if module in first_party or module in allowed:
+                    continue
+                violations.append(
+                    f"{path.relative_to(ROOT)}:{lineno}: imports '{module}' "
+                    "but it is not declared in requirements-dev.txt")
+        self.assertEqual(violations, [],
+                         "undeclared test dependencies:\n" + "\n".join(violations))
+
+    def test_every_unguarded_src_import_is_declared_in_pyproject(self):
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        match = re.search(r"(?m)^dependencies\s*=\s*\[(.*?)\]", pyproject, re.DOTALL)
+        self.assertIsNotNone(match, "pyproject.toml must declare [project] dependencies")
+        declared = set()
+        for raw in re.findall(r'"([^"]+)"', match.group(1)):
+            dist = re.split(r"[<>=!~\[]", raw)[0].strip().lower().replace("_", "-")
+            declared.add(dist)
+        allowed = self._allowed_import_names(declared)
+        first_party = self._first_party_modules()
+        violations = []
+        for path in sorted((ROOT / "src").rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for module, guarded, lineno in self._imports(tree):
+                if guarded or module in sys.stdlib_module_names or module in first_party:
+                    continue
+                if module not in allowed:
+                    violations.append(
+                        f"{path.relative_to(ROOT)}:{lineno}: imports '{module}' "
+                        "but it is not in pyproject dependencies (declare it or guard it)")
+        self.assertEqual(violations, [],
+                         "undeclared runtime imports:\n" + "\n".join(violations))
+
+    def test_the_testing_discipline_is_documented(self):
+        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8").lower()
+        self.assertIn("no environment-dependent verdicts", agents,
+                      "the testing-discipline rule was removed from AGENTS.md; "
+                      "see docs/AGENT_MISTAKE_LOG.md before touching it")
+        log = (ROOT / "docs" / "AGENT_MISTAKE_LOG.md").read_text(encoding="utf-8")
+        self.assertIn("Environment-dependent verdicts", log)
 
 
 if __name__ == "__main__":

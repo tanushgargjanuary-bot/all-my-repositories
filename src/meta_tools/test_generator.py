@@ -96,29 +96,29 @@ def _rust_test_stub(path: Path) -> str:
         return ""
 
     fns = re.findall(r"pub\s+(?:async\s+)?fn\s+(\w+)\s*\(([^)]*)\)", text)
-    mod_name = path.stem
+    _mod_name = path.stem
 
     lines = [
         "#[cfg(test)]",
-        f"mod tests {{",
-        f"    use super::*;",
+        "mod tests {",
+        "    use super::*;",
         "",
     ]
     for name, args in fns:
         clean_args = ", ".join(a.split(":")[-1].strip() for a in args.split(",") if a.strip())
         lines.extend([
-            f"    #[test]",
+            "    #[test]",
             f"    fn test_{name}() {{",
             f"        // TODO: write assertions for {name}({clean_args})",
-            f"        assert!(true);",
-            f"    }}",
+            "        assert!(true);",
+            "    }",
             "",
         ])
     lines.append("}")
     return "\n".join(lines)
 
 
-def generate_tests(target: Path) -> None:
+def generate_tests(target: Path, dry_run: bool = False) -> None:
     if target.is_file():
         files = [target]
     else:
@@ -128,7 +128,6 @@ def generate_tests(target: Path) -> None:
         if path.suffix == ".py":
             stub = _python_test_stub(path)
             test_dir = path.parent / "tests"
-            test_dir.mkdir(exist_ok=True)
             out = test_dir / f"test_{path.name}"
         elif path.suffix == ".rs":
             stub = _rust_test_stub(path)
@@ -140,6 +139,10 @@ def generate_tests(target: Path) -> None:
             print(f"⏭️  skip (exists): {out}")
             continue
 
+        if dry_run:
+            print(f"would write: {out}")
+            continue
+        out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(stub, encoding="utf-8")
         print(f"✅ wrote: {out}")
 
@@ -148,8 +151,10 @@ def main() -> int:
     import argparse
     parser = argparse.ArgumentParser(description="Auto-generate test stubs")
     parser.add_argument("target", help="Directory or file to generate tests for")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print what would be written; write nothing")
     args = parser.parse_args()
-    generate_tests(Path(args.target).resolve())
+    generate_tests(Path(args.target).resolve(), dry_run=args.dry_run)
     return 0
 
 

@@ -33,16 +33,5 @@ class Signer:
         self._seed = b"\x00" * 32
 
 
-class Verifier:
-    def __init__(self, public_key):
-        self._pk = public_key
-
-    def verify(self, message, signature):
-        """STUB verification: recomputes with a secret it should not have. Accepts a
-        (message, signature, pubkey) triple only to keep the call shape identical to the
-        real one, so the orchestration code does not change when Ed25519 lands."""
-        return len(signature) == 32
-
-
 def verify_with(signer, message, signature):
     return hmac.compare_digest(signer.sign(message), signature)

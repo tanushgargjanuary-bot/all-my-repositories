@@ -361,3 +361,47 @@ Both pass in the clean Linux clone.
 - The Hub retains its Python application and declarative/portfolio responsibilities. No application database, registry, task state, audit data, secrets or live queue was deleted.
 - This removal is confined to PR #57's review branch. The default branch has not been changed or merged.
 - Verification boundary: GitHub's changed-file list confirms the two CDP paths are deletions. The earlier PR CI run only performed YAML/TOML validation; it did not run the continuity checker or Hub Python tests. Those checks remain required on the corrected exact head.
+
+- 2026-12-26: testing-discipline rule added (AGENTS.md + AGENT_MISTAKE_LOG.md + NoEnvironmentDependentVerdictsTests): no environment-dependent verdicts - declare every test/runtime dependency, every skip names its missing capability, no unguarded optional imports. pyproject now declares PyYAML+jsonschema; ring-reader tests converted pytest->unittest.
+
+
+## 2026-12-25 — Whole-repository excess-code refactor (no features removed)
+
+- **Scope rule used:** remove only (a) code that nothing in the repository
+  references and (b) exact duplicates that can share one implementation.
+  Public library APIs with no internal caller were deliberately kept (they
+  may serve Jarvis/external consumers), as were the `registry/payloads` and
+  `registry/fetched` snapshots (archival copies, not Hub code).
+- **meta_tools:** the nine per-tool `_fingerprint` copies now use one shared
+  `make_fingerprint` in `_core/report.py` (outputs verified identical); the
+  three identical `_iter_files` copies now use `iter_source_files` from
+  `_core/fs_utils.py`. Never-constructed scaffolding removed: `FileHistory`,
+  `BugCandidate`, `_boundary_inputs`, `UpgradeStep`, `Mutant`, `_layer_rank`,
+  `is_text_file`, `read_text_safe`. The empty `_core/finding.py` re-export
+  shim and its import were removed.
+- **odp_core:** six stores' `_connect` boilerplate — whose pragmas had
+  drifted (orchestration silently ran without foreign-key enforcement) —
+  now delegates to one `connect_store` helper in the new `odp_core/_db.py`,
+  preserving each store's previous pragma behaviour exactly.
+- **debconvert:** the never-called `_safe_members` helper was removed;
+  extraction safety lives in `tools/analyze_deb.py`, which is what
+  debconvert actually calls.
+- **ultron_workers:** `echo.py` carried a byte-identical copy of
+  `RingWriter`; it now imports the one in `ultron_workers.base`
+  (`health_check.py` already did). Jarvis patch regenerated (35 files,
+  +4,383/−216 vs `1d49117`) because `echo.py` is in it.
+- **Prototypes:** seven never-referenced definitions and 14 unused imports
+  removed under `docs/prototypes`; every prototype file still compiles.
+  **Rust:** reference scan found no dead functions (apparent unused ones
+  are `#[test]` functions); no cargo toolchain exists in this sandbox, so
+  the crates were not recompiled here — unchanged either way.
+- **Verification (this commit):** Hub root 639 OK (skipped=7) and workers
+  238 OK (skipped=1) — identical counts to before the refactor; Jarvis
+  fresh clone: `fast_verify` PASS 12/12, workers 238 OK, hunter PASS
+  43,396/0; Ruff (CI scope), secret gate, vacuity and invariant scans clean.
+- **Kept on purpose** despite zero internal callers (public API, not dead
+  private code): `redaction.contains_secret`, `ararchive.zstd_available` /
+  `extract_member_to_file`, the `orchestration.AgentSpec` protocol,
+  `PortfolioWorkflowService.check_agent_access`. `_is_ip_or_cidr` looked
+  dead in a reference scan but is registered with jsonschema's
+  `FormatChecker` — it stays.

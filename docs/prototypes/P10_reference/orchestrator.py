@@ -29,7 +29,6 @@ import ed25519_stub
 import event_log
 import intent as intent_mod
 import nonce_store
-import ring_stub
 import supervisor as sup
 
 

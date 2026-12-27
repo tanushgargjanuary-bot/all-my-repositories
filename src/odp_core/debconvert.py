@@ -187,21 +187,6 @@ def analyse_dependencies(depends: list[str], package_name: str) -> DependencyRep
     return report
 
 
-def _safe_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
-    members = tar.getmembers()
-    for member in members:
-        name = member.name.lstrip("/")
-        if name.startswith(_FORBIDDEN_PREFIXES) and not name.startswith(_ALLOWED_PREFIXES):
-            raise ConversionError(f"refusing unsafe path in package: {member.name}")
-        if ".." in Path(name).parts:
-            raise ConversionError(f"refusing path traversal in package: {member.name}")
-        if member.issym() or member.islnk():
-            # Symlinks are allowed only if their target stays relative.
-            if member.linkname.startswith("/") or ".." in Path(member.linkname).parts:
-                raise ConversionError(f"refusing absolute or escaping link: {member.name}")
-    return members
-
-
 def build_arch_package(
     deb_path: str | Path,
     out_dir: str | Path,

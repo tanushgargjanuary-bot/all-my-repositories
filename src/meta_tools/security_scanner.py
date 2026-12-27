@@ -16,12 +16,12 @@ from __future__ import annotations
 
 import ast
 import json
-import os
 import re
 import sys
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
-from typing import Iterator
+
+from ._core.fs_utils import iter_source_files
 
 
 @dataclass
@@ -68,16 +68,6 @@ _WEAK_CRYPTO = re.compile(r"\b(md5|sha1|des)\b", re.IGNORECASE)
 _DEBUG_TRUE = re.compile(r"debug\s*=\s*True", re.IGNORECASE)
 
 
-def _iter_files(root: Path) -> Iterator[Path]:
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")
-                       and d not in ("target", "node_modules", ".venv", "venv",
-                                     "__pycache__", "build", "dist")]
-        for name in filenames:
-            if name.endswith((".py", ".rs")):
-                yield Path(dirpath) / name
-
-
 class PythonSecScanner(ast.NodeVisitor):
     def __init__(self, path: Path, report: SecReport, lines: list[str]):
         self.path = path
@@ -87,7 +77,7 @@ class PythonSecScanner(ast.NodeVisitor):
     def _add(self, node: ast.AST, pattern: str, severity: str,
              message: str, suggestion: str):
         line = getattr(node, "lineno", 0)
-        context = self.lines[line - 1].strip()[:120] if line <= len(self.lines) else ""
+        _context = self.lines[line - 1].strip()[:120] if line <= len(self.lines) else ""
         self.report.findings.append(SecFinding(
             file=str(self.path), line=line, pattern=pattern, severity=severity,
             message=message, suggestion=suggestion))
@@ -183,7 +173,7 @@ def scan_path(path: str | Path) -> SecReport:
         raise FileNotFoundError(f"not found: {root}")
 
     report = SecReport(scanned_files=0)
-    files = [root] if root.is_file() else list(_iter_files(root))
+    files = [root] if root.is_file() else list(iter_source_files(root))
     for f in files:
         _scan_file(f, report)
     return report

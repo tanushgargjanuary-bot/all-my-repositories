@@ -16,7 +16,7 @@ class FileLock:
 
     def __init__(self, lock_path: str | Path):
         self.lock_path = Path(lock_path)
-        self._fd: Optional[int] = None
+        self._fd: int | None = None
 
     def __enter__(self):
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -26,7 +26,7 @@ class FileLock:
         except (BlockingIOError, OSError):
             os.close(self._fd)
             self._fd = None
-            raise TimeoutError(f"could not acquire lock on {self.lock_path}")
+            raise TimeoutError(f"could not acquire lock on {self.lock_path}") from None
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
@@ -38,4 +38,4 @@ class FileLock:
                 self._fd = None
 
     # Type hint for mypy
-    _fd: "Optional[int]"
+    _fd: int | None

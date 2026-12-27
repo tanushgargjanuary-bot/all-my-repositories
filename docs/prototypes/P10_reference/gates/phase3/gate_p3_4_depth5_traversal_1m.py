@@ -11,7 +11,6 @@ bounded; a random graph at depth 5 explodes combinatorially.
 import os
 import random
 import sqlite3
-import sys
 import tempfile
 import time
 

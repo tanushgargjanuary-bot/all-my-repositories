@@ -15,7 +15,6 @@ Output: HEALING_SUMMARY.json + HEALING_SUMMARY.md
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -24,11 +23,9 @@ from pathlib import Path
 from typing import Optional
 
 from . import (
-    Report, Finding, AppliedChange, new_run_id,
-    Transaction, ChangeSet, rollback_run, rollback_last,
-    atomic_write, sha256_file, ensure_dir,
-    MetaConfig, load_config, FileLock,
-    Policy, can_auto_patch, AuditLog, load_policy,
+    Report, new_run_id,
+    rollback_run, MetaConfig, load_config, FileLock,
+    Policy, AuditLog, load_policy,
 )
 from ._core.transaction import TransactionStore
 
@@ -275,7 +272,6 @@ def run_heal_cycle(target: Path, cycle_num: int, config: MetaConfig,
 
 
 def main() -> int:
-    import argparse
 
     global _dry_run_global
 

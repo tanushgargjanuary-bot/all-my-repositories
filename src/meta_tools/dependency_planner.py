@@ -13,8 +13,6 @@ Output: dependency_plan.json + UPGRADE_ROADMAP.md
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 import re
 import sys
@@ -24,13 +22,10 @@ from pathlib import Path
 from typing import Optional
 
 from . import (
-    Report, Finding, AppliedChange, SkippedFinding, new_run_id,
-    Transaction, ChangeSet, rollback_run, rollback_last,
-    atomic_write, sha256_file, ensure_dir, redact_value,
-    MetaConfig, load_config, FileLock,
-    Policy, can_auto_patch, AuditLog, load_policy,
+    make_fingerprint,
+    Report, Finding, MetaConfig, load_config, FileLock,
+    Policy, AuditLog, load_policy,
 )
-from ._core.transaction import TransactionStore
 
 
 @dataclass
@@ -42,23 +37,6 @@ class DepEntry:
     line: int
     is_direct: bool
     deprecated_apis_used: list[str] = field(default_factory=list)
-
-
-@dataclass
-class UpgradeStep:
-    """One step in the upgrade roadmap."""
-    step: int
-    package: str
-    from_version: str
-    to_version: str
-    reason: str
-    test_command: str
-    risk: str  # low | medium | high
-
-
-def _fingerprint(file: str, name: str) -> str:
-    raw = f"{file}:{name}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
 
 
 def _scan_python_deps(path: Path) -> list[DepEntry]:
@@ -179,7 +157,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
 
     # Build findings for outdated/unknown versions and deprecated API usage
     for dep in all_deps:
-        fp = _fingerprint(dep.file, dep.name)
+        fp = make_fingerprint(dep.file, dep.name)
         if dep.current_version == "unknown":
             report.findings.append(Finding(
                 file=dep.file, line=dep.line, column=1, tool=tool,
@@ -200,7 +178,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
     # Deprecated API findings
     for fpath, apis in deprecated_apis.items():
         for api in apis:
-            fp = _fingerprint(fpath, f"deprecated:{api}")
+            fp = make_fingerprint(fpath, f"deprecated:{api}")
             report.findings.append(Finding(
                 file=fpath, line=1, column=1, tool=tool,
                 pattern="deprecated_api", severity="high",
@@ -292,7 +270,6 @@ def verify(target: Path) -> bool:
 
 
 def main() -> int:
-    import argparse
 
     parser = __import__("argparse").ArgumentParser(
         description="Dependency upgrade planner.")

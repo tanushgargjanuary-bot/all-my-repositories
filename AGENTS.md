@@ -233,6 +233,38 @@ credentials, data protection or approvals.
 - Mark planned, partial, implemented, tested and live-verified capabilities distinctly.
 - Do not call a module complete when its end-to-end user workflow is incomplete.
 
+## Testing discipline: no environment-dependent verdicts (mandatory)
+
+Added 2026-12-26 after the owner read a test summary as mass failure. The
+full reasoning is in `docs/AGENT_MISTAKE_LOG.md` ("Environment-dependent
+verdicts"); the short version binds every agent working here:
+
+- **The same commit must give the same test verdict on every machine.** A
+  verdict that depends on what happens to be installed is an environment
+  bug, not a code result.
+- **Declare every dependency.** Pip packages used by tests or imported by
+  `src/` are declared in `requirements-dev.txt` (pinned, hashed, installed
+  by CI) and, for runtime imports, in `pyproject.toml`. Code that imports a
+  package nobody declared only appears to work on machines where it happens
+  to be preinstalled.
+- **A skip must name the missing capability** — the tool, binary, fixture or
+  package whose absence it guards ("dpkg-deb is required to build a fixture
+  package", "Rust ring fixture not built at ..."). Bare skips are forbidden.
+- **No unguarded optional imports in tests.** An import that can be absent
+  is either declared (above) or guarded (try -> skip with a reason). An
+  unguarded optional import turns "not installed here" into a loader error
+  that looks like broken code.
+- **Skips in CI are a bug report.** CI installs everything declared, so a
+  CI skip means a missing declaration or a missing host capability that
+  should be provided. When reporting results, always state the skipped
+  count with its reasons next to pass/fail.
+- **Tests run under stdlib unittest** in suites CI runs. No pytest-only
+  fixtures or imports unless CI is changed to run that suite under pytest.
+
+`tests/test_agent_rules.py` (`NoEnvironmentDependentVerdictsTests`) enforces
+the skip-reason and declared-import rules mechanically, because a rule that
+only exists in prose gets ignored.
+
 ## Completion report
 
 Report what changed, files affected, tests and actual results, security and compatibility impact, known gaps, and required user actions. Include exact commit SHA and CI evidence when available.
