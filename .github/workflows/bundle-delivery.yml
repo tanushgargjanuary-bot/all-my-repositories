@@ -104,9 +104,15 @@ jobs:
           STAGE=apply
           git switch -c "$BRANCH"
           git apply "/tmp/hub/registry/payloads/$BUNDLE_ID/change.patch"
-          STAGE=verify
-          python3 scripts/fast_verify.py
-          PYTHONPATH=.:python python3 -m unittest discover -s python/ultron_workers/tests -p 'test_*.py'
+          STAGE=install-deps
+          if [ -f requirements.txt ]; then
+            python3 -m pip install -q -r requirements.txt
+          fi
+          STAGE=verify-fast
+          QT_QPA_PLATFORM=offscreen python3 scripts/fast_verify.py
+          STAGE=verify-tests
+          QT_QPA_PLATFORM=offscreen PYTHONPATH=.:python python3 -m unittest discover -s python/ultron_workers/tests -p 'test_*.py'
+          STAGE=verify-hunter
           python3 tools/math_bug_hunter.py --scale quick
           STAGE=push
           if [ "$DRY_RUN" = "true" ]; then
