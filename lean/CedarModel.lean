@@ -1,4 +1,4 @@
-/--! Formal model of Ultron Cedar policies (Phase 4).
+/- Formal model of Ultron Cedar policies (Phase 4).
 
 This file defines a minimal formal model of the Cedar authorization policies
 used by Ultron. It is intended to be checked by Lean 4 as part of the
@@ -18,6 +18,7 @@ inductive ActionType
   | send
   | delete
   | spawn
+deriving DecidableEq
 
 /-- Resource types recognized by the policy engine. -/
 inductive ResourceType
@@ -122,11 +123,12 @@ theorem credential_only_user_typed_read (p : String) (a : ActionType) (r : Strin
     p = "user-typed" ∧ a = ActionType.read := by
   intro hcred hsafe
   have hs : structural_check p a = true := by
-    by_contra hcon
-    have hf : structural_check p a = false := by
-      cases hsc : structural_check p a with
-      | true => exact absurd hsc hcon
-      | false => exact hsc
-    simp [is_safe_action, hf] at hsafe
+    by_cases hsc : structural_check p a = true
+    · exact hsc
+    · have hf : structural_check p a = false := by
+        cases hsc2 : structural_check p a with
+        | true => exact absurd hsc2 hsc
+        | false => exact hsc2
+      simp [is_safe_action, hf] at hsafe
   simp [is_safe_action, hs, hcred] at hsafe
   exact hsafe

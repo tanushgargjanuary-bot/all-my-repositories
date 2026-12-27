@@ -150,7 +150,7 @@ jobs:
           lean lean/CedarModel.lean > /tmp/lean-out.txt 2>&1
           status=$?
           cat /tmp/lean-out.txt
-          grep -E "error|warning|sorry|declaration uses" /tmp/lean-out.txt | head -20 | while IFS= read -r line; do echo "::error::$line"; done
+          grep -E "error|warning|sorry|declaration uses" /tmp/lean-out.txt | head -20 | cut -c1-160 | while IFS= read -r line; do echo "::error::$line"; done
           exit $status
 
   arena-error-summary:
