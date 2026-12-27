@@ -13,7 +13,7 @@ repo). They are not applied automatically.
 offline gate x2, rust test/format/clippy, browser x2; CodeFactor and
 Kilo were non-required advisories).
 **Base (this patch file):** `main` at `1d49117` (2026-12-27)
-**Size:** 18 files, +1,995/−122 — post-merge delta only (see below)
+**Size:** 21 files, +2,093/−123 — post-merge delta only (see below)
 
 ### What the integration did (now on Jarvis `main`)
 
@@ -57,6 +57,17 @@ branch after PR #112. This file is exactly that remaining delta
   (`py_compile`) but was not GUI-run where it was written (no Qt stack
   in the sandbox) — smoke-test on launch; `git checkout 1d49117 -- ui.py`
   restores the panel if it misbehaves.
+- P1 persistence batching (`custom_jarvis/metacog.py`): the metacog
+  ledger no longer rewrites its whole JSON file synchronously on every
+  `record_*` call; writes coalesce on a 500 ms trailing timer (2 s
+  max-wait cap), flushed on `flush()`/`close()`/exit, timer errors kept
+  in `_save_error` and retried dirty. Probe: 200 records 170.8 ms /
+  200 writes → 34.4 ms / 1 write, identical reloaded state. The rest
+  of the P1–P6 brief was audited without forced changes: P2 repaint is
+  already decoupled (sentence-level emit + QTimer-typed log), P3's
+  pre-fetch and P5's adaptive router do not exist in this tree, P4's
+  warm-up is already async, P6's SQLite is `custom_jarvis/knowledge.py`
+  (~1.5 ms per `observe()` here) — see the PR #68 update for evidence.
 
 Apply from a Jarvis clone at `1d49117` or later:
 
@@ -90,5 +101,13 @@ python tools/math_bug_hunter.py --scale quick
   (18 files, +1,995/−122) and re-verified on a fresh clone (suite +
   hunter quick PASS; CLI vs the real Jarvis tree 19 pass / 0 fail /
   10 skip, exit 0; full 29-check run 0.11s wall on the sandbox).
+- 2026-12-27 (P1): in a Jarvis clone — metacog suites 76 OK (incl. 2 new
+  batching tests), `fast_verify` PASS 12/12, `test_provider_schema`
+  18 passed, core unittest list 42 OK, `verify.py` 3,135 tests with
+  only sandbox env-import failures (PyQt6/libGL, playwright,
+  google-genai absent here; the single assertion failure is the
+  PyQt6-import subprocess test). Re-verified after regenerating this
+  patch on a fresh clone (metacog 76 OK, workers 179 OK, hunter quick
+  PASS, fast gate PASS).
 - Arena's token cannot write or merge `Ultron-Jarvis` (403 scope), so
   the owner applies/pushes deltas from their own checkout/Codespace.
