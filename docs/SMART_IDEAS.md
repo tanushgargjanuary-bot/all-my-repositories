@@ -272,3 +272,57 @@ auto-sending predicted follow-ups on the user's behalf (R0/H0).
 4. 60-second proof loop — first-success measurability.
 5. Reformat without recompute — zero-spend answer transforms.
 6. Slow-machine tier test matrix — potato-PC promise as tested contract.
+
+
+---
+
+## Beyond UX — the other ~90% of Ultron (2026-12-27)
+
+Owner's question: after user experience, what other basis can smartness
+use? Answer adopted: the SMART **core is domain-invariant** — V
+evidence, R reversibility/fallback, H no silent consequential takeover,
+M measurable before/after, K keepable. Only axis **E is re-based per
+area**: burden removed from that area's stakeholder. Separate per-area
+rubrics were considered and rejected — scores would stop being
+comparable across Ultron. Full scored list (~46 ideas + 3 vetoes) in
+Notion `4427855d-70f1-815a-89cf-f9c32c7aedbf`, section "Beyond UX".
+
+| Area | E-basis (burden removed from…) | Evidence exemplar | Silent-takeover exemplar (H0) |
+|---|---|---|---|
+| Performance | machine (cycles/memory/energy) | profiled hot paths | silently degrading quality |
+| Reliability | operator (outages, lost work) | measured recovery rates | silent retry storms |
+| Security | risk (exposure + review effort) | Cedar verdicts, baselines | blanket auto-approval creep |
+| Correctness | doubt (untested claims, drift) | parity vectors, mutant kills | green-by-vacuity theatre |
+| Cognition | decisions (misroutes, overflow) | metacog outcome history | silent model/provider swaps |
+| Memory systems | forgetting (re-learning, staleness) | verified timestamps | silent belief overwrite |
+| Integration | coupling (glue code, wiring) | capability probes | unscoped plugin authority |
+| Observability | blindness (time-to-diagnose) | check trends, evidence chains | default surveillance capture |
+| Cost stewardship | spend (money/quota) | measured spend vs cap | silent budget cuts |
+| Evolution & maintenance | change (review risk, CI minutes) | ceilings, apply-checks | unverified self-update |
+| Data & protocol integrity | corruption/drift repair | parity + rehearsal probes | unrehearsed in-place migration |
+
+**Upper ontology** = those 11 areas; **lower ontology** = 3–5
+sub-areas each grounded in inventoried modules (`failure_memory`,
+`preflight`, `autonomy_governor`, `goal_verifier`, `plan_state`,
+`context_manager`, `local_fallback`, `emergencies`, `telemetry`,
+`knowledge`, `mcp_client`, `addon_runtime`, `hot_repair`, `selfupdate`,
+`model_discovery`, `ring`, `health_check`, `math_bug_hunter`,
+`check_secrets`, policy/Cedar, proto + migrations).
+
+**Headline scores** (Σ/12, E re-based; pre-implementation): 11s —
+announced local-fallback ladder, plan checkpoint + crash resume,
+zero-spend paths first, capability-negotiated provider onboarding.
+10s include hot-path ledger, incremental discovery, failure-memory
+retry shapes, preflight gating, verified-done gate, policy-drift
+alarm, surviving-mutant→test, parity fuzzing, canonical-vector gate,
+health-trend deltas, delta-patch freshness CI, ceiling-debt trend,
+blast-radius CI selection, schema-drift detector, migration rehearsal.
+**Vetoes in-batch:** learn-to-auto-approve tools after N approvals
+(R0/H0); default-on full screen/audio diagnostic capture (R0/H0);
+unrehearsed in-place auto-migration (R0).
+
+**Recommended build order:** 1) schema-drift detector (closes the
+recorded migration↔proto residual) · 2) delta-patch freshness gate ·
+3) plan checkpoint + crash resume · 4) zero-spend paths first ·
+5) capability-negotiated provider onboarding · 6) announced local
+fallback ladder.
