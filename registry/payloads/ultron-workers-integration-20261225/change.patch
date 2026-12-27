@@ -1,5 +1,5 @@
 diff --git a/custom_jarvis/metacog.py b/custom_jarvis/metacog.py
-index b95cae6..e39cd48 100644
+index b95cae6..3529f2e 100644
 --- a/custom_jarvis/metacog.py
 +++ b/custom_jarvis/metacog.py
 @@ -35,6 +35,7 @@ DELIBERATE LIMITS
@@ -40,7 +40,7 @@ index b95cae6..e39cd48 100644
  
      # ------------------------------------------------------------------ storage
      def _empty(self) -> dict:
-@@ -148,11 +165,100 @@ class Ledger:
+@@ -148,11 +165,106 @@ class Ledger:
          return data
  
      def _save(self) -> None:
@@ -49,11 +49,17 @@ index b95cae6..e39cd48 100644
 +        Trailing debounce: repeated records within SAVE_DELAY_S coalesce
 +        into one write; SAVE_MAX_WAIT_S caps how long a continuous burst
 +        can defer it. Only the file lags - in-memory state is current.
++        The one exception: while no file exists yet, the first record
++        writes through, so the ledger is its one local file from its
++        first use (later records batch as above).
 +        """
 +        now = time.monotonic()
 +        if self._dirty_since is None:
 +            self._dirty_since = now
 +        self._dirty = True
++        if not self.path.exists():
++            self._write_now_locked()
++            return
 +        if now - self._dirty_since >= self.SAVE_MAX_WAIT_S:
 +            self._write_now_locked()
 +            return
@@ -142,7 +148,7 @@ index b95cae6..e39cd48 100644
      # -------------------------------------------------------------- predictions
      def record_prediction(self, claim: str, confidence: float, domain: str = "general") -> dict:
 diff --git a/docs/MAP.md b/docs/MAP.md
-index 06ea946..dfb3c39 100644
+index 06ea946..0de7548 100644
 --- a/docs/MAP.md
 +++ b/docs/MAP.md
 @@ -30,7 +30,7 @@ edit the module docstring instead and run it again.
@@ -186,7 +192,7 @@ index 06ea946..dfb3c39 100644
  | `worktree_isolation.py` | 44 | Ephemeral git worktree isolation for safe automated code edits and tests. | test_pillar4_capabilities |
  
 -## `custom_jarvis/` — 38 modules, 15,293 lines
-+## `custom_jarvis/` — 38 modules, 15,399 lines
++## `custom_jarvis/` — 38 modules, 15,405 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
@@ -195,7 +201,7 @@ index 06ea946..dfb3c39 100644
  | `mcp_client.py` | 743 | One client for every MCP server on this machine, instead of two hundred adaptors. | test_mcp_client |
  | `meta_tool_radar.py` | 229 | Find repeated tool workflows that can become safe, reusable meta-tool skills. | test_meta_tool_radar |
 -| `metacog.py` | 497 | custom_jarvis/metacog.py — knowing what it knows, and learning how it learns. | test_autonomy_upgrades, test_bandit_weighted, test_decision_layers, test_metacog, test_metacog_service |
-+| `metacog.py` | 603 | custom_jarvis/metacog.py — knowing what it knows, and learning how it learns. | test_autonomy_upgrades, test_bandit_weighted, test_decision_layers, test_ledger_selfcheck, test_metacog, test_metacog_service |
++| `metacog.py` | 609 | custom_jarvis/metacog.py — knowing what it knows, and learning how it learns. | test_autonomy_upgrades, test_bandit_weighted, test_decision_layers, test_ledger_selfcheck, test_metacog, test_metacog_service |
  | `metacog_tools.py` | 404 | custom_jarvis/metacog_tools.py — the metacognitive tools, as tools. | test_autonomy_upgrades |
  | `pack_tools.py` | 89 | custom_jarvis/pack_tools.py — the handles that let Ultron extend itself. | test_schedule_packs |
  | `plan_state.py` | 319 | One plan on disk, so a restart does not lose the work. | test_autonomy_upgrades, test_metacog_service, test_plan_state |
@@ -213,7 +219,7 @@ index 06ea946..dfb3c39 100644
  | `youtube_video.py` | 526 | The YouTube tool: plays a video, summarises one from its transcript, gets a video's details, and | test_unified_undo |
  
 -## `providers/` — 11 modules, 3,949 lines
-+## `providers/` — 12 modules, 4,156 lines
++## `providers/` — 12 modules, 4,159 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
@@ -221,7 +227,7 @@ index 06ea946..dfb3c39 100644
  | `base.py` | 362 | The contract every provider signs — and the only thing the rest of the app is | test_architecture_boundaries, test_autonomy_upgrades, test_collect_install, test_cost_accounting, test_crash, test_decision_layers, test_lint_ratchet, test_live_config, test_live_transport, test_local_detector, test_mark_integration, test_metacog_service, test_migrate_legacy, test_repair_judgment, test_routing_runtime, test_shipping, test_suite_algorithms, test_suite_assistant, test_upstream_sync |
  | `connections.py` | 197 | providers/connections.py — one connection, reused, instead of one per call. | test_suite_providers, test_upstream_sync |
  | `engine_pipeline.py` | 17 | Backward-compatible re-export shim for ``core.orchestrator``. | test_architecture_boundaries, test_audio_features, test_core_foundation, test_live_config, test_live_transport, test_routing_runtime, test_suite_assistant |
-+| `key_detect.py` | 207 | Paste-any-key onboarding: recognise which platform an API key belongs to. | test_api_key_detect |
++| `key_detect.py` | 210 | Paste-any-key onboarding: recognise which platform an API key belongs to. | test_api_key_detect |
  | `llm_openai.py` | 826 | One file, every OpenAI-compatible endpoint — local servers and hosted APIs alike. | test_bugfix_pass, test_edge_cases, test_routing_runtime, test_suite_providers |
  | `registry.py` | 203 | Discovery and configuration for the providers folder. | test_app_resolver, test_autonomy_upgrades, test_dispatch_smoke, test_edge_cases, test_live_config, test_live_transport, test_mark_integration, test_mcp_client, test_mental, test_plugins_bundle, test_proof_gate, test_providers_panel_reports, test_repair_judgment, test_schedule_packs, test_suite_safety, test_tool_contract, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
  | `schema.py` | 458 | Tool declarations, translated — and trimmed to what a small model can hold. | test_edge_cases, test_hybrid_ipc, test_live_config, test_mcp_client, test_prompt_gate, test_provider_schema, test_repair_judgment, test_self_modify_gate, test_tool_contract |
@@ -239,7 +245,7 @@ index 06ea946..dfb3c39 100644
  | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
  
 -## `tests/` — 153 modules, 40,699 lines
-+## `tests/` — 156 modules, 41,031 lines
++## `tests/` — 156 modules, 41,039 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
@@ -265,7 +271,7 @@ index 06ea946..dfb3c39 100644
  | `test_meta_tool_radar.py` | 231 | Tests for evidence-led, privacy-minimal meta-tool discovery and building. | — |
 -| `test_metacog.py` | 280 | tests/test_metacog.py — knowing what it knows, and learning how it learns. | test_metacog, test_metacog_service |
 -| `test_metacog_service.py` | 487 | tests/test_metacog_service.py — the metacognitive tools and skills, in the app. | test_metacog_service |
-+| `test_metacog.py` | 305 | tests/test_metacog.py — knowing what it knows, and learning how it learns. | test_metacog, test_metacog_service |
++| `test_metacog.py` | 313 | tests/test_metacog.py — knowing what it knows, and learning how it learns. | test_metacog, test_metacog_service |
 +| `test_metacog_service.py` | 488 | tests/test_metacog_service.py — the metacognitive tools and skills, in the app. | test_metacog_service |
  | `test_migrate_legacy.py` | 178 | Offline tests for scripts/migrate_legacy.py. | — |
  | `test_mute_state.py` | 324 | `actions/computer_settings.py`: "mute" means muted, "unmute" means not muted, and the answer says what was read back. | — |
@@ -5167,7 +5173,7 @@ index 0000000..b86a48f
 +if __name__ == "__main__":
 +    unittest.main()
 diff --git a/tests/test_metacog.py b/tests/test_metacog.py
-index 0e61169..8d1bd46 100644
+index 0e61169..0a5348f 100644
 --- a/tests/test_metacog.py
 +++ b/tests/test_metacog.py
 @@ -239,6 +239,7 @@ class Persistence(Temp):
@@ -5178,7 +5184,7 @@ index 0e61169..8d1bd46 100644
          again = Ledger(self.path)
          self.assertEqual(again.calibration()["n"], 1)
          self.assertEqual(again.calibration()["domain"], "all")
-@@ -248,9 +249,33 @@ class Persistence(Temp):
+@@ -248,9 +249,41 @@ class Persistence(Temp):
          recovery = Ledger(self.path)
          self.assertEqual(recovery.calibration()["n"], 0)
          recovery.record_prediction("still works", 0.5)
@@ -5186,13 +5192,17 @@ index 0e61169..8d1bd46 100644
          self.assertEqual(json.loads(self.path.read_text())["predictions"][0]["claim"],
                           "still works")
  
-+    def test_writes_are_batched_not_per_record(self):
-+        # Recording marks the ledger dirty; the file is rewritten on the
-+        # batch timer / flush, not synchronously per record. (Probe that
-+        # motivated this: 200 records caused 200 full-file rewrites.)
++    def test_first_record_creates_the_file_later_records_batch(self):
++        # The ledger is one local file from its first use: the first
++        # record writes through. Later records batch on the timer /
++        # flush, not synchronously per record. (Probe that motivated
++        # batching: 200 records caused 200 full-file rewrites.)
 +        self.ledger.record_prediction("first", 0.5)
++        claims = [r["claim"] for r in json.loads(self.path.read_text())["predictions"]]
++        self.assertEqual(claims, ["first"], "the first record must create the file")
 +        self.ledger.record_prediction("second", 0.5)
-+        self.assertFalse(self.path.exists(), "record wrote the file synchronously")
++        claims = [r["claim"] for r in json.loads(self.path.read_text())["predictions"]]
++        self.assertEqual(claims, ["first"], "later records batch, not per-record writes")
 +        self.ledger.flush()
 +        claims = [r["claim"] for r in json.loads(self.path.read_text())["predictions"]]
 +        self.assertEqual(claims, ["first", "second"])
@@ -5201,13 +5211,17 @@ index 0e61169..8d1bd46 100644
 +        original = Ledger.SAVE_DELAY_S
 +        Ledger.SAVE_DELAY_S = 0.05
 +        try:
++            # The first record writes through (creates the file); the
++            # timer governs the records after it.
++            self.ledger.record_prediction("first", 0.5)
 +            self.ledger.record_prediction("timed", 0.5)
 +            timer = self.ledger._save_timer
 +            self.assertIsNotNone(timer)
 +            timer.join(timeout=3.0)
 +        finally:
 +            Ledger.SAVE_DELAY_S = original
-+        self.assertTrue(self.path.exists())
++        claims = [r["claim"] for r in json.loads(self.path.read_text())["predictions"]]
++        self.assertEqual(claims, ["first", "timed"])
 +
      def test_the_file_is_written_atomically(self):
          self.ledger.record_prediction("x", 0.5)
