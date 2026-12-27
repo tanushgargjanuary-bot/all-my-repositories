@@ -204,3 +204,71 @@ objectively best available *to this project*: it is the strongest statement
 that survived its own rubric's scrutiny, calibrated against a known-good
 feature and two known-bad controls. Future features score against it before
 they are built; a feature that cannot state its E/V/R/H/M/K is not ready.
+
+
+---
+
+## UX expansion — whole-Ultron user experience (2026-12-27)
+
+Scope per owner: **UX of using Ultron only** (~10% of the whole system;
+other areas — reliability, performance, security, maintenance — come
+later, each with its own ontology). No implementation in this round:
+research, ontology, scored list. The full scored list (44 ideas) lives
+in Notion page `4427855d-70f1-815a-89cf-f9c32c7aedbf` ("Ultron UX —
+smart-ideas ontology & scored list"); this section records the ontology
+itself and the build order, scored with the rubric above.
+
+**Upper ontology** — the user's *moments*, not app windows (research
+grounding: the real surfaces named in parentheses were inventoried in
+the Jarvis tree before classifying):
+
+| # | Area (user moment) | Grounded surfaces |
+|---|---|---|
+| 1 | Getting started — configure, fit to machine, first success | `SetupOverlay`, `health_center` |
+| 2 | Giving intent — wake/PTT/text/drop/camera expression | `core/wake_word.py`, `core/hotkey`, `FileDropZone`, `_CameraPreview` |
+| 3 | Watching it work — narration, progress, witness, stop | `_HudOverlay`, `ui_hud.py`, `LogWidget`, evidence |
+| 4 | Getting results — answers, artifacts, reformat, undo | chat, `ClipboardPanel`, EvidenceEngine |
+| 5 | When things go wrong — mishearing, errors, provider/network, partials | `failure_memory`, `local_fallback`, `health_center` |
+| 6 | Orientation — ambient state, health, cost, why-slow | `MetricBar`, `_HudOverlay`, `health_center` |
+| 7 | Making it yours — identity, voice, providers, budgets, routines | `CustomizeOverlay`, `ProvidersOverlay`, `PluginSettingsOverlay` |
+| 8 | Trust & control — permissions, refusals, privacy, consent, spend | `ConfirmBanner`, policy/Cedar, `MemoryOverlay` |
+| 9 | Continuity — resume, memory, learned preferences | `MemoryOverlay`, `knowledge.py`, metacog ledger |
+| 10 | Access — every person, every machine (cross-cutting facet) | `AudioDeviceOverlay`, hotkeys, health tiers |
+
+**Lower ontology** (sub-areas; each carries ≥1 scored idea in Notion):
+1: key & provider entry · local capability discovery · model selection ·
+fit-to-machine · first success · dependency repair.
+2: wake/PTT initiation · speech capture & endpointing · expression &
+correction · disambiguation · follow-up reference · multi-intent &
+non-speech input.
+3: live narration · progress & ETA · stop & partial results ·
+computer-use witnessing · queue transparency.
+4: answers with receipts · reformatting · undo · artifacts & clipboard.
+5: failure explanation · step-level retry · provider/network trouble ·
+offline capability · misunderstanding recovery.
+6: one-line status · cost awareness · slow diagnosis · state honesty.
+7: identity & voice · defaults learned · routines · budget ownership.
+8: permission receipts · refusals with alternatives · privacy
+dashboard · consent ledger · spend circuit-breaker.
+9: welcome-back brief · learned-things editor · entity memory · session
+replay · failure memory applied.
+10: modality parity · adaptive chrome · screen-reader labels ·
+slow-machine tier · pace personalisation.
+
+**Headline scores** (Σ/12, pre-implementation): eleven ideas at 11 —
+paste-any-key (built), local-server detection, model auto-fill,
+download-size gate, 60-second proof loop, key-health probe,
+disambiguation chips, always-present stop, reformat-without-recompute,
+plain-language failure + one next step, didn't-understand chips, cost
+meter, slow-machine tier. One deliberate veto in-batch: silently
+auto-sending predicted follow-ups on the user's behalf (R0/H0).
+
+**Recommended build order** (shared machinery first):
+1. Chips machinery — disambiguation + didn't-understand (one mechanism,
+   two moments).
+2. Plain-language failure + one next step (classifier also serves
+   dependency fixes).
+3. Model auto-fill — completes the shipped paste-any-key feature.
+4. 60-second proof loop — first-success measurability.
+5. Reformat without recompute — zero-spend answer transforms.
+6. Slow-machine tier test matrix — potato-PC promise as tested contract.
