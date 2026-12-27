@@ -13,7 +13,7 @@ repo). They are not applied automatically.
 offline gate x2, rust test/format/clippy, browser x2; CodeFactor and
 Kilo were non-required advisories).
 **Base (this patch file):** `main` at `1d49117` (2026-12-27)
-**Size:** 35 files, +4,107/−155 — post-merge delta only (see below)
+**Size:** 35 files, +4,384/−155 — post-merge delta only (see below)
 
 ### What the integration did (now on Jarvis `main`)
 
@@ -180,5 +180,14 @@ python tools/math_bug_hunter.py --scale quick
   warning grouping). Patch regenerated (35 files, +4,107/−155);
   fresh-clone verified: fast_verify PASS 12/12, workers 228 OK,
   hunter quick PASS 43,396/0.
+- 2026-12-27 (post-audit hardening): tier labels now fail closed
+  (`parse_tier_label` / `assess_need_for_tier_label`); stated confidence
+  can be calibrated against measured reliability buckets, including
+  the metacog ledger shape (`apply_calibration`, receipt carries raw +
+  calibrated values); `summarize_needs()` meters escalation rates; the
+  audit fuzz is now a permanent seeded test with a tightened deep-chain
+  step bound. Patch regenerated (35 files, +4,384/−155 vs `1d49117`);
+  fresh-clone verified: fast_verify PASS 12/12, workers 238 OK
+  (skipped=1), hunter quick PASS 43,396/0. Hub root 639 OK (skipped=7).
 - Arena's token cannot write or merge `Ultron-Jarvis` (403 scope), so
   the owner applies/pushes deltas from their own checkout/Codespace.

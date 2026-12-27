@@ -15,9 +15,13 @@ from ultron_workers.inference import (
     Fact,
     InferenceEngine,
     Rule,
+    apply_calibration,
     assess_need,
+    assess_need_for_tier_label,
     atom,
     explain,
+    parse_tier_label,
+    summarize_needs,
 )
 
 
@@ -130,7 +134,8 @@ class DerivationTests(unittest.TestCase):
         result = engine.infer(facts)
         self.assertEqual(result.verdict("reach", ("n150",)), "proved")
         self.assertFalse(result.truncated)
-        self.assertLess(result.steps_used, 100_000)
+        # Measured 22,802 examinations; bound is ~2x (naive was ~1.7M).
+        self.assertLess(result.steps_used, 50_000)
 
     def test_truncated_unknown_reason_names_truncation(self) -> None:
         engine = InferenceEngine(
@@ -237,10 +242,132 @@ class NeedPolicyTests(unittest.TestCase):
         result = _chain_engine().infer(_chain_facts())
         payload = assess_need(result, "online", ("wan",), tier=1).to_dict()
         self.assertEqual(set(payload), {"needed", "route", "reasons", "verdict",
-                                        "confidence", "required_confidence", "tier"})
+                                        "confidence", "required_confidence", "tier",
+                                        "raw_confidence", "calibrated_confidence"})
         self.assertEqual(payload["confidence"], 1.0)
+        self.assertEqual(payload["raw_confidence"], 1.0)
+        self.assertIsNone(payload["calibrated_confidence"])
         self.assertEqual(payload["required_confidence"], 0.7)
 
+
+
+class TierLabelTests(unittest.TestCase):
+    def test_parse_valid_forms(self) -> None:
+        self.assertEqual(parse_tier_label("T0"), 0)
+        self.assertEqual(parse_tier_label("t4"), 4)
+        self.assertEqual(parse_tier_label("3"), 3)
+        self.assertEqual(parse_tier_label(2), 2)
+
+    def test_parse_rejects_garbage_closed(self) -> None:
+        for bad in ("T5", "high", "", None, True, 5, -1, "T"):
+            with self.assertRaises(ValueError, msg=f"label={bad!r}"):
+                parse_tier_label(bad)
+
+    def test_label_wrapper_matches_int_tier(self) -> None:
+        result = _chain_engine().infer(_chain_facts())
+        via_label = assess_need_for_tier_label(
+            result, "online", ("wan",), effectuation_tier="T2")
+        via_int = assess_need(result, "online", ("wan",), tier=2)
+        self.assertEqual(via_label, via_int)
+        with self.assertRaises(ValueError):
+            assess_need_for_tier_label(
+                result, "online", ("wan",), effectuation_tier="whenever")
+
+
+class CalibrationTests(unittest.TestCase):
+    def test_apply_calibration_buckets(self) -> None:
+        bins = [(0.5, 0.8, 0.55), (0.8, 1.0, 0.9)]
+        self.assertEqual(apply_calibration(0.85, bins), 0.9)
+        self.assertEqual(apply_calibration(1.0, bins), 0.9)
+        self.assertEqual(apply_calibration(0.3, bins), 0.3)  # below range: unchanged
+
+    def test_apply_calibration_jarvis_bucket_shape(self) -> None:
+        buckets = [{"range": "90-100%", "n": 40, "said": 0.95, "was_right": 0.6}]
+        self.assertEqual(apply_calibration(0.92, buckets), 0.6)
+
+    def test_apply_calibration_rejects_malformed(self) -> None:
+        with self.assertRaises(ValueError):
+            apply_calibration(0.9, [{"range": "junk", "was_right": 0.5}])
+        with self.assertRaises(ValueError):
+            apply_calibration(0.9, [(0.8, 1.0, 1.5)])
+        with self.assertRaises(ValueError):
+            apply_calibration(1.5, [(0.0, 1.0, 0.5)])
+
+    def test_calibration_can_demote_a_proved_goal(self) -> None:
+        # Stated 0.9 would pass T2 (0.85); measured base rate 0.6 must not.
+        engine = InferenceEngine([
+            Rule("c", "connected", ("$w",), body=(atom("link_up", "$w"),)),
+        ])
+        result = engine.infer([Fact("link_up", ("wan",), confidence=0.9)])
+        plain = assess_need(result, "connected", ("wan",), tier=2)
+        self.assertEqual(plain.route, "symbolic_sufficient")
+        calibrated = assess_need(
+            result, "connected", ("wan",), tier=2,
+            calibration_bins=[{"range": "90-100%", "n": 40,
+                               "said": 0.95, "was_right": 0.6}])
+        self.assertEqual(calibrated.route, "llm_backup")
+        self.assertEqual(calibrated.raw_confidence, 0.9)
+        self.assertEqual(calibrated.calibrated_confidence, 0.6)
+        self.assertIn("calibrated", calibrated.reasons[0])
+
+
+class SummarizeNeedsTests(unittest.TestCase):
+    def test_counts_and_rates(self) -> None:
+        result = _chain_engine().infer(_chain_facts())
+        assessments = [
+            assess_need(result, "online", ("wan",), tier=0),        # sufficient
+            assess_need(result, "online", ("mars",), tier=1),       # llm_backup
+            assess_need(result, "online", ("mars",), tier=4),       # human_required
+        ]
+        summary = summarize_needs(assessments)
+        self.assertEqual(summary["total"], 3)
+        self.assertEqual(summary["by_route"],
+                         {"human_required": 1, "llm_backup": 1,
+                          "symbolic_sufficient": 1})
+        self.assertEqual(summary["llm_backup_rate"], 0.3333)
+        self.assertEqual(summary["human_required_rate"], 0.3333)
+        self.assertEqual(summary["by_tier"], {"0": 1, "1": 1, "4": 1})
+
+    def test_empty_summary_is_zeroed(self) -> None:
+        summary = summarize_needs([])
+        self.assertEqual(summary["total"], 0)
+        self.assertEqual(summary["llm_backup_rate"], 0.0)
+        self.assertEqual(summary["by_route"], {})
+
+
+class FuzzPropertyTests(unittest.TestCase):
+    def test_seeded_random_rule_sets_keep_invariants(self) -> None:
+        # Permanent version of the regressive-audit probe: determinism and
+        # proof validity must hold on adversarial random rule sets, in CI.
+        import random
+
+        rng = random.Random(20261227)
+        preds = ["p0", "p1", "p2"]
+        consts = ["a", "b"]
+        for _trial in range(12):
+            rules = []
+            for i in range(4):
+                head_arg = rng.choice(["$x", "a"])
+                body = tuple(
+                    atom(rng.choice(preds), rng.choice(["$x", "a", "b"]),
+                         negated=rng.random() < 0.2)
+                    for _ in range(rng.randrange(1, 3)))
+                rules.append(Rule(f"r{i}", rng.choice(preds),
+                                  (head_arg,) * rng.choice([0, 1]),
+                                  head_negated=rng.random() < 0.2, body=body))
+            facts = [Fact(rng.choice(preds), (rng.choice(consts),),
+                          confidence=round(rng.random(), 2),
+                          negated=rng.random() < 0.2) for _ in range(6)]
+            engine = InferenceEngine(rules, max_rounds=16, max_facts=400)
+            first = engine.infer(facts)
+            second = engine.infer(facts)
+            self.assertEqual({f.key for f in first.facts},
+                             {f.key for f in second.facts})
+            keys = {f.key for f in first.facts}
+            for key, step in first.proofs.items():
+                self.assertIn(key, keys)
+                for antecedent in step.antecedents:
+                    self.assertIn(antecedent.key, keys)
 
 if __name__ == "__main__":
     unittest.main()

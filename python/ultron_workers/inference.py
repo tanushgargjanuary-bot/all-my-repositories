@@ -43,6 +43,7 @@ confidence is ``symbolic_sufficient`` — no neural call.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Iterable
 
@@ -55,8 +56,12 @@ __all__ = [
     "NeedAssessment",
     "ProofStep",
     "Rule",
+    "apply_calibration",
     "assess_need",
+    "assess_need_for_tier_label",
     "atom",
+    "parse_tier_label",
+    "summarize_needs",
     "explain",
 ]
 
@@ -359,18 +364,101 @@ class NeedAssessment:
     confidence: float | None
     required_confidence: float
     tier: int
+    raw_confidence: float | None = None
+    calibrated_confidence: float | None = None
 
     def to_dict(self) -> dict[str, object]:
         return {"needed": self.needed, "route": self.route,
                 "reasons": list(self.reasons), "verdict": self.verdict,
                 "confidence": self.confidence,
-                "required_confidence": self.required_confidence, "tier": self.tier}
+                "required_confidence": self.required_confidence, "tier": self.tier,
+                "raw_confidence": self.raw_confidence,
+                "calibrated_confidence": self.calibrated_confidence}
+
+
+_RANGE_RE = re.compile(r"^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)%$")
+
+
+def _normalise_bins(bins: Iterable[object]) -> list[tuple[float, float, float]]:
+    normalised: list[tuple[float, float, float]] = []
+    for entry in bins:
+        lo: float
+        hi: float
+        rate: float
+        if isinstance(entry, dict):
+            if {"lo", "hi", "rate"} <= set(entry):
+                lo, hi, rate = float(entry["lo"]), float(entry["hi"]), float(entry["rate"])
+            elif {"range", "was_right"} <= set(entry):
+                match = _RANGE_RE.match(str(entry["range"]).strip())
+                if match is None:
+                    raise ValueError(f"unparseable calibration bucket range: {entry['range']!r}")
+                lo, hi = float(match.group(1)) / 100.0, float(match.group(2)) / 100.0
+                rate = float(entry["was_right"])
+            else:
+                raise ValueError(
+                    "calibration bins must be (lo, hi, rate) tuples or dicts with "
+                    "lo/hi/rate or range/was_right keys")
+        else:
+            try:
+                lo_raw, hi_raw, rate_raw = entry  # type: ignore[misc]
+                lo, hi, rate = float(lo_raw), float(hi_raw), float(rate_raw)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"malformed calibration bin: {entry!r}") from exc
+        if not (0.0 <= lo < hi <= 1.0) or not 0.0 <= rate <= 1.0:
+            raise ValueError(f"calibration bin out of range: lo={lo} hi={hi} rate={rate}")
+        normalised.append((lo, hi, rate))
+    return normalised
+
+
+def apply_calibration(confidence: float, bins: Iterable[object]) -> float:
+    """Map a stated confidence through measured reliability buckets.
+
+    Bins may be ``(lo, hi, rate)`` tuples, ``{lo, hi, rate}`` dicts, or
+    Jarvis-ledger buckets (``{range: "50-60%", was_right: ...}``) — the
+    empirical hit rate replaces the stated confidence when it falls in a
+    bucket. Outside every bucket the confidence is returned unchanged
+    (no evidence to adjust by). The caller owns bucket quality: pass
+    buckets from enough resolved outcomes (the ledger's own verdict
+    says when its calibration is still thin).
+    """
+    value = float(confidence)
+    if not 0.0 <= value <= 1.0:
+        raise ValueError(f"confidence out of [0, 1]: {confidence!r}")
+    for lo, hi, rate in _normalise_bins(bins):
+        if lo <= value < hi or (hi == 1.0 and value == 1.0):
+            return rate
+    return value
+
+
+def parse_tier_label(label: object) -> int:
+    """Parse a stakes-tier label (``T0``-``T4``, ``0``-``4``, or int) to 0-4.
+
+    Tiers must come from the effect/policy layer (e.g. an
+    ``EffectCommitment.effectuation_tier``), never be freely chosen by
+    the calling code per decision — a caller passing T0 for everything
+    would silently defeat the need policy. This parser fails closed:
+    anything unrecognised raises instead of defaulting.
+    """
+    if isinstance(label, bool):
+        raise ValueError(f"unrecognised tier label: {label!r} (expected T0-T4)")
+    if isinstance(label, int):
+        tier = label
+    else:
+        text = str(label).strip().upper()
+        digits = text[1:] if text.startswith("T") else text
+        if not digits.isdigit():
+            raise ValueError(f"unrecognised tier label: {label!r} (expected T0-T4)")
+        tier = int(digits)
+    if tier not in REQUIRED_CONFIDENCE:
+        raise ValueError(f"tier out of range 0..4: {label!r}")
+    return tier
 
 
 def assess_need(result: InferenceResult, predicate: str,
                 args: tuple[str, ...] = (), *, tier: int,
                 alternatives: tuple[Fact, ...] = (),
-                ambiguity_margin: float | None = None) -> NeedAssessment:
+                ambiguity_margin: float | None = None,
+                calibration_bins: Iterable[object] | None = None) -> NeedAssessment:
     """Decide whether backup is needed, per docs/INFERENCE_NEED.md.
 
     Precedence: contradiction → ambiguity → coverage gap → thin
@@ -394,10 +482,25 @@ def assess_need(result: InferenceResult, predicate: str,
     else:
         confidence = None
 
+    raw_confidence = confidence
+    calibrated_confidence = (
+        apply_calibration(raw_confidence, calibration_bins)
+        if calibration_bins is not None and raw_confidence is not None
+        else None)
+    if calibrated_confidence is not None:
+        confidence = calibrated_confidence
+
     def assessed(needed: bool, route: str, reason: str) -> NeedAssessment:
-        return NeedAssessment(needed=needed, route=route, reasons=(reason,),
-                                verdict=verdict, confidence=confidence,
-                                required_confidence=required, tier=tier)
+        suffix = ""
+        if calibrated_confidence is not None and raw_confidence is not None:
+            suffix = (f" [calibrated: {raw_confidence:.2f} -> "
+                      f"{calibrated_confidence:.2f}]")
+        return NeedAssessment(
+            needed=needed, route=route, reasons=(reason + suffix,),
+            verdict=verdict, confidence=confidence,
+            required_confidence=required, tier=tier,
+            raw_confidence=raw_confidence,
+            calibrated_confidence=calibrated_confidence)
 
     if verdict == "conflicted":
         return assessed(True, "human_required",
@@ -436,6 +539,53 @@ def assess_need(result: InferenceResult, predicate: str,
                     f"{verdict} at confidence {confidence:.2f} meets tier T{tier} "
                     f"requirement {required:.2f}; no neural call needed")
 
+
+
+def assess_need_for_tier_label(
+        result: InferenceResult, predicate: str,
+        args: tuple[str, ...] = (), *, effectuation_tier: object,
+        alternatives: tuple[Fact, ...] = (),
+        ambiguity_margin: float | None = None,
+        calibration_bins: Iterable[object] | None = None) -> NeedAssessment:
+    """``assess_need`` with the tier taken from an effectuation-tier label.
+
+    The label must be derived by the caller from the effect/policy layer
+    (e.g. ``EffectCommitment.effectuation_tier``); a missing or garbled
+    label raises ``ValueError`` rather than defaulting to a low tier.
+    """
+    return assess_need(result, predicate, args,
+                       tier=parse_tier_label(effectuation_tier),
+                       alternatives=alternatives,
+                       ambiguity_margin=ambiguity_margin,
+                       calibration_bins=calibration_bins)
+
+
+def summarize_needs(assessments: Iterable[NeedAssessment]) -> dict[str, object]:
+    """Aggregate need assessments into route/verdict/tier tallies and rates.
+
+    This is the friction/spend meter for the escalation policy: run over
+    a window of assessments (e.g. shadow-mode logging before any runtime
+    wiring) it reports how often each route fired, so escalation cost is
+    measured rather than guessed.
+    """
+    items = list(assessments)
+    by_route: dict[str, int] = {}
+    by_verdict: dict[str, int] = {}
+    by_tier: dict[str, int] = {}
+    for item in items:
+        by_route[item.route] = by_route.get(item.route, 0) + 1
+        by_verdict[item.verdict] = by_verdict.get(item.verdict, 0) + 1
+        by_tier[str(item.tier)] = by_tier.get(str(item.tier), 0) + 1
+    total = len(items)
+    return {
+        "total": total,
+        "by_route": dict(sorted(by_route.items())),
+        "by_verdict": dict(sorted(by_verdict.items())),
+        "by_tier": dict(sorted(by_tier.items(), key=lambda kv: int(kv[0]))),
+        "llm_backup_rate": round(by_route.get("llm_backup", 0) / total, 4) if total else 0.0,
+        "human_required_rate": (
+            round(by_route.get("human_required", 0) / total, 4) if total else 0.0),
+    }
 
 def explain(result: InferenceResult, predicate: str, args: tuple[str, ...] = (),
             negated: bool = False, *, max_depth: int = 6) -> str:

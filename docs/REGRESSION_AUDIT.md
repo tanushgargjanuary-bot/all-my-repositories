@@ -124,3 +124,25 @@ are fixed with regression tests above. **No component is recommended
 for removal.** The largest remaining risk is prospective — wiring
 `assess_need` into runtime decisions with uncalibrated confidence and
 caller-chosen tiers — which R1/R2 gate.
+
+
+## Post-audit hardening addendum (2026-12-27, same day)
+
+R1/R2 from the recommendations above were partially closed without
+removing anything: tiers now parse fail-closed from effectuation-tier
+labels (`parse_tier_label` / `assess_need_for_tier_label`); stated
+confidence can be calibrated against measured reliability buckets at
+assessment time (`apply_calibration`, receipt carries raw + calibrated
+values); `summarize_needs()` makes escalation friction measurable; and
+the audit fuzz is now a permanent seeded test with a tightened
+deep-chain step bound (measured 22,802 examinations at 150 hops).
+Still open, unchanged: runtime wiring (needs the parser track and
+shadow-mode data first) and per-fact confidence calibration during
+propagation (assessment-time calibration only, for now).
+
+Current gates after the hardening: Hub root suite 639 OK (skipped=7);
+workers suite 238 OK (skipped=1); Jarvis fresh-clone `fast_verify`
+PASS 12/12 and hunter quick PASS 43,396/0 with the regenerated patch
+(35 files, +4,384/−155 vs `1d49117`); Ruff (CI scope) and the secret
+gate (1,490 files) clean.
+

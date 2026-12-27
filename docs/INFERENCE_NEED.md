@@ -171,3 +171,32 @@ alternatives+confidence into this engine (Track A); (2) confidence
 calibration from Ledger outcomes replacing the weakest-link heuristic
 where data exists; (3) counterexample feedback wiring into the Jarvis
 planner (repair rounds capped, exhaustion → human per the contract).
+
+
+## Hardening (post-audit addendum, 2026-12-27)
+
+After `docs/REGRESSION_AUDIT.md`, four objective-hardening pieces were
+added without removing or re-scoping the feature:
+
+1. **Tier provenance (audit R1).** `parse_tier_label()` accepts only
+   `T0`-`T4`/`0`-`4`/int and raises on anything else (fail-closed, no
+   default tier). `assess_need_for_tier_label()` takes the tier from an
+   effectuation-tier label the caller must derive from the effect/policy
+   layer — misuse now requires actively forging a label, and garbled
+   labels are loud errors instead of silent T0s.
+2. **Calibration bridge (audit R2).** `apply_calibration()` maps stated
+   confidence through measured reliability buckets — including the
+   Jarvis ledger's own `{range, was_right}` buckets — and `assess_need`
+   accepts `calibration_bins`, recording `raw_confidence` and
+   `calibrated_confidence` on the receipt. A proved goal stated at 0.9
+   whose measured base rate is 0.6 now correctly demotes from
+   T2-sufficient to llm_backup (pinned by test). Calibration applies at
+   assessment time; per-fact propagation is still weakest-link.
+3. **Escalation meter.** `summarize_needs()` aggregates assessments into
+   route/verdict/tier tallies and llm/human rates — the friction/spend
+   signal to read (e.g. in shadow mode) before any runtime wiring.
+4. **Permanent adversarial tests.** The audit's seeded fuzz (determinism,
+   proof validity, weakest-link confidences) now lives in the test
+   suite, and the deep-chain regression bound tightened to the measured
+   step count with ~2x headroom (22,802 examinations at 150 hops; the
+   naive algorithm needed ~1.7M).

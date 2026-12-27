@@ -2024,10 +2024,10 @@ index 0000000..531b14f
 +    raise SystemExit(main())
 diff --git a/python/ultron_workers/inference.py b/python/ultron_workers/inference.py
 new file mode 100644
-index 0000000..152d4e6
+index 0000000..d8ba562
 --- /dev/null
 +++ b/python/ultron_workers/inference.py
-@@ -0,0 +1,469 @@
+@@ -0,0 +1,619 @@
 +"""Symbolic inference engine: predeterministic reasoning over typed facts.
 +
 +This is the L1 layer of the design in ``docs/INFERENCE_NEED.md``: the
@@ -2073,6 +2073,7 @@ index 0000000..152d4e6
 +
 +from __future__ import annotations
 +
++import re
 +from dataclasses import dataclass
 +from typing import Iterable
 +
@@ -2085,8 +2086,12 @@ index 0000000..152d4e6
 +    "NeedAssessment",
 +    "ProofStep",
 +    "Rule",
++    "apply_calibration",
 +    "assess_need",
++    "assess_need_for_tier_label",
 +    "atom",
++    "parse_tier_label",
++    "summarize_needs",
 +    "explain",
 +]
 +
@@ -2389,18 +2394,101 @@ index 0000000..152d4e6
 +    confidence: float | None
 +    required_confidence: float
 +    tier: int
++    raw_confidence: float | None = None
++    calibrated_confidence: float | None = None
 +
 +    def to_dict(self) -> dict[str, object]:
 +        return {"needed": self.needed, "route": self.route,
 +                "reasons": list(self.reasons), "verdict": self.verdict,
 +                "confidence": self.confidence,
-+                "required_confidence": self.required_confidence, "tier": self.tier}
++                "required_confidence": self.required_confidence, "tier": self.tier,
++                "raw_confidence": self.raw_confidence,
++                "calibrated_confidence": self.calibrated_confidence}
++
++
++_RANGE_RE = re.compile(r"^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)%$")
++
++
++def _normalise_bins(bins: Iterable[object]) -> list[tuple[float, float, float]]:
++    normalised: list[tuple[float, float, float]] = []
++    for entry in bins:
++        lo: float
++        hi: float
++        rate: float
++        if isinstance(entry, dict):
++            if {"lo", "hi", "rate"} <= set(entry):
++                lo, hi, rate = float(entry["lo"]), float(entry["hi"]), float(entry["rate"])
++            elif {"range", "was_right"} <= set(entry):
++                match = _RANGE_RE.match(str(entry["range"]).strip())
++                if match is None:
++                    raise ValueError(f"unparseable calibration bucket range: {entry['range']!r}")
++                lo, hi = float(match.group(1)) / 100.0, float(match.group(2)) / 100.0
++                rate = float(entry["was_right"])
++            else:
++                raise ValueError(
++                    "calibration bins must be (lo, hi, rate) tuples or dicts with "
++                    "lo/hi/rate or range/was_right keys")
++        else:
++            try:
++                lo_raw, hi_raw, rate_raw = entry  # type: ignore[misc]
++                lo, hi, rate = float(lo_raw), float(hi_raw), float(rate_raw)
++            except (TypeError, ValueError) as exc:
++                raise ValueError(f"malformed calibration bin: {entry!r}") from exc
++        if not (0.0 <= lo < hi <= 1.0) or not 0.0 <= rate <= 1.0:
++            raise ValueError(f"calibration bin out of range: lo={lo} hi={hi} rate={rate}")
++        normalised.append((lo, hi, rate))
++    return normalised
++
++
++def apply_calibration(confidence: float, bins: Iterable[object]) -> float:
++    """Map a stated confidence through measured reliability buckets.
++
++    Bins may be ``(lo, hi, rate)`` tuples, ``{lo, hi, rate}`` dicts, or
++    Jarvis-ledger buckets (``{range: "50-60%", was_right: ...}``) — the
++    empirical hit rate replaces the stated confidence when it falls in a
++    bucket. Outside every bucket the confidence is returned unchanged
++    (no evidence to adjust by). The caller owns bucket quality: pass
++    buckets from enough resolved outcomes (the ledger's own verdict
++    says when its calibration is still thin).
++    """
++    value = float(confidence)
++    if not 0.0 <= value <= 1.0:
++        raise ValueError(f"confidence out of [0, 1]: {confidence!r}")
++    for lo, hi, rate in _normalise_bins(bins):
++        if lo <= value < hi or (hi == 1.0 and value == 1.0):
++            return rate
++    return value
++
++
++def parse_tier_label(label: object) -> int:
++    """Parse a stakes-tier label (``T0``-``T4``, ``0``-``4``, or int) to 0-4.
++
++    Tiers must come from the effect/policy layer (e.g. an
++    ``EffectCommitment.effectuation_tier``), never be freely chosen by
++    the calling code per decision — a caller passing T0 for everything
++    would silently defeat the need policy. This parser fails closed:
++    anything unrecognised raises instead of defaulting.
++    """
++    if isinstance(label, bool):
++        raise ValueError(f"unrecognised tier label: {label!r} (expected T0-T4)")
++    if isinstance(label, int):
++        tier = label
++    else:
++        text = str(label).strip().upper()
++        digits = text[1:] if text.startswith("T") else text
++        if not digits.isdigit():
++            raise ValueError(f"unrecognised tier label: {label!r} (expected T0-T4)")
++        tier = int(digits)
++    if tier not in REQUIRED_CONFIDENCE:
++        raise ValueError(f"tier out of range 0..4: {label!r}")
++    return tier
 +
 +
 +def assess_need(result: InferenceResult, predicate: str,
 +                args: tuple[str, ...] = (), *, tier: int,
 +                alternatives: tuple[Fact, ...] = (),
-+                ambiguity_margin: float | None = None) -> NeedAssessment:
++                ambiguity_margin: float | None = None,
++                calibration_bins: Iterable[object] | None = None) -> NeedAssessment:
 +    """Decide whether backup is needed, per docs/INFERENCE_NEED.md.
 +
 +    Precedence: contradiction → ambiguity → coverage gap → thin
@@ -2424,10 +2512,25 @@ index 0000000..152d4e6
 +    else:
 +        confidence = None
 +
++    raw_confidence = confidence
++    calibrated_confidence = (
++        apply_calibration(raw_confidence, calibration_bins)
++        if calibration_bins is not None and raw_confidence is not None
++        else None)
++    if calibrated_confidence is not None:
++        confidence = calibrated_confidence
++
 +    def assessed(needed: bool, route: str, reason: str) -> NeedAssessment:
-+        return NeedAssessment(needed=needed, route=route, reasons=(reason,),
-+                                verdict=verdict, confidence=confidence,
-+                                required_confidence=required, tier=tier)
++        suffix = ""
++        if calibrated_confidence is not None and raw_confidence is not None:
++            suffix = (f" [calibrated: {raw_confidence:.2f} -> "
++                      f"{calibrated_confidence:.2f}]")
++        return NeedAssessment(
++            needed=needed, route=route, reasons=(reason + suffix,),
++            verdict=verdict, confidence=confidence,
++            required_confidence=required, tier=tier,
++            raw_confidence=raw_confidence,
++            calibrated_confidence=calibrated_confidence)
 +
 +    if verdict == "conflicted":
 +        return assessed(True, "human_required",
@@ -2466,6 +2569,53 @@ index 0000000..152d4e6
 +                    f"{verdict} at confidence {confidence:.2f} meets tier T{tier} "
 +                    f"requirement {required:.2f}; no neural call needed")
 +
++
++
++def assess_need_for_tier_label(
++        result: InferenceResult, predicate: str,
++        args: tuple[str, ...] = (), *, effectuation_tier: object,
++        alternatives: tuple[Fact, ...] = (),
++        ambiguity_margin: float | None = None,
++        calibration_bins: Iterable[object] | None = None) -> NeedAssessment:
++    """``assess_need`` with the tier taken from an effectuation-tier label.
++
++    The label must be derived by the caller from the effect/policy layer
++    (e.g. ``EffectCommitment.effectuation_tier``); a missing or garbled
++    label raises ``ValueError`` rather than defaulting to a low tier.
++    """
++    return assess_need(result, predicate, args,
++                       tier=parse_tier_label(effectuation_tier),
++                       alternatives=alternatives,
++                       ambiguity_margin=ambiguity_margin,
++                       calibration_bins=calibration_bins)
++
++
++def summarize_needs(assessments: Iterable[NeedAssessment]) -> dict[str, object]:
++    """Aggregate need assessments into route/verdict/tier tallies and rates.
++
++    This is the friction/spend meter for the escalation policy: run over
++    a window of assessments (e.g. shadow-mode logging before any runtime
++    wiring) it reports how often each route fired, so escalation cost is
++    measured rather than guessed.
++    """
++    items = list(assessments)
++    by_route: dict[str, int] = {}
++    by_verdict: dict[str, int] = {}
++    by_tier: dict[str, int] = {}
++    for item in items:
++        by_route[item.route] = by_route.get(item.route, 0) + 1
++        by_verdict[item.verdict] = by_verdict.get(item.verdict, 0) + 1
++        by_tier[str(item.tier)] = by_tier.get(str(item.tier), 0) + 1
++    total = len(items)
++    return {
++        "total": total,
++        "by_route": dict(sorted(by_route.items())),
++        "by_verdict": dict(sorted(by_verdict.items())),
++        "by_tier": dict(sorted(by_tier.items(), key=lambda kv: int(kv[0]))),
++        "llm_backup_rate": round(by_route.get("llm_backup", 0) / total, 4) if total else 0.0,
++        "human_required_rate": (
++            round(by_route.get("human_required", 0) / total, 4) if total else 0.0),
++    }
 +
 +def explain(result: InferenceResult, predicate: str, args: tuple[str, ...] = (),
 +            negated: bool = False, *, max_depth: int = 6) -> str:
@@ -3490,10 +3640,10 @@ index 0000000..2f5d06f
 +    unittest.main()
 diff --git a/python/ultron_workers/tests/test_inference.py b/python/ultron_workers/tests/test_inference.py
 new file mode 100644
-index 0000000..216655f
+index 0000000..7fcfe4a
 --- /dev/null
 +++ b/python/ultron_workers/tests/test_inference.py
-@@ -0,0 +1,246 @@
+@@ -0,0 +1,373 @@
 +"""Symbolic inference engine + need policy (docs/INFERENCE_NEED.md).
 +
 +Pins: chained derivation with proof traces, variable-binding consistency,
@@ -3511,9 +3661,13 @@ index 0000000..216655f
 +    Fact,
 +    InferenceEngine,
 +    Rule,
++    apply_calibration,
 +    assess_need,
++    assess_need_for_tier_label,
 +    atom,
 +    explain,
++    parse_tier_label,
++    summarize_needs,
 +)
 +
 +
@@ -3626,7 +3780,8 @@ index 0000000..216655f
 +        result = engine.infer(facts)
 +        self.assertEqual(result.verdict("reach", ("n150",)), "proved")
 +        self.assertFalse(result.truncated)
-+        self.assertLess(result.steps_used, 100_000)
++        # Measured 22,802 examinations; bound is ~2x (naive was ~1.7M).
++        self.assertLess(result.steps_used, 50_000)
 +
 +    def test_truncated_unknown_reason_names_truncation(self) -> None:
 +        engine = InferenceEngine(
@@ -3733,10 +3888,132 @@ index 0000000..216655f
 +        result = _chain_engine().infer(_chain_facts())
 +        payload = assess_need(result, "online", ("wan",), tier=1).to_dict()
 +        self.assertEqual(set(payload), {"needed", "route", "reasons", "verdict",
-+                                        "confidence", "required_confidence", "tier"})
++                                        "confidence", "required_confidence", "tier",
++                                        "raw_confidence", "calibrated_confidence"})
 +        self.assertEqual(payload["confidence"], 1.0)
++        self.assertEqual(payload["raw_confidence"], 1.0)
++        self.assertIsNone(payload["calibrated_confidence"])
 +        self.assertEqual(payload["required_confidence"], 0.7)
 +
++
++
++class TierLabelTests(unittest.TestCase):
++    def test_parse_valid_forms(self) -> None:
++        self.assertEqual(parse_tier_label("T0"), 0)
++        self.assertEqual(parse_tier_label("t4"), 4)
++        self.assertEqual(parse_tier_label("3"), 3)
++        self.assertEqual(parse_tier_label(2), 2)
++
++    def test_parse_rejects_garbage_closed(self) -> None:
++        for bad in ("T5", "high", "", None, True, 5, -1, "T"):
++            with self.assertRaises(ValueError, msg=f"label={bad!r}"):
++                parse_tier_label(bad)
++
++    def test_label_wrapper_matches_int_tier(self) -> None:
++        result = _chain_engine().infer(_chain_facts())
++        via_label = assess_need_for_tier_label(
++            result, "online", ("wan",), effectuation_tier="T2")
++        via_int = assess_need(result, "online", ("wan",), tier=2)
++        self.assertEqual(via_label, via_int)
++        with self.assertRaises(ValueError):
++            assess_need_for_tier_label(
++                result, "online", ("wan",), effectuation_tier="whenever")
++
++
++class CalibrationTests(unittest.TestCase):
++    def test_apply_calibration_buckets(self) -> None:
++        bins = [(0.5, 0.8, 0.55), (0.8, 1.0, 0.9)]
++        self.assertEqual(apply_calibration(0.85, bins), 0.9)
++        self.assertEqual(apply_calibration(1.0, bins), 0.9)
++        self.assertEqual(apply_calibration(0.3, bins), 0.3)  # below range: unchanged
++
++    def test_apply_calibration_jarvis_bucket_shape(self) -> None:
++        buckets = [{"range": "90-100%", "n": 40, "said": 0.95, "was_right": 0.6}]
++        self.assertEqual(apply_calibration(0.92, buckets), 0.6)
++
++    def test_apply_calibration_rejects_malformed(self) -> None:
++        with self.assertRaises(ValueError):
++            apply_calibration(0.9, [{"range": "junk", "was_right": 0.5}])
++        with self.assertRaises(ValueError):
++            apply_calibration(0.9, [(0.8, 1.0, 1.5)])
++        with self.assertRaises(ValueError):
++            apply_calibration(1.5, [(0.0, 1.0, 0.5)])
++
++    def test_calibration_can_demote_a_proved_goal(self) -> None:
++        # Stated 0.9 would pass T2 (0.85); measured base rate 0.6 must not.
++        engine = InferenceEngine([
++            Rule("c", "connected", ("$w",), body=(atom("link_up", "$w"),)),
++        ])
++        result = engine.infer([Fact("link_up", ("wan",), confidence=0.9)])
++        plain = assess_need(result, "connected", ("wan",), tier=2)
++        self.assertEqual(plain.route, "symbolic_sufficient")
++        calibrated = assess_need(
++            result, "connected", ("wan",), tier=2,
++            calibration_bins=[{"range": "90-100%", "n": 40,
++                               "said": 0.95, "was_right": 0.6}])
++        self.assertEqual(calibrated.route, "llm_backup")
++        self.assertEqual(calibrated.raw_confidence, 0.9)
++        self.assertEqual(calibrated.calibrated_confidence, 0.6)
++        self.assertIn("calibrated", calibrated.reasons[0])
++
++
++class SummarizeNeedsTests(unittest.TestCase):
++    def test_counts_and_rates(self) -> None:
++        result = _chain_engine().infer(_chain_facts())
++        assessments = [
++            assess_need(result, "online", ("wan",), tier=0),        # sufficient
++            assess_need(result, "online", ("mars",), tier=1),       # llm_backup
++            assess_need(result, "online", ("mars",), tier=4),       # human_required
++        ]
++        summary = summarize_needs(assessments)
++        self.assertEqual(summary["total"], 3)
++        self.assertEqual(summary["by_route"],
++                         {"human_required": 1, "llm_backup": 1,
++                          "symbolic_sufficient": 1})
++        self.assertEqual(summary["llm_backup_rate"], 0.3333)
++        self.assertEqual(summary["human_required_rate"], 0.3333)
++        self.assertEqual(summary["by_tier"], {"0": 1, "1": 1, "4": 1})
++
++    def test_empty_summary_is_zeroed(self) -> None:
++        summary = summarize_needs([])
++        self.assertEqual(summary["total"], 0)
++        self.assertEqual(summary["llm_backup_rate"], 0.0)
++        self.assertEqual(summary["by_route"], {})
++
++
++class FuzzPropertyTests(unittest.TestCase):
++    def test_seeded_random_rule_sets_keep_invariants(self) -> None:
++        # Permanent version of the regressive-audit probe: determinism and
++        # proof validity must hold on adversarial random rule sets, in CI.
++        import random
++
++        rng = random.Random(20261227)
++        preds = ["p0", "p1", "p2"]
++        consts = ["a", "b"]
++        for _trial in range(12):
++            rules = []
++            for i in range(4):
++                head_arg = rng.choice(["$x", "a"])
++                body = tuple(
++                    atom(rng.choice(preds), rng.choice(["$x", "a", "b"]),
++                         negated=rng.random() < 0.2)
++                    for _ in range(rng.randrange(1, 3)))
++                rules.append(Rule(f"r{i}", rng.choice(preds),
++                                  (head_arg,) * rng.choice([0, 1]),
++                                  head_negated=rng.random() < 0.2, body=body))
++            facts = [Fact(rng.choice(preds), (rng.choice(consts),),
++                          confidence=round(rng.random(), 2),
++                          negated=rng.random() < 0.2) for _ in range(6)]
++            engine = InferenceEngine(rules, max_rounds=16, max_facts=400)
++            first = engine.infer(facts)
++            second = engine.infer(facts)
++            self.assertEqual({f.key for f in first.facts},
++                             {f.key for f in second.facts})
++            keys = {f.key for f in first.facts}
++            for key, step in first.proofs.items():
++                self.assertIn(key, keys)
++                for antecedent in step.antecedents:
++                    self.assertIn(antecedent.key, keys)
 +
 +if __name__ == "__main__":
 +    unittest.main()
