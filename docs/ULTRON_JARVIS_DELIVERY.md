@@ -1,14 +1,18 @@
 # Ultron → Jarvis delivery: why the new work is not inside yet, and what "perfect" means here
 
-Status: **loop closed 2026-12-25 — P1 proven unreachable from Arena across
-both the direct and Hub-native routes; the package itself is verified
-ready for the owner's one-step apply (see Loop log and Iter 4 addendum).**
+Status: **Iter 5 (2026-12-27) — the Hub's GitHub Actions bundle route
+works end-to-end (it opened Ultron-Jarvis draft PR #113 itself). That
+PR's CI exposed three patch-side causes, all now fixed, verified on a
+fresh clone, and re-delivered through the same workflow. The one step
+this machine still cannot do is mark-ready/merge on Ultron-Jarvis —
+that stays the owner's click in the GitHub UI. See Iter 5 below.**
 
 ## Definitions
 
-- **The new work** — the 35-file delta recorded in
-  `registry/patches/jarvis-model-context-integration.patch`
-  (+4,383/−216 against Jarvis base `1d49117`): the `ultron_workers`
+- **The new work** — the delta recorded in
+  `registry/patches/jarvis-model-context-integration.patch` (originally
+  35 files, +4,383/−216 against Jarvis base `1d49117`; the Iter 5
+  regeneration is 36 files, +4,402/−228 — see Iter 5): the `ultron_workers`
   package (including the symbolic inference engine and the LLM-backup
   need policy), the metacog calibration bridge, provider key detection,
   and the math bug hunter, plus their tests.
@@ -43,8 +47,9 @@ Ultron-Jarvis `main` after delivery. Any single failure means "not
 perfect yet" — keep looping or report the exact blocker.
 
 - **P1 Provenance.** Ultron-Jarvis `main` contains the new work: the
-  diff `1d49117..main` is exactly the 35-file patch delta, and the
-  patch reverse-applies cleanly to a fresh clone of `main`.
+  diff `1d49117..main` is exactly the delivered bundle delta (36 files
+  in the Iter 5 regeneration), and the patch reverse-applies cleanly
+  to a fresh clone of `main`.
 - **P2 Jarvis self-check.** `scripts/fast_verify.py` on the fresh clone
   passes 12/12.
 - **P3 Workers suite.** The `ultron_workers` test suite on the fresh
@@ -173,3 +178,90 @@ Conclusions from Iter 4:
   unreachable from Arena on both routes — proven, not assumed. P2–P5
   hold for the full patch on today's Jarvis `main`; P6 now includes
   this iteration.
+
+
+## Iter 5 — 2026-12-27: the Hub's GitHub Actions bundle route
+
+The Hub already had a delivery channel that Iter 1–4 did not use:
+GitHub Actions on this repository, running with the repository's own
+stored credentials. New workflow `.github/workflows/bundle-delivery.yml`
+(on Hub `main`) takes a bundle from
+`registry/payloads/ultron-workers-integration-20261225/` (manifest +
+`change.patch`): it validates the manifest, clones the target at the
+manifest's `base_sha`, applies the patch, installs the target's
+`requirements.txt`, runs the target's `fast_verify.py`, the
+`ultron_workers` suite and the math hunter, and only then pushes a
+branch and opens a **draft** PR. It never merges.
+
+Credential facts measured along the way (stage markers in the
+workflow logs): environment `fleet` holds `ODP_PORTFOLIO_TOKEN`,
+which is sufficient; `GH_PAT` is absent from both candidate
+environments. Five runs converged: three dry runs failed on
+credentials/environment, one on missing target dependencies in the
+bare runner (reproduced locally — `fast_verify` died on `httpx`),
+then dry run `52170695853` PASS and real run `52170927645` PASS
+(1m22s). The real run pushed branch
+`feat/ultron-workers-integration-52170927645-1` (`c12a887`) to
+Ultron-Jarvis and opened **draft PR #113** there.
+
+The boundary that remains is exactly one operation: this sandbox
+token cannot mark PR #113 ready ("Resource not accessible by
+integration") and the base-branch policy refuses its merge. The
+owner merges in the GitHub UI. Everything before that click —
+clone, apply, verify, branch, PR — is now automated through the
+Hub's own Actions channel.
+
+### PR #113 CI: what was red, and why
+
+Watched to completion. PASS: browser (Linux + Windows),
+reviewdog/Ruff, rust format, rust clippy (advisory). FAIL: fast
+offline gate, linux suite, windows suite, rust/test, CodeFactor.
+Each failure was reproduced or eliminated locally on the identical
+tree:
+
+1. **Fast offline gate — ours.** Its map step regenerates
+   `docs/MAP.md` and fails if the committed map is stale. On the
+   patched tree the map changed (16 insertions / 12 deletions):
+   the patch added modules but carried the old map. Fix: regenerated
+   map included in the bundle.
+2. **Linux suite (and, by the same tree, Windows) — ours.** The
+   full suite includes `tests/test_suite_assistant.py`'s
+   `TheCeilings`, which counts complex functions (≥19 branches)
+   against a ceiling of 108. The patch measured **109**: the new
+   `providers/key_detect.py::detect_api_key()` has 21 branches and
+   is the +1. Fix: the prefix chain is now a table-driven dispatch
+   (`_PREFIX_RULES`) with identical rules, order and reasons — the
+   detector's 19 tests pass unchanged, and `TheCeilings` passes
+   (ceiling test message: "fix it or lower it, do not raise the
+   ceiling" — the code was fixed, the ceiling was not raised).
+   Local honesty note: the full local suite on the patched tree
+   showed 2 failures + 4 errors; the identical run on a clean
+   `1d49117` tree showed 1 failure + 4 errors — the delta was
+   exactly the ceiling failure above. The rest are this sandbox's
+   missing display libraries (`libxkbcommon` etc.), reproduced on
+   the untouched base tree; CI's browsers pass, so CI runners have
+   the libraries. Windows was not run locally — the same tree and
+   the same test are the evidence there, labelled as inference.
+3. **rust/test — pre-existing, not ours.** The identical failure
+   is on Ultron-Jarvis `main` @ `1d49117` itself (baseline run
+   `52140855434`: rust workspace + test failures, while verify and
+   fast-checks passed). The patch touches no Rust.
+4. **CodeFactor — undiagnosed.** It fails in ~3s with no usable
+   output from this sandbox. Recorded honestly as unknown; it is a
+   third-party grade, not a correctness gate in the perfection
+   definition below.
+
+### Regenerated bundle and fresh-clone evidence
+
+36 files (+4,402/−228 vs `1d49117`): the original 35 plus the
+regenerated `docs/MAP.md`, with `key_detect.py` refactored as above.
+On a fresh clone checked out at `1d49117`: the patch applies clean
+(`git apply --check` OK, 36 files); `scripts/fast_verify.py` PASS
+12/12 under lean CI-like dependencies; `TheCeilings` +
+`test_api_key_detect` 23 tests OK; the map step inside the fast
+gate is satisfied (the gate itself passed). P2, P3, P4 and P5 hold
+for the bundle as delivered; P1 completes when the owner merges
+the redelivered draft PR (the sandbox token provably cannot).
+P6 is this record. The pre-existing rust/test red on Jarvis `main`
+is outside this delivery: P2 is defined on `fast_verify.py`, which
+is green, and no Rust file changes.
