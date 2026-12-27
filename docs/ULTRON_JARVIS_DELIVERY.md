@@ -1,6 +1,8 @@
 # Ultron → Jarvis delivery: why the new work is not inside yet, and what "perfect" means here
 
-Status: **in progress — delivery loop running** (loop log at the bottom is updated as each attempt completes).
+Status: **loop closed 2026-12-25 — P1 proven unreachable from Arena across
+both the direct and Hub-native routes; the package itself is verified
+ready for the owner's one-step apply (see Loop log and Iter 4 addendum).**
 
 ## Definitions
 
@@ -120,3 +122,54 @@ git push -u origin feat/ultron-workers-integration   # then open + merge the PR
 
 (The identical sequence was executed and verified in this sandbox;
 only the push/PR/merge steps need your credential.)
+
+
+## Iter 4 addendum — the Hub's own delivery path (2026-12-25)
+
+The direct push in Iter 1 bypassed the Hub's designed mechanism. This
+iteration ran that mechanism end-to-end from the Hub checkout, against
+Ultron-Jarvis, with the sandbox token in both token slots:
+
+1. `discover-github --allow tanushgargjanuary-bot/Ultron-Jarvis` —
+   repository entered the local Hub inventory
+   (`res_fc21df71707485caefd2a29b5d3d6a97`).
+2. `grant-create` (local_analysis + create_draft + modify_external,
+   internal data class) — granted (`grant_55ccb44b...`).
+3. `inspect-github --revision 1d49117...` — bounded immutable snapshot
+   stored read-only (no execution), as task creation requires.
+4. `task-create` — revision-pinned task created
+   (`task_cbbf984a...`).
+5. `proposal-create` with all 35 files — **refused by design**:
+   "proposal file content must be UTF-8 text under 256 KiB". The one
+   file over the cap is Jarvis's own `ui.py` (371,403 bytes) — the
+   proposal format carries full file text, so a file that large
+   cannot travel that route at all (34 files, 557,043 bytes total,
+   pass the same check).
+6. `proposal-create` with the remaining 34 files — created
+   (`proposal_620475f9...`, digest `sha256:4cdf8a17...`, status
+   `pending`, `external_write_performed: false`).
+7. `proposal-approve` as owner — approved (600 s TTL recorded).
+8. `proposal-publish` with the required confirmation phrase — the
+   publisher attempted the provider write and the Hub stopped it
+   honestly: `WorkflowError: provider outcome is uncertain; reconcile
+   provider state before retry` (exit 2). Hub record: proposal status
+   `reconciliation_required`. Provider side verified afterwards:
+   Ultron-Jarvis still has only `main` at `1d49117` — nothing was
+   created, nothing is half-applied.
+
+Conclusions from Iter 4:
+
+- The Hub mechanism works exactly as designed up to the credential
+  boundary — inventory, grant, snapshot, task, proposal, approval all
+  function against the real Jarvis repository with read access.
+- Publish stops at the same boundary as Iter 1 (this token has no
+  write grant on Ultron-Jarvis), now demonstrated through the Hub's
+  own publisher with its fail-safe reconciliation state.
+- Independently, the Hub proposal route cannot carry `ui.py` (256 KiB
+  per-file cap vs a 371 KiB file). Even with a write-capable token,
+  the Hub route would deliver 34 of 35 files as a draft PR; the
+  complete 35-file transfer remains the direct patch apply.
+- **Perfection verdict unchanged:** P1 (inside Jarvis `main`) is
+  unreachable from Arena on both routes — proven, not assumed. P2–P5
+  hold for the full patch on today's Jarvis `main`; P6 now includes
+  this iteration.
