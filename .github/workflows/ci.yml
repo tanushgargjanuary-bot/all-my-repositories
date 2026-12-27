@@ -151,7 +151,13 @@ jobs:
           status=$?
           cat /tmp/lean-out.txt
           awk '/error:|warning:/{getline nxt; line=$0 " " nxt; gsub("%","%25",line); print "::error::" substr(line,1,300)}' /tmp/lean-out.txt
+          tail_line=$(tail -3 /tmp/lean-out.txt | tr '\n' '|' | sed 's/%/%25/g' | cut -c1-280)
+          echo "::error::lean-exit=$status tail=$tail_line"
           exit $status
+      - name: lean diagnostics (always)
+        if: always()
+        run: |
+          echo "::error::diagnostics lean=$(command -v lean || echo missing) elan-bin=$(ls ~/.elan/bin 2>/dev/null | tr '\n' ' ')" 
 
   arena-error-summary:
     needs: [validate-hub]
