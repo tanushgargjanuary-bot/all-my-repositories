@@ -150,13 +150,7 @@ jobs:
           lean lean/CedarModel.lean > /tmp/lean-out.txt 2>&1
           status=$?
           cat /tmp/lean-out.txt
-          python3 - <<'PYEOF'
-          import re
-          text = open("/tmp/lean-out.txt").read()
-          for m in re.finditer(r"(lean/CedarModel\.lean:\d+:\d+: (?:error|warning):[^\n]*(?:\n[^\n]*){0,5})", text):
-              msg = " ".join(m.group(1).split())[:300].replace("%", "%25")
-              print(f"::error::{msg}")
-          PYEOF
+          awk '/error:|warning:/{getline nxt; line=$0 " " nxt; gsub("%","%25",line); print "::error::" substr(line,1,300)}' /tmp/lean-out.txt
           exit $status
 
   arena-error-summary:
