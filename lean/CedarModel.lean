@@ -1,6 +1,6 @@
 /--! Formal model of Ultron Cedar policies (Phase 4).
-/-/
-/- This file defines a minimal formal model of the Cedar authorization policies
+
+This file defines a minimal formal model of the Cedar authorization policies
 used by Ultron. It is intended to be checked by Lean 4 as part of the
 Evolution Substrate: any proposed code change that touches authorization must
 be accompanied by a Lean 4 proof that the model's safety invariants hold. -/
@@ -74,7 +74,6 @@ def structural_check (provenance : String) (action : ActionType) : Bool :=
   | _, _ => true
 
 /-- Is an action safe according to the formal model?
-/-
 An action is safe when:
 1. The structural check passes (remote content cannot mutate).
 2. If the resource is a credential path, only `read` actions from user-typed provenance are allowed.
