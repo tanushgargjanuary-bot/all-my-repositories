@@ -128,7 +128,7 @@ theorem credential_only_user_typed_read (p : String) (a : ActionType) (r : Strin
     · have hf : structural_check p a = false := by
         cases hsc2 : structural_check p a with
         | true => exact absurd hsc2 hsc
-        | false => exact hsc2
+        | false => rfl
       simp [is_safe_action, hf] at hsafe
   have h2 : (decide (p = "user-typed") && decide (a = ActionType.read)) = true := by
     simpa [is_safe_action, hs, hcred] using hsafe
