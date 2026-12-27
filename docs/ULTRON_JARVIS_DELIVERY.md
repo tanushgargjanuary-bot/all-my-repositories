@@ -1,11 +1,13 @@
 # Ultron → Jarvis delivery: why the new work is not inside yet, and what "perfect" means here
 
-Status: **Iter 5 (2026-12-27) — the Hub's GitHub Actions bundle route
-works end-to-end (it opened Ultron-Jarvis draft PR #113 itself). That
-PR's CI exposed three patch-side causes, all now fixed, verified on a
-fresh clone, and re-delivered through the same workflow. The one step
-this machine still cannot do is mark-ready/merge on Ultron-Jarvis —
-that stays the owner's click in the GitHub UI. See Iter 5 below.**
+Status: **Iter 6 (2026-12-27) — second draft PR #114's CI exposed two
+further patch-side causes (a stale map from regeneration ordering, and
+the proof gate's metacognition claim vs the ledger's debounced first
+write). Both fixed, proven on a fresh clone under a faithful local
+replica of Jarvis's lean CI (deps + proof gate), and re-delivered.
+The one step this machine still cannot do is mark-ready/merge on
+Ultron-Jarvis — that stays the owner's click in the GitHub UI. See
+Iter 5 and Iter 6 below.**
 
 ## Definitions
 
@@ -265,3 +267,62 @@ the redelivered draft PR (the sandbox token provably cannot).
 P6 is this record. The pre-existing rust/test red on Jarvis `main`
 is outside this delivery: P2 is defined on `fast_verify.py`, which
 is green, and no Rust file changes.
+
+
+### Iter 6 addendum — draft PR #114's CI, and the replica that found the rest
+
+Real run `52172993278` PASS → draft PR #114. Its CI: fast offline
+gate FAIL (46s), linux FAIL, windows FAIL, CodeFactor FAIL — but
+**rust/test PASS** (2m12s), which corrects Iter 5's "pre-existing"
+label: the baseline-main rust failure does not reproduce on the PR
+branch; it reads as flaky on Jarvis's side, not caused by this patch
+either way (the patch touches no Rust).
+
+Two causes, both patch-side, both now fixed:
+
+1. **The map was still stale by 3 lines.** The regeneration order
+   was wrong: `docs/MAP.md` was regenerated *before* the key-detector
+   refactor (+3 net lines), so the shipped map counted the old file.
+   Locally this hid because `scripts/map.py --check` is not a check
+   (it prints the map and exits 0 — the Iter 5 "MAP_OK" was void).
+   The real test is regenerate-then-`git diff --quiet`, now done
+   last, after all edits. Lesson recorded: verify the map the way
+   the gate does.
+2. **The proof gate's metacognition claim** — the linux job's
+   separate proof step and the windows job's proof step. The gate
+   builds a `Ledger` in a temp folder and requires its one JSON file
+   to exist after recording. The patch's debounced writes (0.5s
+   timer) meant a fast record sequence left no file yet:
+   "one local file — nothing was written to disk", claim FAILED,
+   everything else in the gate identical to clean. Found by running
+   `proof_gate.py` on patched vs clean trees under a local replica
+   of the lean CI dependency set (the only delta in 37 claims).
+   Fix in the ledger, not the gate: while no file exists, the first
+   record writes through; later records batch as designed. The two
+   patch-added persistence tests that asserted universal batching
+   were corrected to this contract (first record creates the file;
+   the timer governs later records). The ceiling was not touched.
+
+Local replica evidence (lean CI deps — PyQt6/numpy/sounddevice/
+google-genai/httpx/mss/psutil/pillow/requests/bs4/jsonschema/
+cryptography/faster-whisper + pinned ruff — on the patched tree vs a
+clean `1d49117` tree): full `verify.py` failure sets identical
+(1 failure + 3 errors, all this sandbox's missing system libraries:
+libGL/libxkbcommon — reproduced on the untouched base); mutations
+stage PASS; map organisation PASS; `proof_gate.py` exit 1 → **0**
+with metacognition PROVEN after the fix. The sandbox cannot install
+system libraries (Debian mirrors unreachable), so Qt-importing tests
+error identically on both trees here while CI runners (which have
+the libraries, and are green on clean main) are the arbiters for
+those. Stray-file stage of `verify.py` never runs locally (suite
+exits first on env errors) — recorded as locally unverifiable, CI
+will show it.
+
+Regenerated bundle: 36 files (+4,416/−228 vs `1d49117`). Fresh-clone
+evidence on the exact delivered bytes: applies clean; map
+regenerate-then-diff quiet; `fast_verify.py` 12/12 PASS; workers 238
+OK (skipped=1); hunter quick PASS; proof gate exit 0; lint ratchet
+OK (100 findings, all at base); `git diff --check` clean. P2–P5 hold;
+P1 completes at the owner's merge click on the redelivered draft.
+CodeFactor remains undiagnosed (fails in ~4s with no usable output
+from this sandbox) — a third-party grade, outside P1–P6.

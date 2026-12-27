@@ -12,13 +12,13 @@
 - **Ultron work is now delivered to Ultron-Jarvis by the Hub's own robot
   (2026-12-27).** The finished Ultron work travels through this Hub's
   GitHub Actions delivery workflow into Ultron-Jarvis as a draft pull
-  request — no manual copying. Its first draft's automatic checks caught
-  three fixable problems; all three are fixed, re-checked on a clean
-  copy, and sent again. **The owner's one remaining step is to open the
-  draft in Ultron-Jarvis and press merge there.** One automatic check
-  (the Rust tests) was already red on Ultron-Jarvis before this work
-  arrived — it is not caused by the new work. Full record:
-  `docs/ULTRON_JARVIS_DELIVERY.md`, Iter 5.
+  request — no manual copying. Each draft's automatic checks caught a
+  few fixable problems (a stale index page, a complexity limit, a
+  timing issue in the learning ledger); every one was found, fixed,
+  re-checked on a clean copy, and sent again. **The owner's one
+  remaining step is to open the newest draft in Ultron-Jarvis and
+  press merge there** (the older drafts can simply be closed). Full
+  record: `docs/ULTRON_JARVIS_DELIVERY.md`, Iters 5–6.
 - **Merges are still gated, not free.** A merge only happens through
   `tools/promote.py`: the repo must be in `registry/policy/merge.json`, a lease
   must be held, and all checks must pass. That list is **empty by default**, so
