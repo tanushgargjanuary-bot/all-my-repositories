@@ -13,7 +13,7 @@ repo). They are not applied automatically.
 offline gate x2, rust test/format/clippy, browser x2; CodeFactor and
 Kilo were non-required advisories).
 **Base (this patch file):** `main` at `1d49117` (2026-12-27)
-**Size:** 15 files, +501/−122 — post-merge delta only (see below)
+**Size:** 18 files, +1,141/−122 — post-merge delta only (see below)
 
 ### What the integration did (now on Jarvis `main`)
 
@@ -43,13 +43,23 @@ branch after PR #112. This file is exactly that remaining delta
   `frame_changed`, `step_ms`, single frame digest).
 - `5bd0729` ring-reader tests converted pytest→stdlib unittest.
 - Mining re-pin (76 literals) and hunter oracle updates.
+- `ultron_workers.health_check` + a **RUN HEALTH CHECK** button in
+  `ui.py`'s Tools panel (+51 lines): 12 predetermined checks (imports,
+  disk/GGUF scan, loopback servers, audio/camera/GPU/display detection,
+  ring round-trip, Jarvis core imports) run in a subprocess off the UI
+  thread; PASS/FAIL/SKIP lines typed into the log. Also runnable
+  headless: `python -m ultron_workers.health_check [--json] [--root DIR]`
+  (exit 1 iff any FAIL). The `ui.py` hunk is syntax-verified
+  (`py_compile`) but was not GUI-run where it was written (no Qt stack
+  in the sandbox) — smoke-test on launch; `git checkout 1d49117 -- ui.py`
+  restores the panel if it misbehaves.
 
 Apply from a Jarvis clone at `1d49117` or later:
 
 ```text
 cd <your Ultron-Jarvis clone>
 git apply <hub-checkout>/registry/patches/jarvis-model-context-integration.patch
-PYTHONPATH=python:src python -m unittest python.ultron_workers.tests.test_computer_use python.ultron_workers.tests.test_context_manager python.ultron_workers.tests.test_emergencies python.ultron_workers.tests.test_math_bug_hunter python.ultron_workers.tests.test_math_invariants python.ultron_workers.tests.test_model_discovery python.ultron_workers.tests.test_ring_reader
+PYTHONPATH=python:src python -m unittest python.ultron_workers.tests.test_computer_use python.ultron_workers.tests.test_context_manager python.ultron_workers.tests.test_emergencies python.ultron_workers.tests.test_math_bug_hunter python.ultron_workers.tests.test_health_check python.ultron_workers.tests.test_math_invariants python.ultron_workers.tests.test_model_discovery python.ultron_workers.tests.test_ring_reader
 python tools/math_bug_hunter.py --scale quick
 ```
 
@@ -65,5 +75,11 @@ python tools/math_bug_hunter.py --scale quick
   files byte-identical to the Hub after applying; worker suite
   **156 OK (skipped=1)** and hunter quick **PASS** (43,396 cases,
   0 violations, mutants 6/6) inside the applied clone.
+- 2026-12-27 (delta + health check): patch regenerated (18 files,
+  +1,141/−122); fresh-clone apply clean, `ui.py` compiles, worker
+  suite **168 OK (skipped=1)**, hunter quick PASS inside the applied
+  clone. Live CLI run on the headless sandbox: 5 pass / 0 fail /
+  7 named skips (no audio, camera, GPU or display there), and the
+  `jarvis_tree` check PASSes against the real Jarvis tree.
 - Arena's token cannot write or merge `Ultron-Jarvis` (403 scope), so
   the owner applies/pushes deltas from their own checkout/Codespace.
