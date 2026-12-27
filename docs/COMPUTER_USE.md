@@ -42,7 +42,7 @@ product shape: continuous watchfulness, voice+text, human takeover,
 pre-action safety pauses, and no-retention privacy. Ultron targets that
 shape with the loop it can actually run.
 
-## 2. The clone landscape (checked on GitHub, 2026-12-25)
+## 2. The clone landscape (checked on GitHub, 2026-12-25; FlashCUA/MiniSkydive added 2026-12-27)
 
 Star counts are volatile launch-week numbers, not quality evidence.
 Licences below are what GitHub reported; re-verify before reusing code.
@@ -54,6 +54,8 @@ Licences below are what GitHub reported; re-verify before reusing code.
 | `web-casa/divemakeup` | Go, Apache-2.0 | **Read-only by default** (see-but-can't-touch tutor mode), explicit opt-in for writes, undo journal of actions | Borrow the *defaults*: read-only first, opt-in writes, reviewable action journal |
 | `ReallyFloppyPenguin/OpenSkydive` (UltraDive) | Python, MIT | Mouse movement = instant back-off; Esc-Esc stop; confirm states in its HUD; works via locally logged-in Claude CLI or free-tier models | Borrow takeover semantics; Windows/Linux story is real but it is a full product, not a library |
 | `saadkamal/opensky`, `Anil-matcha/open-skydive`, `NafiGit/skydive-clone`, `rakun-droid/skydive-clone`, `EschatiaLabs/localdive` | Python/Node, mostly MIT/Apache-2.0 | Screenshot loops with step caps, FAILSAFE corner-abort, small policy gates (NafiGit blocks a "Delete account" click in its demo) | Useful pattern source for gates/caps; none matches Ultron's existing architecture |
+| `Pranjal2041/FlashCUA` | Python, Apache-2.0 | QUIC streaming client, changed-tile upload (Linux), Escape interrupt; results on Modal B300/B200 GPUs or a Linux RTX 5090 + custom ninfer fork | Cloud-GPU serving stack — architecture mismatch for a local-first Jarvis; tile-diff idea ported at loop level only (frame-change signal, §5) |
+| `MiG-NJU/MiniSkydive` | Python, Apache-2.0 | Full-duplex streaming (voice+screen), fast/planning modes, on-device SenseVoice ASR, MCP skill | Benchmark partly lab-built (own caveat); duplex AV belongs to the Jarvis voice stack, not this loop; its planning-mode success check is covered cheaper by the frame-change signal |
 
 Supply-chain warning that applies to all of them: several READMEs warn
 about look-alike sites/repos trading on the same names. Anything adopted
@@ -107,12 +109,18 @@ A stdlib-only, platform-neutral session loop embodying §3:
   approver; no approver ⇒ block. Fail closed everywhere.
 - `ComputerUseSession` — capture → propose → validate → gate → approve
   if needed → execute → audit, with interrupt checks before capture and
-  before execution, a hard step cap, and stop-on-any-fault (no blind
-  retries). Screenshots stay in memory; audit records contain frame and
-  text **hashes and lengths only**.
+  before execution — and, via the executor's chunk polling, during long
+  actions too — a hard step cap, and stop-on-any-fault (no blind retries).
+  Each history entry also carries `frame_changed` (whether this frame's
+  hash differs from the previous step's), so the model need not re-read a
+  static screen; each audit record carries `step_ms` timing.
+  Screenshots stay in memory; audit records contain frame and text
+  **hashes and lengths only**.
 - `PyAutoGuiScreen` / `PyAutoGuiExecutor` — explicit opt-in real adapters
-  (lazy import, `FAILSAFE` on). Importing the module captures nothing and
-  moves nothing.
+  (lazy import, `FAILSAFE` on). Long `type`/`wait` actions run in
+  interruptible chunks and raise `ExecutionInterrupted`, which the session
+  reports as a human takeover rather than an execution fault. Importing
+  the module captures nothing and moves nothing.
 - Tests (`python/ultron_workers/tests/test_computer_use.py`, stdlib
   unittest, fake screen/model/executor) pin the gate, approval,
   interrupt, step-limit, invalid-action, and no-retention behaviour.
