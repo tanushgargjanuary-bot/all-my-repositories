@@ -15,10 +15,17 @@
   request — no manual copying. Each draft's automatic checks caught a
   few fixable problems (a stale index page, a complexity limit, a
   timing issue in the learning ledger); every one was found, fixed,
-  re-checked on a clean copy, and sent again. **The owner's one
-  remaining step is to open the newest draft in Ultron-Jarvis and
-  press merge there** (the older drafts can simply be closed). Full
-  record: `docs/ULTRON_JARVIS_DELIVERY.md`, Iters 5–6.
+  re-checked on a clean copy, and sent again. The newest draft
+  (**#115 in Ultron-Jarvis**) now passes every check the work itself
+  can influence — both computer suites, the speed gate, everything.
+  **The owner's one remaining step is to open draft #115 in
+  Ultron-Jarvis, mark it ready, and press merge** (older drafts
+  #113/#114 can simply be closed). Two checks will still show red
+  and neither is caused by this work: the Rust tests flip between
+  pass and fail on their own (pressing re-run on that check usually
+  settles it), and a style-grading bot wants changes the project
+  deliberately does not make. Full record:
+  `docs/ULTRON_JARVIS_DELIVERY.md`, Iters 5–6.
 - **Merges are still gated, not free.** A merge only happens through
   `tools/promote.py`: the repo must be in `registry/policy/merge.json`, a lease
   must be held, and all checks must pass. That list is **empty by default**, so
