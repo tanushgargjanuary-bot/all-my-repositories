@@ -22,7 +22,7 @@ jobs:
   deliver:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: control-plane-prod
+    environment: fleet
     env:
       GH_PAT: ${{ secrets.GH_PAT }}
       BUNDLE_ID: ${{ inputs.bundle_id }}
@@ -32,7 +32,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GH_PAT" || { echo "::error::Missing secret GH_PAT in environment control-plane-prod."; exit 1; }
+          test -n "$GH_PAT" || { echo "::error::Missing secret GH_PAT in environment fleet."; exit 1; }
           if [[ ! "$BUNDLE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
             echo "::error::Invalid bundle_id: expected a plain folder name under registry/payloads/."
             exit 1
