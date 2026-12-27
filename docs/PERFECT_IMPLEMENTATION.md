@@ -88,7 +88,7 @@ Evidence from this session's runs (final tree):
   Ruff F/E9/B clean over the CI scope (`src python tools tests`).
 - Self-scans: `vacuity_scan` 0 findings in 69 test files (~0.3 s);
   `invariant_map` all Lean invariants mapped; `taxonomy_drift`
-  reports 10 breaking / 33 warning / 3 info on the real tree by
+  reports 10 breaking / 5 warning / 7 info on the real tree by
   design (detector output; reconciling proto vs SQL vocabularies is
   an owner design decision, now with named owners per finding);
   `check_secrets` clean over 1,470 tracked files under the new

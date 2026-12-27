@@ -13,7 +13,7 @@ repo). They are not applied automatically.
 offline gate x2, rust test/format/clippy, browser x2; CodeFactor and
 Kilo were non-required advisories).
 **Base (this patch file):** `main` at `1d49117` (2026-12-27)
-**Size:** 35 files, +3,943/−155 — post-merge delta only (see below)
+**Size:** 35 files, +4,107/−155 — post-merge delta only (see below)
 
 ### What the integration did (now on Jarvis `main`)
 
@@ -164,12 +164,21 @@ python tools/math_bug_hunter.py --scale quick
   detector 99 tests OK, workers enumeration exit 0, hunter quick PASS
   43,396/0 (mined constants still 76). Hub side: vacuity self-scan
   clean, secret gate clean over 1,470 files; taxonomy drift reported
-  as 10 breaking / 33 warning / 3 info by design (the detector names
+  as 10 breaking / 5 warning / 7 info by design (the detector names
   it; reconciling proto vs SQL vocabularies is an owner design call).
 - 2026-12-27 (symbolic inference): patch regenerated (35 files,
   +3,943/−155 vs `1d49117`); fresh-clone apply clean — `fast_verify`
   PASS 12/12 (434 files), workers 223 OK (skipped=1, incl. 17 new
   inference tests), hunter quick PASS 43,396/0. Hub side: root suite
   638 OK (skipped=7), Ruff clean, self-scans clean.
+- 2026-12-27 (regressive audit): `docs/REGRESSION_AUDIT.md` audits the
+  whole deterministic layer — no objective regressions (Hub 639 OK,
+  workers 228 OK, hunter constants unchanged), 6 defects found by
+  adversarial probing and fixed (inference join perf 18.5s→0.28s on a
+  400-hop chain, absent-critical health verdicts, chronic INFO warn,
+  truncated-reason honesty, HTTP-status retry aliases, taxonomy
+  warning grouping). Patch regenerated (35 files, +4,107/−155);
+  fresh-clone verified: fast_verify PASS 12/12, workers 228 OK,
+  hunter quick PASS 43,396/0.
 - Arena's token cannot write or merge `Ultron-Jarvis` (403 scope), so
   the owner applies/pushes deltas from their own checkout/Codespace.
