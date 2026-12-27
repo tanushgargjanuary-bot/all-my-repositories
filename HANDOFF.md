@@ -9,6 +9,16 @@
 - **Approval rule changed by the owner (2026-12-05).** Merge, deploy, permission
   and security-setting changes no longer need a fresh approval each time.
   **Deleting a repository still needs the owner.** See ADR 0009.
+- **Ultron work is now delivered to Ultron-Jarvis by the Hub's own robot
+  (2026-12-27).** The finished Ultron work travels through this Hub's
+  GitHub Actions delivery workflow into Ultron-Jarvis as a draft pull
+  request — no manual copying. Its first draft's automatic checks caught
+  three fixable problems; all three are fixed, re-checked on a clean
+  copy, and sent again. **The owner's one remaining step is to open the
+  draft in Ultron-Jarvis and press merge there.** One automatic check
+  (the Rust tests) was already red on Ultron-Jarvis before this work
+  arrived — it is not caused by the new work. Full record:
+  `docs/ULTRON_JARVIS_DELIVERY.md`, Iter 5.
 - **Merges are still gated, not free.** A merge only happens through
   `tools/promote.py`: the repo must be in `registry/policy/merge.json`, a lease
   must be held, and all checks must pass. That list is **empty by default**, so
