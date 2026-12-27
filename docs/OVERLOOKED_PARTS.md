@@ -30,6 +30,10 @@ Baselines before this pass: Hub suite **581 OK (skipped=7)**, workers
 
 1. **CI blind spots closed** (`.github/workflows/ci.yml`): health-check and
    proto-parity worker suites added; `tools/test_verify_evolution.py` added;
+   Reproducing CI in a clean hash-pinned venv then caught one more:
+   `protobuf` itself was **undeclared** (the proto suite only ever ran
+   on hosts with it preinstalled) — now declared in `pyproject.toml`
+   and hash-pinned in `requirements-dev.txt`.
    Ruff widened from `src/meta_tools/__init__.py` to
    `src python tools tests codespace_verify.py`; new `lean-model` job runs
    `lean lean/CedarModel.lean`; path filter gained `lean/`, `migrations/`,

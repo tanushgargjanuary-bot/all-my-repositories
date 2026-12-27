@@ -14,6 +14,11 @@ requires-python = ">=3.11"
 dependencies = [
     "PyYAML>=6.0",
     "jsonschema>=4.18",
+    # python/ultron_workers/proto/ultron/v1/tool_call_pb2.py imports
+    # google.protobuf at module import; undeclared, its tests only passed
+    # on hosts that happened to have protobuf installed. Gencode is 7.35.1,
+    # so the floor is that version (newer 7.x runtimes are compatible).
+    "protobuf>=7.35.1",
 ]
 
 [project.scripts]
