@@ -568,7 +568,7 @@ def probe_local_servers(
     else:
         datas = [guarded(url) for _p, _b, url in targets]
     found: list[LocalModel] = []
-    for (provider_id, base, _url), data in zip(targets, datas):
+    for (provider_id, base, _url), data in zip(targets, datas, strict=False):
         if not data:
             continue
         if provider_id == "ollama":

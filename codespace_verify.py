@@ -242,6 +242,19 @@ def check_cratesio(cwd: Path) -> CheckResult:
             output="timed out",
             duration_ms=duration,
         )
+    except FileNotFoundError:
+        # No cargo at all: this is the documented "environment missing"
+        # path (exit 2 via report.exit_code()), not a crash. _run() already
+        # handles this for the other checks; check_cratesio must too.
+        duration = int((time.time() - start) * 1000)
+        return CheckResult(
+            name="crates.io network",
+            status="error",
+            detail="cargo not found",
+            command="cargo search serde --limit 1",
+            output="not found: cargo",
+            duration_ms=duration,
+        )
 
 
 def check_chromium(cwd: Path) -> CheckResult:

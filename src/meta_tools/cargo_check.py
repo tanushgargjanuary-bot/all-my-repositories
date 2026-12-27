@@ -16,21 +16,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 from . import (
-    Report, Finding, AppliedChange, new_run_id,
-    atomic_write, sha256_file, ensure_dir,
-    MetaConfig, load_config, FileLock,
-    Policy, can_auto_patch, AuditLog, load_policy,
+    Report, Finding, MetaConfig, load_config, FileLock,
+    Policy, AuditLog, load_policy,
 )
-from ._core.transaction import TransactionStore
 
 
 @dataclass
@@ -148,7 +144,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
             cwd=str(workspace_root),
             capture_output=True, text=True, timeout=600,
         )
-        duration = int((time.time() - start) * 1000)
+        _duration = int((time.time() - start) * 1000)
         output = proc.stdout + "\n" + proc.stderr
 
         errors = _parse_rustc_errors(output)
@@ -226,7 +222,6 @@ def verify(target: Path) -> bool:
 
 
 def main() -> int:
-    import argparse
 
     parser = __import__("argparse").ArgumentParser(
         description="Rust compiler error meta-tool.")
@@ -242,7 +237,7 @@ def main() -> int:
 
     config = load_config()
     policy = load_policy()
-    audit = AuditLog(target.parent if target.is_file() else target)
+    _audit = AuditLog(target.parent if target.is_file() else target)
 
     lock_path = (target.parent if target.is_file() else target) / ".meta_tools" / "cargo_check.lock"
 

@@ -163,7 +163,7 @@ def _pair_universe(dims):
 def _pair_gain(row, k, rv, uncovered, unset):
     """How many still-uncovered pairs placing value rv at dimension k closes."""
     gain = 0
-    for (x, y, ra, rb), (va, vb) in uncovered.items():
+    for (x, y, ra, rb), (_va, _vb) in uncovered.items():
         if x == k and rb == rv and row[y] is not unset and repr(row[y]) == rb:
             gain += 1
         elif y == k and ra == rv and row[x] is not unset and repr(row[x]) == ra:
@@ -944,7 +944,7 @@ def hunt_emergencies(rng, scale, seed):
         bools, (repeated, failures, ratio, disk, ram, lt, fl) = case
         s = EM.HealthSignals(repeated_actions=repeated, consecutive_failures=failures,
                              context_ratio=ratio, free_disk_gb=disk, free_ram_gb=ram,
-                             **dict(zip(bool_fields, bools)))
+                             **dict(zip(bool_fields, bools, strict=False)))
         d = EM.evaluate(s, loop_threshold=lt, failure_limit=fl)
         want = ref_ladder_kind(s, lt, fl)
         if d.kind.value != want:
@@ -979,7 +979,7 @@ def hunt_breaker(rng, scale, seed):
             return (min(obj.consecutive_failures, _lim), ret)
 
         sub = explore_graph(f"breaker-graph-limit{limit}", (0, None), ["F", "S", "R"],
-                            ref_apply, lambda: EM.CircuitBreaker(limit), real_apply,
+                            ref_apply, lambda limit=limit: EM.CircuitBreaker(limit), real_apply,
                             key=lambda s: s)
         result.cases += sub.cases
         result.violations += sub.violations
@@ -1921,7 +1921,7 @@ def _parsers_hint(seed, scale):
     value_pool = [0, 1, -1, 8192, 2 ** 31, float("inf"), float("nan"), 0.5, 8192.9,
                   True, False, "8192", None, -0.5]
     hint_cases = []
-    for i, kv in enumerate(itertools.product(range(len(value_pool)), repeat=1)):
+    for _i, kv in enumerate(itertools.product(range(len(value_pool)), repeat=1)):
         hint_cases.append((("max_context_length", value_pool[kv[0]]),))
     crng = random.Random(seed ^ 0x1117)
     for _ in range(_pick(scale, 1500, 500)):
@@ -2307,7 +2307,7 @@ def _eval_inputs():
                 (0, 0, 0.0, 99.0, 0.5)]    # exact RAM boundary
     out = []
     for bools in itertools.product([False, True], repeat=8):
-        base = dict(zip(fields, bools))
+        base = dict(zip(fields, bools, strict=False))
         for rep, fail, ratio, disk, ram in numerics:
             for lt, fl in ((3, 3), (1, 5)):
                 out.append((EM.HealthSignals(

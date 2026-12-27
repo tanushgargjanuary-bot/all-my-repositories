@@ -106,6 +106,49 @@ index b95cae6..2a27385 100644
  
      # -------------------------------------------------------------- predictions
      def record_prediction(self, claim: str, confidence: float, domain: str = "general") -> dict:
+diff --git a/proto/ultron/v1/tool_call.proto b/proto/ultron/v1/tool_call.proto
+index 6bb8825..e3e707d 100644
+--- a/proto/ultron/v1/tool_call.proto
++++ b/proto/ultron/v1/tool_call.proto
+@@ -7,6 +7,8 @@
+ // contract that has never been compiled. Two messages referenced by §2.2 and §2.8 are
+ // not specified in the blueprint beyond their field names; they are included as
+ // placeholders and marked TODO-UNSPECIFIED so the gap is visible rather than implied.
++// The §2.2 HEARTBEAT/LOG payloads below are fully specified by the blueprint
++// table and are declared completely; only the §2.8 telemetry arms stay TODO.
+ //
+ // Wire-compatibility rule (§4.1): prost (Rust) and protobuf (Python) must produce
+ // byte-identical canonical bytes. Nothing in this file may use `map<>`, `float`, or
+@@ -174,3 +176,29 @@ message TensorDescriptor {
+   uint64 nbytes = 3;
+   uint64 generation = 4;   // v1.2 (P1): mismatch => frame discarded, never dereferenced
+ }
++
++// ------------------------------------------------- §2.2 HEARTBEAT frame (0x04)
++//
++// §2.2 table: HEARTBEAT payload is `{timestamp_ns, rss_bytes, uptime_ns}` (§2.3).
++// Unlike the §2.8 telemetry arms, these fields ARE specified in the blueprint,
++// so this message is complete, not a placeholder. Supervisor heartbeat
++// consumption (missing-heartbeat -> UNRESPONSIVE) reads exactly these fields.
++
++message HeartbeatPayload {
++  int64 timestamp_ns = 1;   // CLOCK_MONOTONIC at emission
++  uint64 rss_bytes = 2;     // resident set size; OOM gate (§2.3) compares to budget
++  uint64 uptime_ns = 3;     // worker uptime; a reset here means the worker restarted
++}
++
++// ------------------------------------------------- §2.2 LOG frame (0x05)
++//
++// §2.2 table: LOG payload is `{level: u8, target: str, message: str,
++// fields_json: str}` (§2.8). proto3 has no u8; `level` is uint32, values
++// 0..=255 by convention (tracing LevelFilter ordering at the Rust edge).
++
++message LogPayload {
++  uint32 level = 1;
++  string target = 2;
++  string message = 3;
++  string fields_json = 4;
++}
 diff --git a/python/ultron_workers/base.py b/python/ultron_workers/base.py
 index 4e10289..96b1c7d 100644
 --- a/python/ultron_workers/base.py
@@ -1642,7 +1685,7 @@ index 0000000..d8b058c
 +if __name__ == "__main__":
 +    raise SystemExit(main())
 diff --git a/python/ultron_workers/model_discovery.py b/python/ultron_workers/model_discovery.py
-index 1de3256..a89b067 100644
+index 1de3256..45aabd2 100644
 --- a/python/ultron_workers/model_discovery.py
 +++ b/python/ultron_workers/model_discovery.py
 @@ -36,6 +36,8 @@ import re
@@ -1791,10 +1834,84 @@ index 1de3256..a89b067 100644
 +    else:
 +        datas = [guarded(url) for _p, _b, url in targets]
 +    found: list[LocalModel] = []
-+    for (provider_id, base, _url), data in zip(targets, datas):
++    for (provider_id, base, _url), data in zip(targets, datas, strict=False):
          if not data:
              continue
          if provider_id == "ollama":
+diff --git a/python/ultron_workers/proto/__init__.py b/python/ultron_workers/proto/__init__.py
+index 038c8bc..4043ad3 100644
+--- a/python/ultron_workers/proto/__init__.py
++++ b/python/ultron_workers/proto/__init__.py
+@@ -8,8 +8,10 @@ from .ultron.v1.tool_call_pb2 import (
+     DenialReason,
+     EffectCommitment,
+     EpistemicEvent,
++    HeartbeatPayload,
+     HudPanelUpdate,
+     Intent,
++    LogPayload,
+     Outcome,
+     PolicyDecision,
+     Provenance,
+@@ -31,8 +33,10 @@ __all__ = [
+     "DenialReason",
+     "EffectCommitment",
+     "EpistemicEvent",
++    "HeartbeatPayload",
+     "HudPanelUpdate",
+     "Intent",
++    "LogPayload",
+     "Outcome",
+     "PolicyDecision",
+     "Provenance",
+diff --git a/python/ultron_workers/proto/ultron/v1/tool_call_pb2.py b/python/ultron_workers/proto/ultron/v1/tool_call_pb2.py
+index 9cb71f9..3c44e8a 100644
+--- a/python/ultron_workers/proto/ultron/v1/tool_call_pb2.py
++++ b/python/ultron_workers/proto/ultron/v1/tool_call_pb2.py
+@@ -24,23 +24,23 @@ _sym_db = _symbol_database.Default()
+ 
+ 
+ 
+-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x19ultron/v1/tool_call.proto\x12\tultron.v1\"\xc8\x01\n\x0eUltronToolCall\x12!\n\x06intent\x18\x01 \x01(\x0b\x32\x11.ultron.v1.Intent\x12)\n\x05proof\x18\x02 \x01(\x0b\x32\x1a.ultron.v1.CapabilityProof\x12+\n\x06\x65\x66\x66\x65\x63t\x18\x03 \x01(\x0b\x32\x1b.ultron.v1.EffectCommitment\x12\r\n\x05nonce\x18\x04 \x01(\x0c\x12\x14\n\x0ctimestamp_ns\x18\x05 \x01(\x03\x12\x16\n\x0eschema_version\x18\x06 \x01(\t\"\xf8\x01\n\x06Intent\x12\x11\n\ttool_name\x18\x01 \x01(\t\x12\x14\n\x0cresource_uri\x18\x02 \x01(\t\x12\x16\n\x0e\x61rguments_hash\x18\x03 \x01(\x0c\x12)\n\nprovenance\x18\x04 \x01(\x0e\x32\x15.ultron.v1.Provenance\x12\x16\n\trationale\x18\x05 \x01(\tH\x00\x88\x01\x01\x12\x18\n\x0b\x64\x61g_node_id\x18\x06 \x01(\tH\x01\x88\x01\x01\x12\x1d\n\x10parent_intent_id\x18\x07 \x01(\tH\x02\x88\x01\x01\x42\x0c\n\n_rationaleB\x0e\n\x0c_dag_node_idB\x13\n\x11_parent_intent_id\"i\n\x0f\x43\x61pabilityProof\x12\x19\n\x11issuer_public_key\x18\x01 \x01(\x0c\x12\x11\n\tsignature\x18\x02 \x01(\x0c\x12\x13\n\x0bpolicy_hash\x18\x03 \x01(\x0c\x12\x13\n\x0b\x61ttenuation\x18\x04 \x03(\x0c\"\xad\x01\n\x10\x45\x66\x66\x65\x63tCommitment\x12\x16\n\x0epre_state_hash\x18\x01 \x01(\x0c\x12\x17\n\x0fpost_state_hash\x18\x02 \x01(\x0c\x12.\n\rsyscall_class\x18\x03 \x01(\x0e\x32\x17.ultron.v1.SyscallClass\x12\x19\n\x11\x65\x66\x66\x65\x63tuation_tier\x18\x04 \x01(\t\x12\x1d\n\x15\x65stimated_duration_ns\x18\x05 \x01(\x03\"\xdd\x01\n\x10UltronToolResult\x12\x13\n\x0b\x64\x61g_node_id\x18\x01 \x01(\t\x12\r\n\x05nonce\x18\x02 \x01(\x0c\x12#\n\x07outcome\x18\x03 \x01(\x0e\x32\x12.ultron.v1.Outcome\x12\x1e\n\x16\x61\x63tual_post_state_hash\x18\x04 \x01(\x0c\x12.\n\rdenial_reason\x18\x05 \x01(\x0e\x32\x17.ultron.v1.DenialReason\x12\x13\n\x0b\x64uration_ns\x18\x06 \x01(\x03\x12\x1b\n\x13result_payload_hash\x18\x07 \x01(\x0c\"v\n\rWorkerControl\x12*\n\x04kind\x18\x01 \x01(\x0e\x32\x1c.ultron.v1.WorkerControlKind\x12\x12\n\nack_offset\x18\x02 \x01(\x04\x12\x16\n\x0e\x61\x63k_generation\x18\x03 \x01(\x04\x12\r\n\x05ready\x18\x04 \x01(\x08\"\x8e\x03\n\x0eTelemetryEvent\x12\r\n\x05ts_ns\x18\x01 \x01(\x03\x12\x31\n\x0cnode_started\x18\x02 \x01(\x0b\x32\x19.ultron.v1.DagNodeStartedH\x00\x12\x33\n\rnode_finished\x18\x03 \x01(\x0b\x32\x1a.ultron.v1.DagNodeFinishedH\x00\x12\x30\n\rdag_completed\x18\x04 \x01(\x0b\x32\x17.ultron.v1.DagCompletedH\x00\x12\x34\n\x0cworker_state\x18\x05 \x01(\x0b\x32\x1c.ultron.v1.WorkerStateChangeH\x00\x12\x34\n\x0fpolicy_decision\x18\x06 \x01(\x0b\x32\x19.ultron.v1.PolicyDecisionH\x00\x12.\n\tepistemic\x18\x07 \x01(\x0b\x32\x19.ultron.v1.EpistemicEventH\x00\x12/\n\nhud_update\x18\x08 \x01(\x0b\x32\x19.ultron.v1.HudPanelUpdateH\x00\x42\x06\n\x04kind\"\x10\n\x0e\x44\x61gNodeStarted\"\x11\n\x0f\x44\x61gNodeFinished\"\x0e\n\x0c\x44\x61gCompleted\"\x13\n\x11WorkerStateChange\"\x10\n\x0ePolicyDecision\"\x10\n\x0e\x45pistemicEvent\"\x10\n\x0eHudPanelUpdate\"_\n\x10TensorDescriptor\x12\x13\n\x0b\x64lpack_desc\x18\x01 \x01(\x0c\x12\x12\n\nshm_offset\x18\x02 \x01(\x04\x12\x0e\n\x06nbytes\x18\x03 \x01(\x04\x12\x12\n\ngeneration\x18\x04 \x01(\x04*\xcb\x01\n\nProvenance\x12\x1a\n\x16PROVENANCE_UNSPECIFIED\x10\x00\x12\x19\n\x15PROVENANCE_USER_TYPED\x10\x01\x12\x1b\n\x17PROVENANCE_APP_RENDERED\x10\x02\x12\x1d\n\x19PROVENANCE_REMOTE_CONTENT\x10\x03\x12\"\n\x1ePROVENANCE_SYSTEM_NOTIFICATION\x10\x04\x12&\n\"PROVENANCE_EPISTEMIC_INVESTIGATION\x10\x05*\xaa\x01\n\x0cSyscallClass\x12\x1d\n\x19SYSCALL_CLASS_UNSPECIFIED\x10\x00\x12\x16\n\x12SYSCALL_CLASS_READ\x10\x01\x12\x17\n\x13SYSCALL_CLASS_WRITE\x10\x02\x12\x16\n\x12SYSCALL_CLASS_EXEC\x10\x03\x12\x19\n\x15SYSCALL_CLASS_NETWORK\x10\x04\x12\x17\n\x13SYSCALL_CLASS_INPUT\x10\x05*}\n\x07Outcome\x12\x17\n\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x13\n\x0fOUTCOME_ALLOWED\x10\x01\x12\x12\n\x0eOUTCOME_DENIED\x10\x02\x12\x12\n\x0eOUTCOME_FAILED\x10\x03\x12\x1c\n\x18OUTCOME_VOICE_TRANSCRIPT\x10\x04*\x85\x04\n\x0c\x44\x65nialReason\x12\x16\n\x12\x44\x45NIAL_UNSPECIFIED\x10\x00\x12&\n\"DENIAL_POLICY_REMOTE_CONTENT_WRITE\x10\x01\x12!\n\x1d\x44\x45NIAL_POLICY_CREDENTIAL_PATH\x10\x02\x12!\n\x1d\x44\x45NIAL_POLICY_APP_NOT_ALLOWED\x10\x03\x12%\n!DENIAL_POLICY_PROVENANCE_MISMATCH\x10\x04\x12\x1c\n\x18\x44\x45NIAL_PROOF_STALE_NONCE\x10\x05\x12\x1e\n\x1a\x44\x45NIAL_PROOF_BAD_SIGNATURE\x10\x06\x12%\n!DENIAL_PROOF_POLICY_HASH_MISMATCH\x10\x07\x12#\n\x1f\x44\x45NIAL_EFFECT_PRE_HASH_MISMATCH\x10\x08\x12$\n DENIAL_EFFECT_POST_HASH_MISMATCH\x10\t\x12\x16\n\x12\x44\x45NIAL_LEASE_STALE\x10\n\x12\x15\n\x11\x44\x45NIAL_LEASE_HELD\x10\x0b\x12\x17\n\x13\x46\x41ILED_WORKER_CRASH\x10\x14\x12\x19\n\x15\x46\x41ILED_WORKER_TIMEOUT\x10\x15\x12\x15\n\x11\x46\x41ILED_WORKER_OOM\x10\x16\x12\x1e\n\x1a\x46\x41ILED_WORKER_UNRESPONSIVE\x10\x17*\x9d\x01\n\x11WorkerControlKind\x12#\n\x1fWORKER_CONTROL_KIND_UNSPECIFIED\x10\x00\x12\x1d\n\x19WORKER_CONTROL_KIND_READY\x10\x01\x12\"\n\x1eWORKER_CONTROL_KIND_TENSOR_ACK\x10\x02\x12 \n\x1cWORKER_CONTROL_KIND_SHUTDOWN\x10\x03\x62\x06proto3')
++DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x19ultron/v1/tool_call.proto\x12\tultron.v1\"\xc8\x01\n\x0eUltronToolCall\x12!\n\x06intent\x18\x01 \x01(\x0b\x32\x11.ultron.v1.Intent\x12)\n\x05proof\x18\x02 \x01(\x0b\x32\x1a.ultron.v1.CapabilityProof\x12+\n\x06\x65\x66\x66\x65\x63t\x18\x03 \x01(\x0b\x32\x1b.ultron.v1.EffectCommitment\x12\r\n\x05nonce\x18\x04 \x01(\x0c\x12\x14\n\x0ctimestamp_ns\x18\x05 \x01(\x03\x12\x16\n\x0eschema_version\x18\x06 \x01(\t\"\xf8\x01\n\x06Intent\x12\x11\n\ttool_name\x18\x01 \x01(\t\x12\x14\n\x0cresource_uri\x18\x02 \x01(\t\x12\x16\n\x0e\x61rguments_hash\x18\x03 \x01(\x0c\x12)\n\nprovenance\x18\x04 \x01(\x0e\x32\x15.ultron.v1.Provenance\x12\x16\n\trationale\x18\x05 \x01(\tH\x00\x88\x01\x01\x12\x18\n\x0b\x64\x61g_node_id\x18\x06 \x01(\tH\x01\x88\x01\x01\x12\x1d\n\x10parent_intent_id\x18\x07 \x01(\tH\x02\x88\x01\x01\x42\x0c\n\n_rationaleB\x0e\n\x0c_dag_node_idB\x13\n\x11_parent_intent_id\"i\n\x0f\x43\x61pabilityProof\x12\x19\n\x11issuer_public_key\x18\x01 \x01(\x0c\x12\x11\n\tsignature\x18\x02 \x01(\x0c\x12\x13\n\x0bpolicy_hash\x18\x03 \x01(\x0c\x12\x13\n\x0b\x61ttenuation\x18\x04 \x03(\x0c\"\xad\x01\n\x10\x45\x66\x66\x65\x63tCommitment\x12\x16\n\x0epre_state_hash\x18\x01 \x01(\x0c\x12\x17\n\x0fpost_state_hash\x18\x02 \x01(\x0c\x12.\n\rsyscall_class\x18\x03 \x01(\x0e\x32\x17.ultron.v1.SyscallClass\x12\x19\n\x11\x65\x66\x66\x65\x63tuation_tier\x18\x04 \x01(\t\x12\x1d\n\x15\x65stimated_duration_ns\x18\x05 \x01(\x03\"\xdd\x01\n\x10UltronToolResult\x12\x13\n\x0b\x64\x61g_node_id\x18\x01 \x01(\t\x12\r\n\x05nonce\x18\x02 \x01(\x0c\x12#\n\x07outcome\x18\x03 \x01(\x0e\x32\x12.ultron.v1.Outcome\x12\x1e\n\x16\x61\x63tual_post_state_hash\x18\x04 \x01(\x0c\x12.\n\rdenial_reason\x18\x05 \x01(\x0e\x32\x17.ultron.v1.DenialReason\x12\x13\n\x0b\x64uration_ns\x18\x06 \x01(\x03\x12\x1b\n\x13result_payload_hash\x18\x07 \x01(\x0c\"v\n\rWorkerControl\x12*\n\x04kind\x18\x01 \x01(\x0e\x32\x1c.ultron.v1.WorkerControlKind\x12\x12\n\nack_offset\x18\x02 \x01(\x04\x12\x16\n\x0e\x61\x63k_generation\x18\x03 \x01(\x04\x12\r\n\x05ready\x18\x04 \x01(\x08\"\x8e\x03\n\x0eTelemetryEvent\x12\r\n\x05ts_ns\x18\x01 \x01(\x03\x12\x31\n\x0cnode_started\x18\x02 \x01(\x0b\x32\x19.ultron.v1.DagNodeStartedH\x00\x12\x33\n\rnode_finished\x18\x03 \x01(\x0b\x32\x1a.ultron.v1.DagNodeFinishedH\x00\x12\x30\n\rdag_completed\x18\x04 \x01(\x0b\x32\x17.ultron.v1.DagCompletedH\x00\x12\x34\n\x0cworker_state\x18\x05 \x01(\x0b\x32\x1c.ultron.v1.WorkerStateChangeH\x00\x12\x34\n\x0fpolicy_decision\x18\x06 \x01(\x0b\x32\x19.ultron.v1.PolicyDecisionH\x00\x12.\n\tepistemic\x18\x07 \x01(\x0b\x32\x19.ultron.v1.EpistemicEventH\x00\x12/\n\nhud_update\x18\x08 \x01(\x0b\x32\x19.ultron.v1.HudPanelUpdateH\x00\x42\x06\n\x04kind\"\x10\n\x0e\x44\x61gNodeStarted\"\x11\n\x0f\x44\x61gNodeFinished\"\x0e\n\x0c\x44\x61gCompleted\"\x13\n\x11WorkerStateChange\"\x10\n\x0ePolicyDecision\"\x10\n\x0e\x45pistemicEvent\"\x10\n\x0eHudPanelUpdate\"_\n\x10TensorDescriptor\x12\x13\n\x0b\x64lpack_desc\x18\x01 \x01(\x0c\x12\x12\n\nshm_offset\x18\x02 \x01(\x04\x12\x0e\n\x06nbytes\x18\x03 \x01(\x04\x12\x12\n\ngeneration\x18\x04 \x01(\x04\"N\n\x10HeartbeatPayload\x12\x14\n\x0ctimestamp_ns\x18\x01 \x01(\x03\x12\x11\n\trss_bytes\x18\x02 \x01(\x04\x12\x11\n\tuptime_ns\x18\x03 \x01(\x04\"Q\n\nLogPayload\x12\r\n\x05level\x18\x01 \x01(\r\x12\x0e\n\x06target\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t\x12\x13\n\x0b\x66ields_json\x18\x04 \x01(\t*\xcb\x01\n\nProvenance\x12\x1a\n\x16PROVENANCE_UNSPECIFIED\x10\x00\x12\x19\n\x15PROVENANCE_USER_TYPED\x10\x01\x12\x1b\n\x17PROVENANCE_APP_RENDERED\x10\x02\x12\x1d\n\x19PROVENANCE_REMOTE_CONTENT\x10\x03\x12\"\n\x1ePROVENANCE_SYSTEM_NOTIFICATION\x10\x04\x12&\n\"PROVENANCE_EPISTEMIC_INVESTIGATION\x10\x05*\xaa\x01\n\x0cSyscallClass\x12\x1d\n\x19SYSCALL_CLASS_UNSPECIFIED\x10\x00\x12\x16\n\x12SYSCALL_CLASS_READ\x10\x01\x12\x17\n\x13SYSCALL_CLASS_WRITE\x10\x02\x12\x16\n\x12SYSCALL_CLASS_EXEC\x10\x03\x12\x19\n\x15SYSCALL_CLASS_NETWORK\x10\x04\x12\x17\n\x13SYSCALL_CLASS_INPUT\x10\x05*}\n\x07Outcome\x12\x17\n\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x13\n\x0fOUTCOME_ALLOWED\x10\x01\x12\x12\n\x0eOUTCOME_DENIED\x10\x02\x12\x12\n\x0eOUTCOME_FAILED\x10\x03\x12\x1c\n\x18OUTCOME_VOICE_TRANSCRIPT\x10\x04*\x85\x04\n\x0c\x44\x65nialReason\x12\x16\n\x12\x44\x45NIAL_UNSPECIFIED\x10\x00\x12&\n\"DENIAL_POLICY_REMOTE_CONTENT_WRITE\x10\x01\x12!\n\x1d\x44\x45NIAL_POLICY_CREDENTIAL_PATH\x10\x02\x12!\n\x1d\x44\x45NIAL_POLICY_APP_NOT_ALLOWED\x10\x03\x12%\n!DENIAL_POLICY_PROVENANCE_MISMATCH\x10\x04\x12\x1c\n\x18\x44\x45NIAL_PROOF_STALE_NONCE\x10\x05\x12\x1e\n\x1a\x44\x45NIAL_PROOF_BAD_SIGNATURE\x10\x06\x12%\n!DENIAL_PROOF_POLICY_HASH_MISMATCH\x10\x07\x12#\n\x1f\x44\x45NIAL_EFFECT_PRE_HASH_MISMATCH\x10\x08\x12$\n DENIAL_EFFECT_POST_HASH_MISMATCH\x10\t\x12\x16\n\x12\x44\x45NIAL_LEASE_STALE\x10\n\x12\x15\n\x11\x44\x45NIAL_LEASE_HELD\x10\x0b\x12\x17\n\x13\x46\x41ILED_WORKER_CRASH\x10\x14\x12\x19\n\x15\x46\x41ILED_WORKER_TIMEOUT\x10\x15\x12\x15\n\x11\x46\x41ILED_WORKER_OOM\x10\x16\x12\x1e\n\x1a\x46\x41ILED_WORKER_UNRESPONSIVE\x10\x17*\x9d\x01\n\x11WorkerControlKind\x12#\n\x1fWORKER_CONTROL_KIND_UNSPECIFIED\x10\x00\x12\x1d\n\x19WORKER_CONTROL_KIND_READY\x10\x01\x12\"\n\x1eWORKER_CONTROL_KIND_TENSOR_ACK\x10\x02\x12 \n\x1cWORKER_CONTROL_KIND_SHUTDOWN\x10\x03\x62\x06proto3')
+ 
+ _globals = globals()
+ _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
+ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'ultron.v1.tool_call_pb2', _globals)
+ if not _descriptor._USE_C_DESCRIPTORS:
+   DESCRIPTOR._loaded_options = None
+-  _globals['_PROVENANCE']._serialized_start=1748
+-  _globals['_PROVENANCE']._serialized_end=1951
+-  _globals['_SYSCALLCLASS']._serialized_start=1954
+-  _globals['_SYSCALLCLASS']._serialized_end=2124
+-  _globals['_OUTCOME']._serialized_start=2126
+-  _globals['_OUTCOME']._serialized_end=2251
+-  _globals['_DENIALREASON']._serialized_start=2254
+-  _globals['_DENIALREASON']._serialized_end=2771
+-  _globals['_WORKERCONTROLKIND']._serialized_start=2774
+-  _globals['_WORKERCONTROLKIND']._serialized_end=2931
++  _globals['_PROVENANCE']._serialized_start=1911
++  _globals['_PROVENANCE']._serialized_end=2114
++  _globals['_SYSCALLCLASS']._serialized_start=2117
++  _globals['_SYSCALLCLASS']._serialized_end=2287
++  _globals['_OUTCOME']._serialized_start=2289
++  _globals['_OUTCOME']._serialized_end=2414
++  _globals['_DENIALREASON']._serialized_start=2417
++  _globals['_DENIALREASON']._serialized_end=2934
++  _globals['_WORKERCONTROLKIND']._serialized_start=2937
++  _globals['_WORKERCONTROLKIND']._serialized_end=3094
+   _globals['_ULTRONTOOLCALL']._serialized_start=41
+   _globals['_ULTRONTOOLCALL']._serialized_end=241
+   _globals['_INTENT']._serialized_start=244
+@@ -71,4 +71,8 @@ if not _descriptor._USE_C_DESCRIPTORS:
+   _globals['_HUDPANELUPDATE']._serialized_end=1648
+   _globals['_TENSORDESCRIPTOR']._serialized_start=1650
+   _globals['_TENSORDESCRIPTOR']._serialized_end=1745
++  _globals['_HEARTBEATPAYLOAD']._serialized_start=1747
++  _globals['_HEARTBEATPAYLOAD']._serialized_end=1825
++  _globals['_LOGPAYLOAD']._serialized_start=1827
++  _globals['_LOGPAYLOAD']._serialized_end=1908
+ # @@protoc_insertion_point(module_scope)
 diff --git a/python/ultron_workers/ring.py b/python/ultron_workers/ring.py
 index e3748b1..078dd08 100644
 --- a/python/ultron_workers/ring.py
@@ -2422,9 +2539,27 @@ index 8713a04..6c2ec41 100644
  
  class BoundaryPoolTests(unittest.TestCase):
 diff --git a/python/ultron_workers/tests/test_math_invariants.py b/python/ultron_workers/tests/test_math_invariants.py
-index ec1c29a..2f4cfbe 100644
+index ec1c29a..fd5d6b2 100644
 --- a/python/ultron_workers/tests/test_math_invariants.py
 +++ b/python/ultron_workers/tests/test_math_invariants.py
+@@ -395,7 +395,7 @@ class EmergencyLadderTests(unittest.TestCase):
+         catalogue_ids = {s.emergency_id for s in CATALOGUE}
+         checked = 0
+         for bools in itertools.product([False, True], repeat=8):
+-            base = dict(zip(bool_fields, bools))
++            base = dict(zip(bool_fields, bools, strict=False))
+             for repeated, failures, ratio, disk, ram in itertools.product(
+                     [0, 3], [0, 2, 3], [0.0, 0.8, 1.0], [0.5, 1.0], [0.4, 0.5]):
+                 s = HealthSignals(repeated_actions=repeated, consecutive_failures=failures,
+@@ -775,7 +775,7 @@ class SessionInvariantTests(unittest.TestCase):
+ 
+     def test_random_sessions(self):
+         rng = _rng(8)
+-        for trial in range(300):
++        for _trial in range(300):
+             script = []
+             for _ in range(rng.randrange(0, 7)):
+                 script.append(rng.choice(VALID_TEMPLATES + [{"type": "bogus"}, {"x": 1}]))
 @@ -784,6 +784,7 @@ class SessionInvariantTests(unittest.TestCase):
              approver_result = None
              if mode == "supervised" and rng.random() < 0.7:
@@ -2433,6 +2568,15 @@ index ec1c29a..2f4cfbe 100644
                  def approver(a, r, v=approver_result):
                      return v
              max_steps = rng.randrange(1, 9)
+@@ -1043,7 +1044,7 @@ class MergeMathTests(unittest.TestCase):
+         rng = _rng(14)
+         for trial in range(600):
+             groups = []
+-            for gi in range(rng.randrange(1, 4)):
++            for _gi in range(rng.randrange(1, 4)):
+                 group = []
+                 for _ in range(rng.randrange(0, 8)):
+                     name = rng.choice(["a-8b", "b-2b", "c-7b"])
 diff --git a/python/ultron_workers/tests/test_model_discovery.py b/python/ultron_workers/tests/test_model_discovery.py
 index ba19036..7853bc1 100644
 --- a/python/ultron_workers/tests/test_model_discovery.py
@@ -2526,6 +2670,79 @@ index ba19036..7853bc1 100644
  class SelectionTests(unittest.TestCase):
      def _models(self) -> list[LocalModel]:
          return [
+diff --git a/python/ultron_workers/tests/test_proto_roundtrip.py b/python/ultron_workers/tests/test_proto_roundtrip.py
+index 724010f..0accc11 100644
+--- a/python/ultron_workers/tests/test_proto_roundtrip.py
++++ b/python/ultron_workers/tests/test_proto_roundtrip.py
+@@ -1,10 +1,22 @@
++"""Canonical-byte parity tests for the Python protobuf encoding.
++
++These were originally pytest-style functions, which `unittest discover`
++silently collects as zero tests -- so CI never actually ran the
++cross-language byte-parity check. They are unittest.TestCase methods now
++(2026-12-27 overlooked-depths pass) so the existing CI runner executes
++them; pytest still collects TestCase classes too.
++"""
++
+ import json
++import unittest
+ from pathlib import Path
+ 
+ from ultron_workers.proto import (
+     CapabilityProof,
+     EffectCommitment,
++    HeartbeatPayload,
+     Intent,
++    LogPayload,
+     UltronToolCall,
+ )
+ 
+@@ -55,17 +67,33 @@ def build_vector(name):
+     raise AssertionError(f"unknown vector: {name}")
+ 
+ 
+-def test_python_serialization_matches_all_fixed_vectors():
+-    metadata = json.loads((VECTORS / "canonical_vectors.json").read_text())
+-    assert len(metadata["vectors"]) == 4
+-    for item in metadata["vectors"]:
+-        encoded = build_vector(item["name"]).SerializeToString(deterministic=True)
+-        checked_in = (VECTORS / item["file"]).read_bytes()
+-        assert encoded == checked_in, f"Python serialization differs for {item['name']}"
+-        assert encoded.hex() == item["hex"], f"hex reference differs for {item['name']}"
++class ProtoRoundtripTests(unittest.TestCase):
++    def test_python_serialization_matches_all_fixed_vectors(self):
++        metadata = json.loads((VECTORS / "canonical_vectors.json").read_text())
++        self.assertEqual(len(metadata["vectors"]), 4)
++        for item in metadata["vectors"]:
++            encoded = build_vector(item["name"]).SerializeToString(deterministic=True)
++            checked_in = (VECTORS / item["file"]).read_bytes()
++            self.assertEqual(encoded, checked_in,
++                             f"Python serialization differs for {item['name']}")
++            self.assertEqual(encoded.hex(), item["hex"], "hex reference differs")
++
++    def test_heartbeat_and_log_payloads_roundtrip(self):
++        # §2.2 HEARTBEAT (0x04) / LOG (0x05) payloads, blueprint-specified.
++        heartbeat = HeartbeatPayload(timestamp_ns=123, rss_bytes=45_000_000,
++                                     uptime_ns=678)
++        self.assertEqual(
++            HeartbeatPayload.FromString(heartbeat.SerializeToString()), heartbeat)
++        log = LogPayload(level=3, target="ultron-core::dag",
++                         message="node dispatched", fields_json='{"duration_us":1}')
++        self.assertEqual(LogPayload.FromString(log.SerializeToString()), log)
++
++    def test_optional_empty_rationale_has_explicit_presence(self):
++        call = build_vector("optional_empty")
++        self.assertTrue(call.intent.HasField("rationale"))
++        self.assertEqual(call.SerializeToString(deterministic=True),
++                         (VECTORS / "optional_empty.bin").read_bytes())
+ 
+ 
+-def test_optional_empty_rationale_has_explicit_presence():
+-    call = build_vector("optional_empty")
+-    assert call.intent.HasField("rationale")
+-    assert call.SerializeToString(deterministic=True) == (VECTORS / "optional_empty.bin").read_bytes()
++if __name__ == "__main__":
++    unittest.main()
 diff --git a/python/ultron_workers/tests/test_ring_reader.py b/python/ultron_workers/tests/test_ring_reader.py
 index 9f4ea62..7389be8 100644
 --- a/python/ultron_workers/tests/test_ring_reader.py
@@ -2739,9 +2956,18 @@ index 6fe7207..abf028f 100644
  
      def test_a_lesson_can_be_recalled(self):
 diff --git a/tools/math_bug_hunter.py b/tools/math_bug_hunter.py
-index 34d9535..0592560 100644
+index 34d9535..ba9163d 100644
 --- a/tools/math_bug_hunter.py
 +++ b/tools/math_bug_hunter.py
+@@ -163,7 +163,7 @@ def _pair_universe(dims):
+ def _pair_gain(row, k, rv, uncovered, unset):
+     """How many still-uncovered pairs placing value rv at dimension k closes."""
+     gain = 0
+-    for (x, y, ra, rb), (va, vb) in uncovered.items():
++    for (x, y, ra, rb), (_va, _vb) in uncovered.items():
+         if x == k and rb == rv and row[y] is not unset and repr(row[y]) == rb:
+             gain += 1
+         elif y == k and ra == rv and row[x] is not unset and repr(row[x]) == ra:
 @@ -534,19 +534,33 @@ def cover(dim_values, rng: random.Random, t=None):
  # Spec oracles (the irreducible human input: documented contracts)
  # ===========================================================================
@@ -2799,6 +3025,42 @@ index 34d9535..0592560 100644
          or any(not isinstance(k, str) for k in keys))
      return "review" if sensitive else "allow"
  
+@@ -930,7 +944,7 @@ def hunt_emergencies(rng, scale, seed):
+         bools, (repeated, failures, ratio, disk, ram, lt, fl) = case
+         s = EM.HealthSignals(repeated_actions=repeated, consecutive_failures=failures,
+                              context_ratio=ratio, free_disk_gb=disk, free_ram_gb=ram,
+-                             **dict(zip(bool_fields, bools)))
++                             **dict(zip(bool_fields, bools, strict=False)))
+         d = EM.evaluate(s, loop_threshold=lt, failure_limit=fl)
+         want = ref_ladder_kind(s, lt, fl)
+         if d.kind.value != want:
+@@ -965,7 +979,7 @@ def hunt_breaker(rng, scale, seed):
+             return (min(obj.consecutive_failures, _lim), ret)
+ 
+         sub = explore_graph(f"breaker-graph-limit{limit}", (0, None), ["F", "S", "R"],
+-                            ref_apply, lambda: EM.CircuitBreaker(limit), real_apply,
++                            ref_apply, lambda limit=limit: EM.CircuitBreaker(limit), real_apply,
+                             key=lambda s: s)
+         result.cases += sub.cases
+         result.violations += sub.violations
+@@ -1907,7 +1921,7 @@ def _parsers_hint(seed, scale):
+     value_pool = [0, 1, -1, 8192, 2 ** 31, float("inf"), float("nan"), 0.5, 8192.9,
+                   True, False, "8192", None, -0.5]
+     hint_cases = []
+-    for i, kv in enumerate(itertools.product(range(len(value_pool)), repeat=1)):
++    for _i, kv in enumerate(itertools.product(range(len(value_pool)), repeat=1)):
+         hint_cases.append((("max_context_length", value_pool[kv[0]]),))
+     crng = random.Random(seed ^ 0x1117)
+     for _ in range(_pick(scale, 1500, 500)):
+@@ -2293,7 +2307,7 @@ def _eval_inputs():
+                 (0, 0, 0.0, 99.0, 0.5)]    # exact RAM boundary
+     out = []
+     for bools in itertools.product([False, True], repeat=8):
+-        base = dict(zip(fields, bools))
++        base = dict(zip(fields, bools, strict=False))
+         for rep, fail, ratio, disk, ram in numerics:
+             for lt, fl in ((3, 3), (1, 5)):
+                 out.append((EM.HealthSignals(
 diff --git a/ui.py b/ui.py
 index f56858d..0e9c1d5 100644
 --- a/ui.py

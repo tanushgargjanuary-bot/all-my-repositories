@@ -87,7 +87,7 @@ class PythonSecScanner(ast.NodeVisitor):
     def _add(self, node: ast.AST, pattern: str, severity: str,
              message: str, suggestion: str):
         line = getattr(node, "lineno", 0)
-        context = self.lines[line - 1].strip()[:120] if line <= len(self.lines) else ""
+        _context = self.lines[line - 1].strip()[:120] if line <= len(self.lines) else ""
         self.report.findings.append(SecFinding(
             file=str(self.path), line=line, pattern=pattern, severity=severity,
             message=message, suggestion=suggestion))

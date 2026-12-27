@@ -3,6 +3,15 @@
 Status key: `planned` / `implemented` / `tested` / `ci-verified` / `deferred`
 Tier 1 = compiled Rust core (must pass `cargo test --workspace`)
 
+> **Location correction (2026-12-27):** the Tier-1 crates below live in
+> **Ultron-Jarvis** (`crates/ultron-*`), not in this hub. This hub has no
+> root `Cargo.toml`; its `crates/` contains only `math-hunter` and
+> `odp-scanner` (CI-built). The `tests/phase1/gate_*.sh` copies here are
+> byte-identical reference copies (verified), executable only in the
+> Jarvis tree; their crate references and vector counts are pinned by
+> `tests/test_overlooked_contracts.py`. Full depth breakdown:
+> `docs/OVERLOOKED_PARTS.md`.
+
 ## Tier 1: Compiled Rust Core
 
 ### ultron-core (19 source files + 7 test files)
@@ -45,7 +54,7 @@ Tier 1 = compiled Rust core (must pass `cargo test --workspace`)
 | 29 | `src/ring.rs` | ring buffer | `tested` | mmap-backed, power-of-two capacity |
 | 30 | `src/notify/mod.rs` | connect supervision | `tested` | SECCOMP_USER_NOTIF without FLAG_CONTINUE |
 | 31 | `src/notify/connect.rs` | connection handling | `tested` | fd injection via ADDFD |
-| 32 | `examples/roundtrip.rs` | roundtrip example | `planned` | not yet written |
+| 32 | `examples/roundtrip.rs` | roundtrip example | `tested` | exists in Jarvis `ultron-ipc/examples/` (status corrected 2026-12-27) |
 | 33 | `tests/connect_policy.rs` | connection policy tests | `tested` | loopback-only enforcement |
 | 34 | `tests/ring_roundtrip.rs` | ring roundtrip tests | `tested` | wrap-around, back-pressure, torn write |
 
@@ -110,7 +119,7 @@ Tier 1 = compiled Rust core (must pass `cargo test --workspace`)
 | 64 | `__init__.py` | exports | `implemented` | 17 exports |
 | 65-70 | `_core/` (6 files) | shared substrate | `implemented` | report, finding, transaction, fs_utils, config, lock |
 | 71 | `policy.py` | permissions + audit log | `implemented` | Policy, can_auto_patch, AuditLog |
-| 72-86 | 15 standalone tools | bug_scanner, bug_fixer, heal_orchestrator, test_generator, security_scanner, perf_profiler, doc_generator, security_remediator, dependency_planner, ci_healer, api_contract, architecture_drift, test_evolution, bug_hunter, doc_sync, archaeologist, performance_optimizer, cargo_check, bridge | `implemented` | all tested with --dry-run; bridge.py had `{{owner}}/{{repo}}` template bug — fixed |
+| 72-86 | 15 standalone tools | bug_scanner, bug_fixer, heal_orchestrator, test_generator, security_scanner, perf_profiler, doc_generator, security_remediator, dependency_planner, ci_healer, api_contract, architecture_drift, test_evolution, bug_hunter, doc_sync, archaeologist, performance_optimizer, cargo_check, bridge | `implemented` | CORRECTED 2026-12-27: the --dry-run claim was wrong (9 tools reject it; the 2 mutating generators now accept it, pinned by tests/test_meta_tools_smoke.py); bridge.py had `{{owner}}/{{repo}}` template bug — fixed |
 
 ## Tier 3+: Python tools, prototypes, formal model, registry payloads
 
@@ -118,7 +127,7 @@ Tier 1 = compiled Rust core (must pass `cargo test --workspace`)
 |---|-------|-------|--------|-------|
 | 87-136 | Python tools (`tools/`, `src/odp_core/`, `python/ultron_workers/`) | ~50 files | `implemented` | not audited line-by-line |
 | 137-186 | Prototypes (`docs/prototypes/`) | ~50 files | `planned` | not audited |
-| 187 | Formal model (`lean/CedarModel.lean`) | 1 file | `planned` | theorems use `sorry` — not actually proven |
+| 187 | Formal model (`lean/CedarModel.lean`) | 1 file | `implemented` | both theorems proved 2026-12-27 (were 6×`sorry` + a 2-of-3 tuple bug); checked by CI `lean-model` job, semantics mirrored by `tests/test_cedar_model.py` |
 | 188-197 | Registry payloads (`registry/`) | ~10 files | `planned` | not audited |
 
 **Total: ~197 parts across 6 tiers. Tier 1 (63 parts) fully audited and tested.**
@@ -130,7 +139,7 @@ Tier 1 = compiled Rust core (must pass `cargo test --workspace`)
 | 1 | `unsafe` in C FFI (syscalls, mmap, raw pointer casts) | Info | `nonce.rs`, `notify/connect.rs`, `ring.rs` | Justified — all C FFI and memory-mapped I/O, well-documented |
 | 2 | No hardcoded secrets found | — | All Rust source | Clean |
 | 3 | `bridge.py` uses literal `{{owner}}/{{repo}}` template — never substituted | High | `src/meta_tools/bridge.py` | Fixed — replaced with `args.repo` |
-| 4 | Lean formal model theorems use `sorry` (unproven) | Medium | `lean/CedarModel.lean` | Needs actual proofs |
+| 4 | Lean formal model theorems use `sorry` (unproven) | Medium | `lean/CedarModel.lean` | **Resolved 2026-12-27** — proofs completed; CI verifies the text |
 
 ## Chaos / Determinism Tests Added
 

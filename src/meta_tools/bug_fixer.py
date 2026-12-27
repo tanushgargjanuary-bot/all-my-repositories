@@ -24,9 +24,8 @@ import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
-from .bug_scanner import BugReport, BugFinding
+from .bug_scanner import BugFinding
 
 
 @dataclass

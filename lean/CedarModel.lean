@@ -87,25 +87,47 @@ def is_safe_action (provenance : String) (action : ActionType) (resource_path : 
   else
     true
 
-/-- Safety invariant: no remote-content action can ever be a mutating action. -/
+/-- Safety invariant: no remote-content action can ever be a mutating action.
+
+Proof by exhaustive cases on the action: the three mutating actions fail
+the structural check outright (the conjunction's first branch yields
+`false`, contradicting safety); the two non-mutating actions satisfy the
+`≠` goals by constructor discrimination, whatever the credential branch
+decides. -/
 theorem remote_content_never_mutates (p : String) (a : ActionType) (r : String) :
     p = "remote-content" → is_safe_action p a r →
-    a ≠ ActionType.write ∧ a ≠ ActionType.send ∧ a ≠ ActionType.delete :=
+    a ≠ ActionType.write ∧ a ≠ ActionType.send ∧ a ≠ ActionType.delete := by
   intro hp hsafe
-  have h1 : structural_check p a := by
-    sorry
-  have h2 : a ≠ ActionType.write := by
-    sorry
-  have h3 : a ≠ ActionType.send := by
-    sorry
-  have h4 : a ≠ ActionType.delete := by
-    sorry
-  exact ⟨h2, h3⟩
-  sorry
+  subst hp
+  cases a with
+  | write =>
+      have hs : structural_check "remote-content" ActionType.write = false := by decide
+      simp [is_safe_action, hs] at hsafe
+  | send =>
+      have hs : structural_check "remote-content" ActionType.send = false := by decide
+      simp [is_safe_action, hs] at hsafe
+  | delete =>
+      have hs : structural_check "remote-content" ActionType.delete = false := by decide
+      simp [is_safe_action, hs] at hsafe
+  | read => exact ⟨by simp, by simp, by simp⟩
+  | spawn => exact ⟨by simp, by simp, by simp⟩
 
-/-- Safety invariant: credential paths are only readable by user-typed provenance. -/
+/-- Safety invariant: credential paths are only readable by user-typed provenance.
+
+Safety on a credential path forces both branches of `is_safe_action` to
+pass: the structural check must hold (else the result is `false`), and
+with the credential predicate true the surviving branch is exactly the
+conjunction claimed here. -/
 theorem credential_only_user_typed_read (p : String) (a : ActionType) (r : String) :
     is_credential_string r → is_safe_action p a r →
-    p = "user-typed" ∧ a = ActionType.read :=
+    p = "user-typed" ∧ a = ActionType.read := by
   intro hcred hsafe
-  sorry
+  have hs : structural_check p a = true := by
+    by_contra hcon
+    have hf : structural_check p a = false := by
+      cases hsc : structural_check p a with
+      | true => exact absurd hsc hcon
+      | false => exact hsc
+    simp [is_safe_action, hf] at hsafe
+  simp [is_safe_action, hs, hcred] at hsafe
+  exact hsafe

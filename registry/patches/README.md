@@ -13,7 +13,7 @@ repo). They are not applied automatically.
 offline gate x2, rust test/format/clippy, browser x2; CodeFactor and
 Kilo were non-required advisories).
 **Base (this patch file):** `main` at `1d49117` (2026-12-27)
-**Size:** 21 files, +2,093/−123 — post-merge delta only (see below)
+**Size:** 25 files, +2,188/−154 — post-merge delta only (see below)
 
 ### What the integration did (now on Jarvis `main`)
 
@@ -68,6 +68,16 @@ branch after PR #112. This file is exactly that remaining delta
   pre-fetch and P5's adaptive router do not exist in this tree, P4's
   warm-up is already async, P6's SQLite is `custom_jarvis/knowledge.py`
   (~1.5 ms per `observe()` here) — see the PR #68 update for evidence.
+- Overlooked-depths contract completion (2026-12-27): `proto/` gains
+  the blueprint-specified §2.2 `HeartbeatPayload`/`LogPayload` messages
+  (additive; existing wire bytes unchanged, canonical vectors 4/4
+  byte-identical) with the Python `pb2` regenerated to match;
+  `test_proto_roundtrip` converted from pytest-style (unittest collected
+  0 tests — CI had never run the parity check) to `unittest.TestCase`;
+  a semantics-preserving `strict=False` zip in `model_discovery`;
+  hunter loop/lambda lint fixes that keep its 94,696-case oracle green
+  unchanged. Hub-side companions: Lean `sorry`s proved, full CI lint +
+  the omitted suites wired in — see `docs/OVERLOOKED_PARTS.md`.
 
 Apply from a Jarvis clone at `1d49117` or later:
 
@@ -109,5 +119,11 @@ python tools/math_bug_hunter.py --scale quick
   PyQt6-import subprocess test). Re-verified after regenerating this
   patch on a fresh clone (metacog 76 OK, workers 179 OK, hunter quick
   PASS, fast gate PASS).
+- 2026-12-27 (overlooked depths): patch regenerated (25 files,
+  +2,188/−154 vs `1d49117`) and fresh-clone verified — clean apply,
+  workers suite 182 OK (skipped=1, now incl. 3 proto-parity tests),
+  metacog 76 OK, hunter quick PASS 43,396/0, `fast_verify` PASS 12/12.
+  Hub side: 598 tests OK (skipped=7), hunter full PASS 94,696/0,
+  Ruff F/E9/B clean tree-wide.
 - Arena's token cannot write or merge `Ultron-Jarvis` (403 scope), so
   the owner applies/pushes deltas from their own checkout/Codespace.

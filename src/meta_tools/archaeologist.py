@@ -14,21 +14,18 @@ Output: archaeology_report.json + LEGACY_RISK.md + TRIBAL_KNOWLEDGE.md
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 from . import (
-    Report, Finding, AppliedChange, new_run_id,
-    atomic_write, sha256_file, ensure_dir,
-    MetaConfig, load_config, FileLock,
-    Policy, can_auto_patch, AuditLog, load_policy,
+    Report, Finding, MetaConfig, load_config, FileLock,
+    Policy, AuditLog, load_policy,
 )
 
 
@@ -87,7 +84,7 @@ def _has_test_file(target: Path, source_path: Path) -> bool:
         f"test_{stem}.py",
         f"{stem}_test.py",
     ]
-    for dirpath, dirnames, filenames in os.walk(target):
+    for _dirpath, dirnames, filenames in os.walk(target):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         for name in filenames:
             if name in candidates:
@@ -136,7 +133,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
         if history is None:
             continue
 
-        commit_count = _git_commit_count(fpath, repo_root)
+        _commit_count = _git_commit_count(fpath, repo_root)
         has_tests = _has_test_file(target, fpath)
 
         # Check if unchanged for 2+ years
@@ -228,7 +225,6 @@ def verify(target: Path) -> bool:
 
 
 def main() -> int:
-    import argparse
 
     parser = __import__("argparse").ArgumentParser(
         description="Code archaeologist.")
@@ -244,7 +240,7 @@ def main() -> int:
 
     config = load_config()
     policy = load_policy()
-    audit = AuditLog(target)
+    _audit = AuditLog(target)
 
     lock_path = target / ".meta_tools" / "archaeologist.lock"
 

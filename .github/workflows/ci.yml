@@ -35,6 +35,10 @@ jobs:
               - 'python/**'
               - 'tests/**'
               - 'tools/**'
+              - 'lean/**'
+              - 'migrations/**'
+              - 'proto/**'
+              - 'codespace_verify.py'
               - 'pyproject.toml'
               - 'requirements-dev.txt'
               - 'repos.toml'
@@ -84,10 +88,19 @@ jobs:
           python -m unittest discover -s python/ultron_workers/tests -p 'test_math_invariants.py' -v
           python -m unittest discover -s python/ultron_workers/tests -p 'test_math_bug_hunter.py' -v
           python -m unittest discover -s python/ultron_workers/tests -p 'test_ring_reader.py' -v
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_health_check.py' -v
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_proto_roundtrip.py' -v
           python tools/math_bug_hunter.py --scale quick
+      - name: Run tools/test_verify_evolution.py (not under tests/)
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tools -p 'test_verify_evolution.py' -v
       - name: Run Python lint
-        # Scope lint to the changed Python module; legacy repository-wide Ruff debt is tracked separately.
-        run: ruff check src/meta_tools/__init__.py
+        # Full-tree Ruff (F/E9/B per pyproject.toml). This was scoped to a
+        # single file while 176 findings accumulated elsewhere, including
+        # undefined-name (F821) crash bugs; the tree is clean as of the
+        # 2026-12-27 overlooked-depths pass, so the gate is the whole tree.
+        run: ruff check src python tools tests codespace_verify.py
 
   rust-scanner:
     needs: changes
@@ -117,6 +130,23 @@ jobs:
         env:
           PYTHONPATH: python:src
         run: python -m unittest discover -s tests -p 'test_rust_math_hunter.py' -v
+
+  lean-model:
+    needs: changes
+    if: needs.changes.outputs.hub == 'true' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Lean via elan
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:stable
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Check the Cedar policy model (no sorry allowed)
+        run: |
+          lean --version
+          lean lean/CedarModel.lean
 
   arena-error-summary:
     needs: [validate-hub]

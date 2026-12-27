@@ -11,22 +11,17 @@ Output: bug_hunt_report.json + fixes_applied.md + regression test files
 
 from __future__ import annotations
 
-import ast
 import hashlib
 import re
-import json
 import os
-import random
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 from . import (
-    Report, Finding, AppliedChange, new_run_id,
-    atomic_write, sha256_file, ensure_dir,
-    MetaConfig, load_config, FileLock,
-    Policy, can_auto_patch, AuditLog, load_policy,
+    Report, Finding, atomic_write, MetaConfig, load_config, FileLock,
+    Policy, AuditLog, load_policy,
 )
 
 
@@ -57,7 +52,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
     tool = "bug_hunter"
     report = Report(tool=tool, target=str(target))
 
-    bug_patterns = []
+    _bug_patterns = []
 
     if target.is_file():
         files = [target] if target.suffix == ".py" else []
@@ -161,7 +156,6 @@ def verify(target: Path) -> bool:
 
 
 def main() -> int:
-    import argparse
 
     parser = __import__("argparse").ArgumentParser(
         description="Autonomous bug hunter (boundary fuzzing).")
@@ -178,7 +172,7 @@ def main() -> int:
 
     config = load_config()
     policy = load_policy()
-    audit = AuditLog(target)
+    _audit = AuditLog(target)
 
     lock_path = target / ".meta_tools" / "bug_hunter.lock"
 

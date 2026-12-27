@@ -14,7 +14,6 @@ Output: dependency_plan.json + UPGRADE_ROADMAP.md
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import sys
@@ -24,13 +23,9 @@ from pathlib import Path
 from typing import Optional
 
 from . import (
-    Report, Finding, AppliedChange, SkippedFinding, new_run_id,
-    Transaction, ChangeSet, rollback_run, rollback_last,
-    atomic_write, sha256_file, ensure_dir, redact_value,
-    MetaConfig, load_config, FileLock,
-    Policy, can_auto_patch, AuditLog, load_policy,
+    Report, Finding, MetaConfig, load_config, FileLock,
+    Policy, AuditLog, load_policy,
 )
-from ._core.transaction import TransactionStore
 
 
 @dataclass
@@ -292,7 +287,6 @@ def verify(target: Path) -> bool:
 
 
 def main() -> int:
-    import argparse
 
     parser = __import__("argparse").ArgumentParser(
         description="Dependency upgrade planner.")
