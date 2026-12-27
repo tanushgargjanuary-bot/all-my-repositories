@@ -195,5 +195,9 @@ python tools/math_bug_hunter.py --scale quick
   Patch regenerated (35 files, +4,383/−216 vs `1d49117`); fresh-clone
   verified: fast_verify PASS 12/12, workers 238 OK (skipped=1), hunter
   quick PASS 43,396/0.
-- Arena's token cannot write or merge `Ultron-Jarvis` (403 scope), so
-  the owner applies/pushes deltas from their own checkout/Codespace.
+- Arena's per-repository token can read `Ultron-Jarvis` but cannot write
+  to it — measured 2026-12-25: HTTPS push and REST ref creation both
+  return 403 despite repo metadata showing `push: true` (that field is
+  the account role, not the token grant). The owner applies/pushes
+  deltas from their own checkout/Codespace; see
+  `docs/ULTRON_JARVIS_DELIVERY.md` for the full measured loop.

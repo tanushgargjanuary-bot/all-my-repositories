@@ -405,3 +405,12 @@ Both pass in the clean Linux clone.
   `PortfolioWorkflowService.check_agent_access`. `_is_ip_or_cidr` looked
   dead in a reference scan but is registered with jsonschema's
   `FormatChecker` — it stays.
+
+- 2026-12-25: Ultron→Jarvis delivery loop closed with measured evidence
+  (`docs/ULTRON_JARVIS_DELIVERY.md`): branch push, REST ref creation and
+  SSH all deny this per-repository token on Ultron-Jarvis (403 / no keys),
+  so P1 ("inside Jarvis main") is provably unreachable from Arena. The
+  patch package itself was re-verified against a fresh GitHub clone of
+  today's Jarvis main (1d49117): applies cleanly, fast_verify 12/12,
+  workers 238 OK, hunter PASS. One owner credential step remains.
+- 2026-12-25 (addendum): Hub-native delivery path also exercised end-to-end (discover → grant → snapshot → task → proposal → approve → publish). Two measured stops: ui.py (371 KiB) exceeds the proposal per-file 256 KiB cap, and publish ends in Hub-recorded `reconciliation_required` at the same token credential boundary; provider verified unchanged. Details in `docs/ULTRON_JARVIS_DELIVERY.md` Iter 4.
