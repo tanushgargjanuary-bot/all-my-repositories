@@ -1,5 +1,5 @@
 diff --git a/custom_jarvis/metacog.py b/custom_jarvis/metacog.py
-index b95cae6..2a27385 100644
+index b95cae6..e39cd48 100644
 --- a/custom_jarvis/metacog.py
 +++ b/custom_jarvis/metacog.py
 @@ -35,6 +35,7 @@ DELIBERATE LIMITS
@@ -40,7 +40,7 @@ index b95cae6..2a27385 100644
  
      # ------------------------------------------------------------------ storage
      def _empty(self) -> dict:
-@@ -148,11 +165,65 @@ class Ledger:
+@@ -148,11 +165,100 @@ class Ledger:
          return data
  
      def _save(self) -> None:
@@ -87,6 +87,41 @@ index b95cae6..2a27385 100644
 +        """Flush pending state and drop the exit hook. Idempotent."""
 +        atexit.unregister(self._flush_quietly)
 +        self.flush()
++
++    def verify(self) -> dict:
++        """Flush, reload from disk, and compare against memory — aloud.
++
++        This is the ledger self-check: debounced writes trade a crash
++        window for speed, so the receipt for that trade is a read-back
++        comparison, not an assumption. Returns a plain dict (JSON-ready):
++        ``ok`` is True only when the on-disk ledger exactly matches the
++        in-memory one (predictions, lessons, strategies); counts are
++        reported either way so any loss is sized, not hidden. A failed
++        flush is reported as ``ok: False`` with the error in ``detail``.
++        """
++        try:
++            self.flush()
++        except OSError as exc:
++            return {"ok": False,
++                    "detail": f"flush failed: {type(exc).__name__}: {exc}",
++                    "memory_predictions": 0, "disk_predictions": 0,
++                    "memory_lessons": 0, "disk_lessons": 0,
++                    "memory_strategies": 0, "disk_strategies": 0}
++        with self._lock:
++            memory = self._data
++            disk = self._load()
++            ok = disk == memory
++            return {
++                "ok": ok,
++                "memory_predictions": len(memory["predictions"]),
++                "disk_predictions": len(disk["predictions"]),
++                "memory_lessons": len(memory["lessons"]),
++                "disk_lessons": len(disk["lessons"]),
++                "memory_strategies": len(memory["strategies"]),
++                "disk_strategies": len(disk["strategies"]),
++                "detail": ("on-disk ledger matches memory" if ok else
++                           "on-disk ledger differs from memory (see counts)"),
++            }
 +
 +    def _write_now_locked(self) -> None:
 +        """The atomic write itself. Caller holds the lock; no-op when clean."""
@@ -151,10 +186,10 @@ index 6bb8825..e3e707d 100644
 +}
 diff --git a/providers/key_detect.py b/providers/key_detect.py
 new file mode 100644
-index 0000000..90d284e
+index 0000000..6fcbdc0
 --- /dev/null
 +++ b/providers/key_detect.py
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,207 @@
 +"""Paste-any-key onboarding: recognise which platform an API key belongs to.
 +
 +One field, any key: the user pastes whatever API key they have — on a
@@ -172,6 +207,10 @@ index 0000000..90d284e
 +  shape strongly associated with one vendor. ``ambiguous`` means the
 +  shape is shared (a bare 32-hex key is issued by more than one
 +  service) — the caller must let the user choose, never guess.
++- A recognised prefix at an implausible length is reported ``incomplete``
++  (a truncated paste) and routed to the manual slot: the platform guess
++  may be certain, but slotting a cut-off key as if whole would fail later
++  and look like the user's fault.
 +- A detected platform with no preset in this build (Anthropic,
 +  Hugging Face) is reported as detected-but-unsupported, with the
 +  manual-address route named, instead of being silently treated as
@@ -226,6 +265,7 @@ index 0000000..90d284e
 +    base_url: str = ""
 +    reason: str = ""
 +    masked: str = ""
++    incomplete: bool = False  # recognised prefix, implausibly short (likely truncated paste)
 +
 +    @property
 +    def supported(self) -> bool:
@@ -267,11 +307,13 @@ index 0000000..90d284e
 +
 +
 +def _found(provider_id: str, label: str, kind: str, confidence: str,
-+           key: str, reason: str) -> Detection:
++           key: str, reason: str, *, incomplete: bool = False) -> Detection:
++    if incomplete:
++        reason = reason + "; looks truncated — re-copy the full key"
 +    return Detection(
 +        provider_id=provider_id, label=label, kind=kind,
 +        confidence=confidence, base_url=_base_url(provider_id),
-+        reason=reason, masked=masked_key(key),
++        reason=reason, masked=masked_key(key), incomplete=incomplete,
 +    )
 +
 +
@@ -282,30 +324,30 @@ index 0000000..90d284e
 +        return Detection(reason="Paste an API key to detect its platform.",
 +                         masked="")
 +
-+    if key.startswith("AIza") and len(key) >= 20:
++    if key.startswith("AIza") and len(key) >= 8:
 +        return _found("gemini", "Google Gemini", "gemini_live", "certain", key,
-+                      "AIza prefix — Google API key")
++                      "AIza prefix — Google API key", incomplete=len(key) < 39)
 +    if key.startswith("sk-ant-"):
 +        return _found("anthropic", "Anthropic", "llm", "certain", key,
-+                      "sk-ant- prefix — Anthropic API key")
++                      "sk-ant- prefix — Anthropic API key", incomplete=len(key) < 40)
 +    if key.startswith("sk-or-v1-"):
 +        return _found("openrouter", "OpenRouter", "llm", "certain", key,
-+                      "sk-or-v1- prefix — OpenRouter key")
-+    if key.startswith("gsk_") and len(key) >= 20:
++                      "sk-or-v1- prefix — OpenRouter key", incomplete=len(key) < 40)
++    if key.startswith("gsk_") and len(key) >= 8:
 +        return _found("groq", "Groq", "llm", "certain", key,
-+                      "gsk_ prefix — Groq API key")
++                      "gsk_ prefix — Groq API key", incomplete=len(key) < 40)
 +    if key.startswith("xai-"):
 +        return _found("xai", "xAI (Grok)", "llm", "certain", key,
-+                      "xai- prefix — xAI API key")
-+    if key.startswith("csk-") and len(key) >= 16:
++                      "xai- prefix — xAI API key", incomplete=len(key) < 32)
++    if key.startswith("csk-") and len(key) >= 8:
 +        return _found("cerebras", "Cerebras", "llm", "certain", key,
-+                      "csk- prefix — Cerebras API key")
++                      "csk- prefix — Cerebras API key", incomplete=len(key) < 24)
 +    if key.startswith("hf_"):
 +        return _found("huggingface", "Hugging Face", "llm", "certain", key,
-+                      "hf_ prefix — Hugging Face token")
++                      "hf_ prefix — Hugging Face token", incomplete=len(key) < 30)
 +    if key.startswith(("sk-proj-", "sk-svcacct-", "sk-admin-")):
 +        return _found("openai", "OpenAI", "llm", "certain", key,
-+                      "project/service key prefix — OpenAI")
++                      "project/service key prefix — OpenAI", incomplete=len(key) < 32)
 +    if key.startswith("sk-"):
 +        body = key[3:]
 +        if _HEX32.match(body):
@@ -344,6 +386,10 @@ index 0000000..90d284e
 +    ``manual`` (ambiguous, unknown, or a platform with no preset here —
 +    the user chooses; nothing is auto-filled from a guess).
 +    """
++    if detection.incomplete:
++        # A truncated paste must not be slotted as if it were the real key:
++        # the caller shows the warning and lets the user re-copy it whole.
++        return {"slot": "manual", "detection": detection}
 +    if detection.confidence in ("certain", "likely") and detection.supported:
 +        if detection.provider_id == "gemini":
 +            return {"slot": "gemini_api_key", "detection": detection}
@@ -579,19 +625,20 @@ index 76998c9..79790f0 100644
              return
          else:  # pragma: no cover - parse_action already rejects other kinds
 diff --git a/python/ultron_workers/context_manager.py b/python/ultron_workers/context_manager.py
-index aa75fe3..a16ceae 100644
+index aa75fe3..4a7e5a2 100644
 --- a/python/ultron_workers/context_manager.py
 +++ b/python/ultron_workers/context_manager.py
-@@ -35,7 +35,7 @@ output reserve and the 80% compaction threshold exist.
+@@ -35,7 +35,8 @@ output reserve and the 80% compaction threshold exist.
  
  from __future__ import annotations
  
 -from dataclasses import dataclass
++from collections import Counter
 +from dataclasses import dataclass, field
  from typing import Any, Callable, Iterable
  
  PROTECTED_KINDS = frozenset({"system", "goal", "instruction"})
-@@ -82,6 +82,12 @@ class Message:
+@@ -82,6 +83,12 @@ class Message:
      content: str
      kind: str = "episodic"  # system | goal | instruction | episodic | tool_result | summary | ...
      protected: bool = False
@@ -604,7 +651,7 @@ index aa75fe3..a16ceae 100644
  
      @property
      def is_protected(self) -> bool:
-@@ -89,7 +95,7 @@ class Message:
+@@ -89,7 +96,7 @@ class Message:
  
      @property
      def tokens(self) -> int:
@@ -613,7 +660,47 @@ index aa75fe3..a16ceae 100644
  
      def to_dict(self) -> dict[str, Any]:
          return {"role": self.role, "content": self.content, "kind": self.kind,
-@@ -151,6 +157,7 @@ class ContextManager:
+@@ -133,6 +140,39 @@ class PreparedContext:
+         }
+ 
+ 
++def _protected_key(message: Message) -> tuple[str, str, str]:
++    return (message.role, message.kind, message.content)
++
++
++def check_protected_preserved(
++    before: Iterable[Message], prepared: PreparedContext
++) -> list[str]:
++    """Verify the protected-set invariant over one ``prepare()`` outcome.
++
++    Protected messages (system/goal/instruction kinds, or caller-pinned)
++    must survive preparation *exactly*: the same multiset of
++    ``(role, kind, content)`` on both sides. Returns one human-readable
++    violation per lost or fabricated protected message (empty = invariant
++    holds). duplicates count — silently deduplicating two identical safety
++    rules is still a change the caller should hear about. This checker is
++    the testable receipt for the guarantee ``prepare()`` makes in prose:
++    a future refactor that drops protected text fails here by name, on
++    every path (normal, protected-overflow, unknown-context).
++    """
++    expected = Counter(_protected_key(m) for m in before if m.is_protected)
++    actual = Counter(_protected_key(m) for m in prepared.messages if m.is_protected)
++    violations: list[str] = []
++    for (role, kind, content), count in sorted((expected - actual).items()):
++        violations.append(
++            f"protected message lost x{count}: role={role} kind={kind} "
++            f"content_preview={content[:40]!r}")
++    for (role, kind, content), count in sorted((actual - expected).items()):
++        violations.append(
++            f"protected message fabricated x{count}: role={role} kind={kind} "
++            f"content_preview={content[:40]!r}")
++    return violations
++
++
+ class ContextManager:
+     """Budgets one conversation against one model's context window."""
+ 
+@@ -151,6 +191,7 @@ class ContextManager:
          self.output_reserve_ratio = float(output_reserve_ratio)
          self._summariser = summariser
          self._messages: list[Message] = []
@@ -621,7 +708,7 @@ index aa75fe3..a16ceae 100644
  
      @property
      def usable_tokens(self) -> int:
-@@ -161,17 +168,20 @@ class ContextManager:
+@@ -161,17 +202,20 @@ class ContextManager:
      def add(self, role: str, content: str, *, kind: str = "episodic", protected: bool = False) -> Message:
          message = Message(role=role, content=str(content), kind=kind, protected=protected)
          self._messages.append(message)
@@ -644,7 +731,7 @@ index aa75fe3..a16ceae 100644
  
      def needs_compaction(self, threshold: float = 0.8) -> bool:
          """True when the raw conversation already uses >= threshold of the usable budget."""
-@@ -294,13 +304,12 @@ class ContextManager:
+@@ -294,13 +338,12 @@ class ContextManager:
          if summary_message is not None:
              final.append(summary_message)
          final.extend(kept)
@@ -662,7 +749,7 @@ index aa75fe3..a16ceae 100644
              removed = final.pop(tail_start)
              total -= removed.tokens
              dropped += 1
-@@ -354,7 +363,11 @@ def build_carryover(
+@@ -354,7 +397,11 @@ def build_carryover(
      a large cloud model gets a generous one. Unknown context falls back to a
      conservative 8,000 chars (~2k tokens) rather than the fixed 24k.
      """
@@ -769,10 +856,10 @@ index 2354612..72c3be6 100644
                          ("ram_pressure", "memory_contention_two_models"))
 diff --git a/python/ultron_workers/health_check.py b/python/ultron_workers/health_check.py
 new file mode 100644
-index 0000000..d8b058c
+index 0000000..3a7c37d
 --- /dev/null
 +++ b/python/ultron_workers/health_check.py
-@@ -0,0 +1,1113 @@
+@@ -0,0 +1,1146 @@
 +"""Predetermined 'is Ultron actually working on this machine?' checks — v2.
 +
 +Deliberately thorough, still disciplined. One fixed registry of checks
@@ -1740,6 +1827,39 @@ index 0000000..d8b058c
 +    return counts
 +
 +
++def verdict_detail(results: list[CheckResult]) -> dict:
++    """Honest three-state verdict for a finished run, with its tallies.
++
++    ``fail`` when anything failed; ``partial`` when nothing failed but the
++    evidence is incomplete — a CRITICAL check did not pass (skipped or
++    warned), any check warned, or nothing ran at all; ``pass`` otherwise.
++    Optional STANDARD/INFO skips (no camera on a headless box) stay ``pass``
++    so partial keeps meaning "look closer", not "everything is always
++    partial". The legacy ``summary()`` shape is unchanged; the verdict is
++    carried here so existing consumers are not silently re-typed.
++    """
++    counts = summary(results)
++    critical_not_pass = [
++        result.name for result in results
++        if result.tier is Tier.CRITICAL and result.status is not Status.PASS
++    ]
++    if counts[Status.FAIL.value]:
++        verdict = "fail"
++    elif not results or critical_not_pass or counts[Status.WARN.value]:
++        verdict = "partial"
++    else:
++        verdict = "pass"
++    return {"verdict": verdict, "pass": counts[Status.PASS.value],
++            "fail": counts[Status.FAIL.value], "skip": counts[Status.SKIP.value],
++            "warn": counts[Status.WARN.value],
++            "critical_not_pass": critical_not_pass}
++
++
++def overall_verdict(results: list[CheckResult]) -> str:
++    """``pass`` | ``partial`` | ``fail`` for a finished run (see verdict_detail)."""
++    return verdict_detail(results)["verdict"]
++
++
 +def to_jsonable(results: list[CheckResult]) -> dict:
 +    return {
 +        "schema": 2,
@@ -2114,6 +2234,144 @@ index 9cb71f9..3c44e8a 100644
 +  _globals['_LOGPAYLOAD']._serialized_start=1827
 +  _globals['_LOGPAYLOAD']._serialized_end=1908
  # @@protoc_insertion_point(module_scope)
+diff --git a/python/ultron_workers/retry_shapes.py b/python/ultron_workers/retry_shapes.py
+new file mode 100644
+index 0000000..ac41f91
+--- /dev/null
++++ b/python/ultron_workers/retry_shapes.py
+@@ -0,0 +1,132 @@
++"""Retry-shape compiler: error class in, deterministic retry policy out.
++
++Retries are where assistants quietly burn money, hammer rate limits, and
++loop forever on errors that cannot heal (wrong credentials, invalid
++request). The fix is to compile the retry decision from the *class* of
++failure, once, deterministically — the same shape every caller gets:
++
++- Transient classes (timeout, network, server error) retry with bounded
++  exponential backoff and jitter.
++- ``rate_limit``/``quota`` retry fewer times with a longer base delay: the
++  caller's job is to honour Retry-After; this shape only bounds the damage.
++- ``auth`` and ``invalid_request`` never retry the identical request
++  (``fix_first``): the request itself must change.
++- ``permanent`` never retries (``give_up``).
++- Unknown classes get one conservative bounded retry, never an unbounded
++  one — and the shape says so in its reason.
++
++Every shape carries a human-readable ``reason`` (its receipt): a caller can
++show the user *why* it retried or refused. Exhaustion is explicit too —
++compiling a shape for an attempt beyond the budget returns ``give_up``
++with the exhaustion stated, so loop prevention lives in one tested place.
++
++``order_cheap_first`` is the companion ordering for candidate providers /
++paths: free and local candidates before metered ones, measured latency as
++tie-break, name as final deterministic tie-break. Pure functions,
++standard-library only, no clocks, no randomness (jitter is a flag the
++caller's sleeper applies, keeping this module deterministic).
++"""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++from typing import Any, Iterable, Mapping
++
++__all__ = [
++    "RetryShape",
++    "compile_retry_shape",
++    "should_retry",
++    "order_cheap_first",
++]
++
++
++@dataclass(frozen=True)
++class RetryShape:
++    action: str  # retry | fix_first | give_up
++    max_attempts: int  # total tries including the first, when action == retry
++    base_delay_s: float
++    backoff: float
++    jitter: bool
++    reason: str
++
++    def to_dict(self) -> dict[str, Any]:
++        return {"action": self.action, "max_attempts": self.max_attempts,
++                "base_delay_s": self.base_delay_s, "backoff": self.backoff,
++                "jitter": self.jitter, "reason": self.reason}
++
++
++# error class -> (max_attempts, base_delay_s, backoff, jitter, reason)
++_TRANSIENT = {
++    "timeout": (3, 0.5, 2.0, True,
++                "timeout is usually transient; bounded backoff with jitter"),
++    "network": (3, 1.0, 2.0, True,
++                "network failure is usually transient; bounded backoff with jitter"),
++    "server_error": (3, 1.0, 2.0, True,
++                     "5xx from the provider side; bounded backoff with jitter"),
++    "rate_limit": (2, 2.0, 2.0, True,
++                   "rate limited; fewer attempts, longer base delay — honour Retry-After"),
++    "quota": (2, 2.0, 2.0, True,
++              "quota nearly exhausted; fewer attempts, longer base delay"),
++}
++_NEVER_RETRY = {
++    "auth": ("fix_first",
++             "credentials or scope are wrong; retrying the identical request cannot succeed"),
++    "invalid_request": ("fix_first",
++                        "the request itself is invalid; fix the request, do not resend it"),
++    "permanent": ("give_up", "classified permanent; retrying cannot change the outcome"),
++    "not_found": ("give_up", "resource does not exist; retrying cannot create it"),
++}
++_UNKNOWN_SHAPE = (2, 0.5, 2.0, True,
++                  "unknown error class; one conservative bounded retry, then stop")
++
++
++def compile_retry_shape(error_kind: str, *, attempt: int = 0) -> RetryShape:
++    """Compile the retry policy for ``error_kind`` at 0-based ``attempt``.
++
++    ``attempt`` counts tries already made (0 = first try is being decided).
++    When the attempt budget is exhausted the returned shape is ``give_up``
++    and says so — callers never need their own loop guard.
++    """
++    kind = str(error_kind or "").strip().lower()
++    if kind in _NEVER_RETRY:
++        action, reason = _NEVER_RETRY[kind]
++        return RetryShape(action=action, max_attempts=0, base_delay_s=0.0,
++                          backoff=1.0, jitter=False, reason=reason)
++    max_attempts, base_delay, backoff, jitter, reason = _TRANSIENT.get(
++        kind, _UNKNOWN_SHAPE)
++    if attempt < 0:
++        raise ValueError("attempt must be >= 0")
++    if attempt >= max_attempts:
++        return RetryShape(
++            action="give_up", max_attempts=max_attempts, base_delay_s=base_delay,
++            backoff=backoff, jitter=jitter,
++            reason=f"retry budget exhausted for {kind!r} after {max_attempts} "
++                   f"attempt(s); last reason: {reason}")
++    return RetryShape(action="retry", max_attempts=max_attempts,
++                      base_delay_s=base_delay, backoff=backoff, jitter=jitter,
++                      reason=reason)
++
++
++def should_retry(shape: RetryShape, attempt: int) -> bool:
++    """True when ``attempt`` (0-based, tries already made) may proceed."""
++    return shape.action == "retry" and attempt < shape.max_attempts
++
++
++_COST_TIERS = {"free": 0, "local": 1, "metered": 2, "premium": 3}
++
++
++def order_cheap_first(candidates: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
++    """Order candidates cheapest-first with deterministic tie-breaks.
++
++    Each candidate is a mapping with ``name`` and optionally ``cost_tier``
++    (free < local < metered < premium; unknown tiers sort as metered) and
++    ``latency_ms`` (measured; missing sorts last within its tier). Returns
++    new dicts; the input is never mutated.
++    """
++    def key(candidate: Mapping[str, Any]) -> tuple[int, float, str]:
++        tier = _COST_TIERS.get(str(candidate.get("cost_tier", "metered")).lower(), 2)
++        latency = candidate.get("latency_ms")
++        latency_value = float(latency) if isinstance(latency, (int, float)) else float("inf")
++        return (tier, latency_value, str(candidate.get("name", "")))
++
++    return [dict(candidate) for candidate in sorted(candidates, key=key)]
 diff --git a/python/ultron_workers/ring.py b/python/ultron_workers/ring.py
 index e3748b1..078dd08 100644
 --- a/python/ultron_workers/ring.py
@@ -2872,6 +3130,184 @@ index ba19036..7853bc1 100644
  class SelectionTests(unittest.TestCase):
      def _models(self) -> list[LocalModel]:
          return [
+diff --git a/python/ultron_workers/tests/test_partial_verdict.py b/python/ultron_workers/tests/test_partial_verdict.py
+new file mode 100644
+index 0000000..495129a
+--- /dev/null
++++ b/python/ultron_workers/tests/test_partial_verdict.py
+@@ -0,0 +1,80 @@
++"""Partial-verdict states for the health check (fractal SYS2, batch D8).
++
++overall_verdict must name three honest states: pass (everything that ran
++passed, criticals included), partial (nothing failed, but a critical check
++did not pass or something warned — absence of evidence is not evidence of
++health), and fail (at least one failure). Tallies travel with the verdict
++so the state is recomputable, and the legacy summary() shape is untouched.
++"""
++
++from __future__ import annotations
++
++import unittest
++
++from ultron_workers.health_check import (
++    CheckResult,
++    Status,
++    Tier,
++    overall_verdict,
++    summary,
++    verdict_detail,
++)
++
++
++def _result(name: str, status: Status, tier: Tier = Tier.STANDARD) -> CheckResult:
++    return CheckResult(name=name, status=status, tier=tier)
++
++
++class PartialVerdictTests(unittest.TestCase):
++    def test_all_pass_is_pass(self) -> None:
++        results = [_result("a", Status.PASS, Tier.CRITICAL),
++                   _result("b", Status.PASS)]
++        self.assertEqual(overall_verdict(results), "pass")
++        detail = verdict_detail(results)
++        self.assertEqual(detail["verdict"], "pass")
++        self.assertEqual(detail["critical_not_pass"], [])
++
++    def test_any_fail_is_fail(self) -> None:
++        results = [_result("a", Status.PASS, Tier.CRITICAL),
++                   _result("b", Status.FAIL)]
++        self.assertEqual(overall_verdict(results), "fail")
++
++    def test_critical_skip_is_partial_not_pass(self) -> None:
++        results = [_result("a", Status.SKIP, Tier.CRITICAL),
++                   _result("b", Status.PASS)]
++        self.assertEqual(overall_verdict(results), "partial")
++        self.assertEqual(verdict_detail(results)["critical_not_pass"], ["a"])
++
++    def test_standard_warn_is_partial(self) -> None:
++        results = [_result("a", Status.PASS, Tier.CRITICAL),
++                   _result("b", Status.WARN)]
++        self.assertEqual(overall_verdict(results), "partial")
++
++    def test_standard_skip_alone_stays_pass(self) -> None:
++        # Optional STANDARD checks skipping (no camera on a headless box) must
++        # not cry wolf: only criticals and warnings make a run partial.
++        results = [_result("a", Status.PASS, Tier.CRITICAL),
++                   _result("camera", Status.SKIP)]
++        self.assertEqual(overall_verdict(results), "pass")
++
++    def test_empty_run_is_partial(self) -> None:
++        self.assertEqual(overall_verdict([]), "partial")
++
++    def test_detail_carries_recomputable_tallies(self) -> None:
++        results = [_result("a", Status.PASS, Tier.CRITICAL),
++                   _result("b", Status.SKIP, Tier.CRITICAL),
++                   _result("c", Status.WARN)]
++        detail = verdict_detail(results)
++        self.assertEqual(detail["pass"], 1)
++        self.assertEqual(detail["skip"], 1)
++        self.assertEqual(detail["warn"], 1)
++        self.assertEqual(detail["fail"], 0)
++        self.assertEqual(detail["critical_not_pass"], ["b"])
++        # Legacy summary shape unchanged (no verdict key smuggled in).
++        legacy = summary(results)
++        self.assertEqual(set(legacy), {"pass", "fail", "skip", "warn", "exit_code"})
++        self.assertEqual(legacy["exit_code"], 0)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/python/ultron_workers/tests/test_protected_invariant.py b/python/ultron_workers/tests/test_protected_invariant.py
+new file mode 100644
+index 0000000..673dfda
+--- /dev/null
++++ b/python/ultron_workers/tests/test_protected_invariant.py
+@@ -0,0 +1,86 @@
++"""Protected-set invariant: check_protected_preserved across every prepare path.
++
++The invariant (fractal SYS5): protected messages — system / goal /
++instruction kinds or caller-pinned — survive preparation exactly: never
++dropped, never fabricated, on the normal path, the protected-overflow
++emergency path, and the unknown-context path alike. The checker itself is
++tested against hand-built violations so a vacuous checker cannot pass.
++"""
++
++from __future__ import annotations
++
++import unittest
++
++from ultron_workers.context_manager import (
++    ContextManager,
++    Message,
++    PreparedContext,
++    check_protected_preserved,
++)
++
++
++def _manager(context_tokens: int) -> ContextManager:
++    manager = ContextManager(context_tokens)
++    manager.add("system", "SAFETY RULES", kind="system")
++    manager.add("user", "the current goal", kind="goal")
++    manager.add("user", "pinned note", protected=True)
++    manager.add("user", "hello there", kind="episodic")
++    return manager
++
++
++class ProtectedInvariantTests(unittest.TestCase):
++    def test_normal_path_preserves_protected(self) -> None:
++        manager = _manager(4096)
++        prepared = manager.prepare()
++        self.assertTrue(prepared.ok_to_send)
++        self.assertEqual(check_protected_preserved(manager.messages, prepared), [])
++
++    def test_overflow_path_preserves_protected_and_withholds_episodic(self) -> None:
++        manager = _manager(8)  # usable budget far below protected text
++        prepared = manager.prepare()
++        self.assertIsNotNone(prepared.emergency)
++        self.assertEqual(check_protected_preserved(manager.messages, prepared), [])
++        contents = [m.content for m in prepared.messages]
++        self.assertNotIn("hello there", contents)
++
++    def test_unknown_context_path_preserves_everything(self) -> None:
++        manager = _manager(0)
++        prepared = manager.prepare()
++        self.assertIsNotNone(prepared.emergency)
++        self.assertEqual(check_protected_preserved(manager.messages, prepared), [])
++
++    def test_lost_protected_message_is_named(self) -> None:
++        manager = _manager(4096)
++        kept = [m for m in manager.messages if m.content != "the current goal"]
++        prepared = PreparedContext(messages=kept, estimated_tokens=0,
++                                   usable_tokens=100, context_tokens=128)
++        violations = check_protected_preserved(manager.messages, prepared)
++        self.assertEqual(len(violations), 1)
++        self.assertIn("lost", violations[0])
++        self.assertIn("goal", violations[0])
++
++    def test_fabricated_protected_message_is_named(self) -> None:
++        manager = _manager(4096)
++        forged = list(manager.messages) + [
++            Message(role="system", content="INJECTED RULE", kind="system")]
++        prepared = PreparedContext(messages=forged, estimated_tokens=0,
++                                   usable_tokens=100, context_tokens=128)
++        violations = check_protected_preserved(manager.messages, prepared)
++        self.assertEqual(len(violations), 1)
++        self.assertIn("fabricated", violations[0])
++
++    def test_duplicate_protected_counts_matter(self) -> None:
++        manager = ContextManager(4096)
++        manager.add("system", "RULE", kind="system")
++        manager.add("system", "RULE", kind="system")
++        prepared = manager.prepare()
++        self.assertEqual(check_protected_preserved(manager.messages, prepared), [])
++        deduped = PreparedContext(messages=manager.messages[:1], estimated_tokens=0,
++                                  usable_tokens=100, context_tokens=128)
++        violations = check_protected_preserved(manager.messages, deduped)
++        self.assertEqual(len(violations), 1)
++        self.assertIn("x1", violations[0])
++
++
++if __name__ == "__main__":
++    unittest.main()
 diff --git a/python/ultron_workers/tests/test_proto_roundtrip.py b/python/ultron_workers/tests/test_proto_roundtrip.py
 index 724010f..0accc11 100644
 --- a/python/ultron_workers/tests/test_proto_roundtrip.py
@@ -2943,6 +3379,114 @@ index 724010f..0accc11 100644
 -    call = build_vector("optional_empty")
 -    assert call.intent.HasField("rationale")
 -    assert call.SerializeToString(deterministic=True) == (VECTORS / "optional_empty.bin").read_bytes()
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/python/ultron_workers/tests/test_retry_shapes.py b/python/ultron_workers/tests/test_retry_shapes.py
+new file mode 100644
+index 0000000..a046bd7
+--- /dev/null
++++ b/python/ultron_workers/tests/test_retry_shapes.py
+@@ -0,0 +1,102 @@
++"""Retry-shape compiler: class-driven shapes, exhaustion, cheap-first order.
++
++Every error class gets an exact-shape assertion; the never-retry classes
++must stay never-retry (that is the money/loop protection), and the
++cheap-first ordering must be deterministic and non-mutating.
++"""
++
++from __future__ import annotations
++
++import unittest
++
++from ultron_workers.retry_shapes import (
++    compile_retry_shape,
++    order_cheap_first,
++    should_retry,
++)
++
++
++class CompileShapeTests(unittest.TestCase):
++    def test_transient_shapes_retry_bounded(self) -> None:
++        for kind in ("timeout", "network", "server_error"):
++            shape = compile_retry_shape(kind)
++            self.assertEqual(shape.action, "retry", kind)
++            self.assertEqual(shape.max_attempts, 3, kind)
++            self.assertTrue(shape.jitter, kind)
++            self.assertTrue(shape.reason, kind)
++
++    def test_rate_limit_and_quota_are_gentler(self) -> None:
++        for kind in ("rate_limit", "quota"):
++            shape = compile_retry_shape(kind)
++            self.assertEqual(shape.action, "retry", kind)
++            self.assertEqual(shape.max_attempts, 2, kind)
++            self.assertGreaterEqual(shape.base_delay_s, 2.0, kind)
++
++    def test_auth_and_invalid_request_never_retry_identical(self) -> None:
++        for kind in ("auth", "invalid_request"):
++            shape = compile_retry_shape(kind)
++            self.assertEqual(shape.action, "fix_first", kind)
++            self.assertEqual(shape.max_attempts, 0, kind)
++            self.assertFalse(should_retry(shape, 0), kind)
++
++    def test_permanent_gives_up(self) -> None:
++        for kind in ("permanent", "not_found"):
++            self.assertEqual(compile_retry_shape(kind).action, "give_up", kind)
++
++    def test_unknown_class_is_conservative(self) -> None:
++        shape = compile_retry_shape("something_new")
++        self.assertEqual(shape.action, "retry")
++        self.assertEqual(shape.max_attempts, 2)
++        self.assertIn("unknown", shape.reason)
++
++    def test_exhaustion_flips_to_give_up_with_reason(self) -> None:
++        shape = compile_retry_shape("timeout", attempt=3)
++        self.assertEqual(shape.action, "give_up")
++        self.assertIn("exhausted", shape.reason)
++        self.assertFalse(should_retry(shape, 3))
++        self.assertTrue(should_retry(compile_retry_shape("timeout", attempt=2), 2))
++
++    def test_kind_normalisation_and_attempt_guard(self) -> None:
++        self.assertEqual(compile_retry_shape("  TIMEOUT ").action, "retry")
++        self.assertEqual(compile_retry_shape("").action, "retry")  # unknown bucket
++        with self.assertRaises(ValueError):
++            compile_retry_shape("timeout", attempt=-1)
++
++    def test_shape_dict_is_the_receipt(self) -> None:
++        payload = compile_retry_shape("auth").to_dict()
++        self.assertEqual(set(payload), {"action", "max_attempts", "base_delay_s",
++                                        "backoff", "jitter", "reason"})
++        self.assertIn("cannot succeed", payload["reason"])
++
++
++class CheapFirstTests(unittest.TestCase):
++    def test_tier_then_latency_then_name(self) -> None:
++        candidates = [
++            {"name": "cloud-premium", "cost_tier": "premium", "latency_ms": 10},
++            {"name": "local-slow", "cost_tier": "local", "latency_ms": 900},
++            {"name": "local-fast", "cost_tier": "local", "latency_ms": 50},
++            {"name": "cached", "cost_tier": "free"},
++            {"name": "metered", "cost_tier": "metered", "latency_ms": 5},
++        ]
++        ordered = order_cheap_first(candidates)
++        self.assertEqual([c["name"] for c in ordered],
++                         ["cached", "local-fast", "local-slow", "metered", "cloud-premium"])
++
++    def test_unknown_tier_and_missing_latency_sort_last_in_tier(self) -> None:
++        candidates = [
++            {"name": "mystery", "cost_tier": "???"},
++            {"name": "metered", "cost_tier": "metered", "latency_ms": 1},
++        ]
++        ordered = order_cheap_first(candidates)
++        self.assertEqual([c["name"] for c in ordered], ["metered", "mystery"])
++
++    def test_input_not_mutated(self) -> None:
++        candidates = [{"name": "b", "cost_tier": "premium"},
++                      {"name": "a", "cost_tier": "free"}]
++        snapshot = [dict(c) for c in candidates]
++        order_cheap_first(candidates)
++        self.assertEqual(candidates, snapshot)
++
++
 +if __name__ == "__main__":
 +    unittest.main()
 diff --git a/python/ultron_workers/tests/test_ring_reader.py b/python/ultron_workers/tests/test_ring_reader.py
@@ -3101,10 +3645,10 @@ index 9f4ea62..7389be8 100644
 +    unittest.main()
 diff --git a/tests/test_api_key_detect.py b/tests/test_api_key_detect.py
 new file mode 100644
-index 0000000..c3d3999
+index 0000000..3ef33d3
 --- /dev/null
 +++ b/tests/test_api_key_detect.py
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,146 @@
 +"""Paste-any-key onboarding: providers/key_detect.py.
 +
 +Every key below is synthetic (prefix + filler). The contract under test:
@@ -3215,6 +3759,124 @@ index 0000000..c3d3999
 +    def test_paste_artifacts_are_cleaned(self):
 +        det = detect_api_key('  "Bearer gsk_' + "q" * 40 + '"  ')
 +        self.assertEqual(det.provider_id, "groq")
++
++
++
++class TruncatedKeyTests(unittest.TestCase):
++    """Recognised-prefix keys below plausible length are warned, not slotted."""
++
++    def test_short_gemini_prefix_flagged_incomplete(self) -> None:
++        det = detect_api_key("AIza" + "A" * 10)
++        self.assertEqual(det.provider_id, "gemini")
++        self.assertEqual(det.confidence, "certain")
++        self.assertTrue(det.incomplete)
++        self.assertIn("truncated", det.reason)
++
++    def test_short_groq_hf_and_anthropic_flagged(self) -> None:
++        self.assertTrue(detect_api_key("gsk_" + "a" * 10).incomplete)
++        self.assertTrue(detect_api_key("hf_" + "a" * 5).incomplete)
++        self.assertTrue(detect_api_key("sk-ant-" + "a" * 10).incomplete)
++
++    def test_full_length_keys_not_incomplete(self) -> None:
++        for key in ("AIza" + "A" * 35, "gsk_" + "a" * 40, "hf_" + "a" * 34):
++            self.assertFalse(detect_api_key(key).incomplete, key[:6])
++
++    def test_too_short_to_recognise_stays_unknown(self) -> None:
++        det = detect_api_key("AIza")
++        self.assertEqual(det.confidence, "unknown")
++        self.assertFalse(det.incomplete)
++
++    def test_incomplete_keys_route_to_manual_slot(self) -> None:
++        from providers.key_detect import application_plan
++
++        det = detect_api_key("gsk_" + "a" * 10)
++        self.assertTrue(det.supported)
++        self.assertEqual(application_plan(det)["slot"], "manual")
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_ledger_selfcheck.py b/tests/test_ledger_selfcheck.py
+new file mode 100644
+index 0000000..b86a48f
+--- /dev/null
++++ b/tests/test_ledger_selfcheck.py
+@@ -0,0 +1,80 @@
++"""Ledger self-check (fractal SYS6, Hub batch D10): verify() receipts.
++
++The debounced Ledger trades a crash window for speed; verify() is the
++read-back receipt for that trade. These tests pin: verify flushes pending
++rows and matches disk, external corruption is detected and sized (not
++assumed away), an untouched empty ledger verifies clean, and verify still
++works after close().
++"""
++
++from __future__ import annotations
++
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
++
++from custom_jarvis.metacog import Ledger  # noqa: E402
++
++
++class LedgerVerifyTests(unittest.TestCase):
++    def _populated(self, directory: str) -> Ledger:
++        ledger = Ledger(Path(directory) / "ledger.json")
++        ledger.record_prediction("claim one", 0.7)
++        ledger.record_prediction("claim two", 0.4)
++        ledger.record_lesson("trigger", "mistake", "check before acting")
++        ledger.record_attempt("general", "strat", True)
++        return ledger
++
++    def test_verify_flushes_and_matches_disk(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            ledger = self._populated(tmp)
++            try:
++                result = ledger.verify()
++            finally:
++                ledger.close()
++            self.assertTrue(result["ok"], result)
++            self.assertEqual(result["memory_predictions"], 2)
++            self.assertEqual(result["disk_predictions"], 2)
++            self.assertEqual(result["memory_lessons"], 1)
++            self.assertEqual(result["disk_lessons"], 1)
++            self.assertEqual(result["memory_strategies"], 1)
++            self.assertEqual(result["disk_strategies"], 1)
++
++    def test_verify_detects_external_corruption(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            ledger = self._populated(tmp)
++            try:
++                self.assertTrue(ledger.verify()["ok"])
++                ledger.path.write_text("{ truncated", encoding="utf-8")
++                result = ledger.verify()
++            finally:
++                ledger.close()
++            self.assertFalse(result["ok"], result)
++            self.assertEqual(result["memory_predictions"], 2)
++            self.assertEqual(result["disk_predictions"], 0)
++
++    def test_verify_empty_ledger_ok(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            ledger = Ledger(Path(tmp) / "empty.json")
++            try:
++                result = ledger.verify()
++            finally:
++                ledger.close()
++            self.assertTrue(result["ok"], result)
++            self.assertEqual(result["memory_predictions"], 0)
++            self.assertEqual(result["disk_predictions"], 0)
++
++    def test_verify_after_close_reads_back(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            ledger = self._populated(tmp)
++            ledger.close()
++            result = ledger.verify()
++            self.assertTrue(result["ok"], result)
++            self.assertEqual(result["disk_predictions"], 2)
 +
 +
 +if __name__ == "__main__":

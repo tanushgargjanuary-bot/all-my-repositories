@@ -35,6 +35,7 @@ output reserve and the 80% compaction threshold exist.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
@@ -137,6 +138,39 @@ class PreparedContext:
             "summarised_count": self.summarised_count,
             "dropped_count": self.dropped_count,
         }
+
+
+def _protected_key(message: Message) -> tuple[str, str, str]:
+    return (message.role, message.kind, message.content)
+
+
+def check_protected_preserved(
+    before: Iterable[Message], prepared: PreparedContext
+) -> list[str]:
+    """Verify the protected-set invariant over one ``prepare()`` outcome.
+
+    Protected messages (system/goal/instruction kinds, or caller-pinned)
+    must survive preparation *exactly*: the same multiset of
+    ``(role, kind, content)`` on both sides. Returns one human-readable
+    violation per lost or fabricated protected message (empty = invariant
+    holds). duplicates count — silently deduplicating two identical safety
+    rules is still a change the caller should hear about. This checker is
+    the testable receipt for the guarantee ``prepare()`` makes in prose:
+    a future refactor that drops protected text fails here by name, on
+    every path (normal, protected-overflow, unknown-context).
+    """
+    expected = Counter(_protected_key(m) for m in before if m.is_protected)
+    actual = Counter(_protected_key(m) for m in prepared.messages if m.is_protected)
+    violations: list[str] = []
+    for (role, kind, content), count in sorted((expected - actual).items()):
+        violations.append(
+            f"protected message lost x{count}: role={role} kind={kind} "
+            f"content_preview={content[:40]!r}")
+    for (role, kind, content), count in sorted((actual - expected).items()):
+        violations.append(
+            f"protected message fabricated x{count}: role={role} kind={kind} "
+            f"content_preview={content[:40]!r}")
+    return violations
 
 
 class ContextManager:

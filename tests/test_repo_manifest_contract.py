@@ -147,12 +147,14 @@ class RepoManifestContractTests(unittest.TestCase):
         assert_invalid(self, self.org_validator, invalid_targets)
 
     def test_both_schemas_are_valid_draft_2020_12_schemas(self):
-        Draft202012Validator.check_schema(
+        # check_schema raises SchemaError on an invalid schema; asserting its
+        # None return makes the expectation explicit instead of implicit.
+        self.assertIsNone(Draft202012Validator.check_schema(
             json.loads((ROOT / "schemas/repo-manifest.schema.json").read_text(encoding="utf-8"))
-        )
-        Draft202012Validator.check_schema(
+        ))
+        self.assertIsNone(Draft202012Validator.check_schema(
             json.loads((ROOT / "schemas/org-manifest.schema.json").read_text(encoding="utf-8"))
-        )
+        ))
 
 
 if __name__ == "__main__":

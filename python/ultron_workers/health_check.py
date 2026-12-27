@@ -965,6 +965,39 @@ def summary(results: list[CheckResult]) -> dict[str, int]:
     return counts
 
 
+def verdict_detail(results: list[CheckResult]) -> dict:
+    """Honest three-state verdict for a finished run, with its tallies.
+
+    ``fail`` when anything failed; ``partial`` when nothing failed but the
+    evidence is incomplete — a CRITICAL check did not pass (skipped or
+    warned), any check warned, or nothing ran at all; ``pass`` otherwise.
+    Optional STANDARD/INFO skips (no camera on a headless box) stay ``pass``
+    so partial keeps meaning "look closer", not "everything is always
+    partial". The legacy ``summary()`` shape is unchanged; the verdict is
+    carried here so existing consumers are not silently re-typed.
+    """
+    counts = summary(results)
+    critical_not_pass = [
+        result.name for result in results
+        if result.tier is Tier.CRITICAL and result.status is not Status.PASS
+    ]
+    if counts[Status.FAIL.value]:
+        verdict = "fail"
+    elif not results or critical_not_pass or counts[Status.WARN.value]:
+        verdict = "partial"
+    else:
+        verdict = "pass"
+    return {"verdict": verdict, "pass": counts[Status.PASS.value],
+            "fail": counts[Status.FAIL.value], "skip": counts[Status.SKIP.value],
+            "warn": counts[Status.WARN.value],
+            "critical_not_pass": critical_not_pass}
+
+
+def overall_verdict(results: list[CheckResult]) -> str:
+    """``pass`` | ``partial`` | ``fail`` for a finished run (see verdict_detail)."""
+    return verdict_detail(results)["verdict"]
+
+
 def to_jsonable(results: list[CheckResult]) -> dict:
     return {
         "schema": 2,

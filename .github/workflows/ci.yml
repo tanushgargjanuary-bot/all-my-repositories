@@ -90,11 +90,18 @@ jobs:
           python -m unittest discover -s python/ultron_workers/tests -p 'test_ring_reader.py' -v
           python -m unittest discover -s python/ultron_workers/tests -p 'test_health_check.py' -v
           python -m unittest discover -s python/ultron_workers/tests -p 'test_proto_roundtrip.py' -v
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_retry_shapes.py' -v
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_protected_invariant.py' -v
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_partial_verdict.py' -v
           python tools/math_bug_hunter.py --scale quick
       - name: Run tools/test_verify_evolution.py (not under tests/)
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tools -p 'test_verify_evolution.py' -v
+      - name: Run fractal self-scan gates (vacuity + invariant map)
+        run: |
+          python tools/vacuity_scan.py
+          python tools/invariant_map.py
       - name: Run Python lint
         # Full-tree Ruff (F/E9/B per pyproject.toml). This was scoped to a
         # single file while 176 findings accumulated elsewhere, including

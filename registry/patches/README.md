@@ -13,7 +13,7 @@ repo). They are not applied automatically.
 offline gate x2, rust test/format/clippy, browser x2; CodeFactor and
 Kilo were non-required advisories).
 **Base (this patch file):** `main` at `1d49117` (2026-12-27)
-**Size:** 28 files, +2,701/−155 — post-merge delta only (see below)
+**Size:** 33 files, +3,326/−155 — post-merge delta only (see below)
 
 ### What the integration did (now on Jarvis `main`)
 
@@ -79,6 +79,17 @@ branch after PR #112. This file is exactly that remaining delta
   unchanged. Hub-side companions: Lean `sorry`s proved, full CI lint +
   the omitted suites wired in — see `docs/OVERLOOKED_PARTS.md`.
 
+- Fractal perfect-implementation batch (2026-12-27,
+  `docs/PERFECT_IMPLEMENTATION.md`): `ultron_workers.retry_shapes`
+  (error-class retry compiler + cheap-first ordering), protected-set
+  invariant checker in `context_manager`, partial-verdict states in
+  `health_check`, `Ledger.verify()` self-check in metacog, and
+  truncated-key warnings in `key_detect` (recognised prefix +
+  implausible length → manual slot, never slotted whole). Hub-only
+  companions: `tools/taxonomy_drift.py`, `vacuity_scan.py`,
+  `invariant_map.py`, `flake_score.py`, `scan_diff.py`, the
+  secret-shape corpus, and groq/xai/anthropic redaction patterns.
+
 Apply from a Jarvis clone at `1d49117` or later:
 
 ```text
@@ -139,5 +150,13 @@ python tools/math_bug_hunter.py --scale quick
   metacog 76 OK, hunter quick PASS 43,396/0, `fast_verify` PASS 12/12.
   Hub side: 598 tests OK (skipped=7), hunter full PASS 94,696/0,
   Ruff F/E9/B clean tree-wide.
+- 2026-12-27 (fractal perfect batch): patch regenerated (33 files,
+  +3,326/−155 vs `1d49117`); fresh-clone apply clean — `fast_verify`
+  PASS 12/12 (432 files parsed), metacog + ledger-self-check +
+  detector 99 tests OK, workers enumeration exit 0, hunter quick PASS
+  43,396/0 (mined constants still 76). Hub side: vacuity self-scan
+  clean, secret gate clean over 1,470 files; taxonomy drift reported
+  as 10 breaking / 33 warning / 3 info by design (the detector names
+  it; reconciling proto vs SQL vocabularies is an owner design call).
 - Arena's token cannot write or merge `Ultron-Jarvis` (403 scope), so
   the owner applies/pushes deltas from their own checkout/Codespace.
