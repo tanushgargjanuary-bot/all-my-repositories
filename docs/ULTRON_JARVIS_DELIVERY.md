@@ -1,13 +1,15 @@
 # Ultron → Jarvis delivery: why the new work is not inside yet, and what "perfect" means here
 
-Status: **Iter 6 (2026-12-27) — second draft PR #114's CI exposed two
-further patch-side causes (a stale map from regeneration ordering, and
-the proof gate's metacognition claim vs the ledger's debounced first
-write). Both fixed, proven on a fresh clone under a faithful local
-replica of Jarvis's lean CI (deps + proof gate), and re-delivered.
-The one step this machine still cannot do is mark-ready/merge on
-Ultron-Jarvis — that stays the owner's click in the GitHub UI. See
-Iter 5 and Iter 6 below.**
+Status: **Iter 6 closed (2026-12-27) — third draft PR #115 is fully
+green on every check this patch can influence (fast gate, Linux suite
++ proof gate, Windows suite + proof gate, browsers, reviewdog, rust
+format/clippy). Two reds remain, neither patch-caused: rust/test
+(flaky on identical Rust code — PASS on #114, FAIL on #115 and on
+baseline main; the patch contains no Rust) and CodeFactor (44 minor
+style notices under rules stricter than Jarvis's own gate — recorded,
+deliberately not chased). P1 now waits only on the owner's merge
+click in the Ultron-Jarvis UI; this machine's token provably cannot
+mark-ready/merge/close there. See Iter 6 closing below.**
 
 ## Definitions
 
@@ -324,5 +326,37 @@ regenerate-then-diff quiet; `fast_verify.py` 12/12 PASS; workers 238
 OK (skipped=1); hunter quick PASS; proof gate exit 0; lint ratchet
 OK (100 findings, all at base); `git diff --check` clean. P2–P5 hold;
 P1 completes at the owner's merge click on the redelivered draft.
-CodeFactor remains undiagnosed (fails in ~4s with no usable output
-from this sandbox) — a third-party grade, outside P1–P6.
+
+**Closing evidence (PR #115, run after the round-3 regeneration).**
+Real run `52175909683` PASS → draft PR #115. Watched to completion:
+fast offline gate PASS (49s, map step included), linux suite +
+instruments PASS (3m27s, proof-gate step included), windows PASS
+(10m38s), browser Linux + Windows PASS, reviewdog/Ruff PASS, rust
+format PASS, rust clippy PASS. Remaining reds:
+
+- **rust/test FAIL** (2m1s) — on #114 the same job PASSed (2m12s);
+  on baseline main @ `1d49117` it FAILed. The patch contains no
+  Rust file. Verdict: flaky on Jarvis's side; a re-run is the
+  owner's lever if the branch policy requires it.
+- **CodeFactor FAIL** — now diagnosable from the check-run
+  annotations: 44 minor notices, all Ruff rules *outside* Jarvis's
+  own gate (E4/E7/E9/F): blind-except (BLE001/B110/S110, mostly in
+  `health_check.py` probes whose documented design is fail-soft),
+  `X | None` style (UP045), nested-`with` (SIM117), unsorted
+  `__all__`/imports (RUF022/I001), complexity 16 (Ultron's own
+  ceilings allow far more), etc. Deliberately not chased: fixing
+  them means fighting documented design in the probes and risking
+  three green jobs for a third-party style grade. If the branch
+  policy requires CodeFactor, the owner (repo owner) can override
+  or waive it in the UI; `tools/promote.py` policy is untouched.
+
+P1–P5 after merge: P1 (exact 36-file delta on `main`, reverse-apply)
+is measured the moment the owner merges #115 — the branch head is
+byte-identical to the fresh-clone-verified tree (`6272764` lineage
+replaced by #115's head, same patch bytes from `main`). P2–P4 were
+measured on that tree pre-dispatch and are green in CI as well. P6
+is this record. The sandbox token still cannot mark-ready, merge,
+or close PRs in Ultron-Jarvis ("Resource not accessible by
+integration", measured again on #113/#114 close attempts) — those
+clicks are the owner's, and superseded drafts #113/#114 await the
+owner's close.
