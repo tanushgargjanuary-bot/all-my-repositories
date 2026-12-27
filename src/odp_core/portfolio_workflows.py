@@ -16,6 +16,7 @@ from pathlib import PurePosixPath
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from ._db import connect_store
 from .errors import WorkflowFailure
 from .redaction import redact
 
@@ -126,13 +127,7 @@ class PortfolioWorkflowStore:
                 raise WorkflowError("workflow database migration failed")
 
     def _connect(self):
-        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys=ON")
-        db.execute("PRAGMA busy_timeout=10000")
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("PRAGMA synchronous=FULL")
-        return db
+        return connect_store(self.path)
 
     def _audit(self, db: sqlite3.Connection, event: Mapping[str, Any], now: datetime | None = None):
         body = {"at": _now(now), **dict(event)}

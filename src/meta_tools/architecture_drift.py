@@ -13,7 +13,6 @@ Output: drift_report.json + ARCHITECTURE_DRIFT.md
 from __future__ import annotations
 
 import ast
-import hashlib
 import os
 import re
 import sys
@@ -22,6 +21,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import (
+    make_fingerprint,
     Report, Finding, MetaConfig, load_config, FileLock,
     Policy, AuditLog, load_policy,
 )
@@ -33,11 +33,6 @@ class ModuleNode:
     path: str
     imports: list[str] = field(default_factory=list)
     layer: Optional[str] = None
-
-
-def _fingerprint(file: str, pattern: str) -> str:
-    raw = f"{file}:{pattern}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
 
 
 def _infer_layer(file_path: str) -> Optional[str]:
@@ -52,11 +47,6 @@ def _infer_layer(file_path: str) -> Optional[str]:
     if "db" in p or "model" in p or "schema" in p:
         return "db"
     return None
-
-
-def _layer_rank(layer: Optional[str]) -> int:
-    order = {"api": 0, "service": 1, "repository": 2, "db": 3}
-    return order.get(layer, 99)
 
 
 def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
@@ -125,7 +115,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
 
     for mod_name in modules:
         if has_cycle(mod_name, set(), set()):
-            fp = _fingerprint(mod_name, "circular_dep")
+            fp = make_fingerprint(mod_name, "circular_dep")
             report.findings.append(Finding(
                 file=mod_name, line=1, column=1, tool=tool,
                 pattern="circular_dependency", severity="high",
@@ -147,7 +137,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
             if imp_path in modules:
                 imp_layer = modules[imp_path].layer
                 if imp_layer and layer_order.get(imp_layer, 99) < my_rank:
-                    fp = _fingerprint(mod_name, f"layer_violation:{imp_layer}")
+                    fp = make_fingerprint(mod_name, f"layer_violation:{imp_layer}")
                     report.findings.append(Finding(
                         file=mod_name, line=1, column=1, tool=tool,
                         pattern="layer_violation", severity="medium",
@@ -159,7 +149,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
     # Detect god modules (too many imports)
     for mod_name, node in modules.items():
         if len(node.imports) > 20:
-            fp = _fingerprint(mod_name, "god_module")
+            fp = make_fingerprint(mod_name, "god_module")
             report.findings.append(Finding(
                 file=mod_name, line=1, column=1, tool=tool,
                 pattern="god_module", severity="medium",

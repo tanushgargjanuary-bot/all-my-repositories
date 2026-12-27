@@ -53,10 +53,6 @@ def _bits(f):
     return struct.unpack("<Q", struct.pack("<d", f))[0]
 
 
-def _from_bits(b):
-    return struct.unpack("<d", struct.pack("<Q", b))[0]
-
-
 class EngineFallbackLogicTests(unittest.TestCase):
     """Run everywhere: failure handling must never break the fallback."""
 

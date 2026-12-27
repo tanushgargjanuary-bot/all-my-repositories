@@ -30,7 +30,3 @@ class NonceStore:
 
     def __len__(self):
         return self._n
-
-
-class NonceReplay(Exception):
-    pass

@@ -26,14 +26,6 @@ def alpha_beta(confidence):
     return c * ALPHA_SCALE, (1.0 - c) * ALPHA_SCALE
 
 
-def log_beta_pdf(x, a, b):
-    """log density of Beta(a,b) at x (x in (0,1))."""
-    if not (0.0 < x < 1.0):
-        return -math.inf
-    return ((a - 1.0) * math.log(x) + (b - 1.0) * math.log(1.0 - x)
-            + math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b))
-
-
 def surprise(confidence, observation):
     """-log P(observation | Beta posterior).
 

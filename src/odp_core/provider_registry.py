@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
+from ._db import connect_store
 from .errors import StorageError
 from .provider_contracts import (DiscoveryAdapter, DiscoveryBatch, ResourceObservation,
                                  utc_iso, validate_adapter_batch)
@@ -34,13 +35,7 @@ class ProviderRegistry:
         self._migrate()
 
     def _connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys=ON")
-        db.execute("PRAGMA busy_timeout=10000")
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("PRAGMA synchronous=FULL")
-        return db
+        return connect_store(self.path)
 
     def _migrate(self) -> None:
         with closing(self._connect()) as db:

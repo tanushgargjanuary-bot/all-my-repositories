@@ -11,7 +11,6 @@ Output: perf_report.json + BENCHMARK_RESULTS.md
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import statistics
@@ -22,6 +21,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import (
+    make_fingerprint,
     Report, Finding, MetaConfig, load_config, FileLock,
     Policy, AuditLog, load_policy,
 )
@@ -35,11 +35,6 @@ class BenchResult:
     after_ms: float
     improved: bool
     significant: bool
-
-
-def _fingerprint(file: str, line: int, pattern: str) -> str:
-    raw = f"{file}:{line}:{pattern}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
 
 
 def _is_significant(before: list[float], after: list[float]) -> bool:
@@ -86,7 +81,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
 
             # clone-in-loop (Python: .copy() or list() in loop)
             if "for" in stripped and (".copy()" in stripped or "list(" in stripped):
-                fp = _fingerprint(str(fpath), i, "clone_in_loop")
+                fp = make_fingerprint(str(fpath), i, "clone_in_loop")
                 report.findings.append(Finding(
                     file=str(fpath), line=i, column=1, tool=tool,
                     pattern="clone_in_loop", severity="medium",
@@ -97,7 +92,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
 
             # string concat in loop (+= with str)
             if "for" in stripped and "+=" in stripped and ("str" in stripped.lower() or "\"" in stripped or "'" in stripped):
-                fp = _fingerprint(str(fpath), i, "string_concat_loop")
+                fp = make_fingerprint(str(fpath), i, "string_concat_loop")
                 report.findings.append(Finding(
                     file=str(fpath), line=i, column=1, tool=tool,
                     pattern="string_concat_loop", severity="medium",
@@ -111,7 +106,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
                 # Check next few lines for blocking calls
                 for j in range(i, min(i + 10, len(lines))):
                     if re.search(r"time\.sleep\(|requests\.(get|post)|urllib", lines[j]):
-                        fp = _fingerprint(str(fpath), j + 1, "blocking_in_async")
+                        fp = make_fingerprint(str(fpath), j + 1, "blocking_in_async")
                         report.findings.append(Finding(
                             file=str(fpath), line=j + 1, column=1, tool=tool,
                             pattern="blocking_in_async", severity="high",

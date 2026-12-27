@@ -5,7 +5,6 @@ REAL: SIGKILL of a live subprocess, restart, DAG failure marking, orchestrator l
 The 200 ms bound is measurable here because process restart does not depend on the ring.
 """
 import os
-import signal
 import sys
 import time
 

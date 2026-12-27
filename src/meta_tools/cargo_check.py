@@ -14,7 +14,6 @@ errors before they reached `cargo test --workspace`.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import subprocess
@@ -24,6 +23,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import (
+    make_fingerprint,
     Report, Finding, MetaConfig, load_config, FileLock,
     Policy, AuditLog, load_policy,
 )
@@ -39,11 +39,6 @@ class RustError:
     message: str
     suggestion: str
     span: str          # the offending code span
-
-
-def _fingerprint(file: str, line: int, code: str) -> str:
-    raw = f"{file}:{line}:{code}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
 
 
 def _parse_rustc_errors(output: str) -> list[RustError]:
@@ -129,7 +124,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
             message="No Cargo.toml found at workspace root",
             suggestion="run from the repository root containing Cargo.toml",
             fixable=False, confidence=1.0,
-            fingerprint=_fingerprint(str(workspace_root), 1, "no_cargo_toml"),
+            fingerprint=make_fingerprint(str(workspace_root), 1, "no_cargo_toml"),
         ))
         report.scanned_files = 1
         return report
@@ -150,7 +145,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
         errors = _parse_rustc_errors(output)
 
         for err in errors:
-            fp = _fingerprint(err.file, err.line, err.code)
+            fp = make_fingerprint(err.file, err.line, err.code)
             severity = "critical" if err.code in ("E0308", "E0277") else "high"
             report.findings.append(Finding(
                 file=err.file, line=err.line, column=err.column, tool=tool,
@@ -172,7 +167,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
             message=f"cargo check --tests: {len(errors)} error(s), {warning_count} warning(s)",
             suggestion="fix errors above before running cargo test",
             fixable=False, confidence=1.0,
-            fingerprint=_fingerprint(str(cargo_toml), 1, "check_summary"),
+            fingerprint=make_fingerprint(str(cargo_toml), 1, "check_summary"),
         ))
 
     except subprocess.TimeoutExpired:
@@ -182,7 +177,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
             message="cargo check --tests timed out after 10 minutes",
             suggestion="increase timeout or check for infinite compilation",
             fixable=False, confidence=1.0,
-            fingerprint=_fingerprint(str(cargo_toml), 1, "check_timeout"),
+            fingerprint=make_fingerprint(str(cargo_toml), 1, "check_timeout"),
         ))
     except FileNotFoundError:
         report.findings.append(Finding(
@@ -191,7 +186,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
             message="cargo not found on PATH",
             suggestion="install Rust toolchain",
             fixable=False, confidence=1.0,
-            fingerprint=_fingerprint(str(cargo_toml), 1, "cargo_not_found"),
+            fingerprint=make_fingerprint(str(cargo_toml), 1, "cargo_not_found"),
         ))
 
     return report

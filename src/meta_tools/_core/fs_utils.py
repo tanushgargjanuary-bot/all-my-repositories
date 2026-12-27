@@ -6,7 +6,7 @@ import hashlib
 import os
 import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import Iterator
 
 
 def ensure_dir(path: str | Path) -> Path:
@@ -51,20 +51,12 @@ def redact_value(value: str, keep: int = 4) -> str:
         return "*" * len(value)
     return "*" * (len(value) - keep) + value[-keep:]
 
-
-def is_text_file(path: str | Path) -> bool:
-    """Quick check: try to read as UTF-8."""
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            f.read(4096)
-        return True
-    except (UnicodeDecodeError, OSError):
-        return False
-
-
-def read_text_safe(path: str | Path) -> Optional[str]:
-    """Read a file as text, returning None if not readable/UTF-8."""
-    try:
-        return Path(path).read_text(encoding="utf-8")
-    except (UnicodeDecodeError, OSError):
-        return None
+def iter_source_files(root: Path) -> Iterator[Path]:
+    """Yield Python/Rust source files under root, skipping build/venv dirs."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")
+                       and d not in ("target", "node_modules", ".venv", "venv",
+                                     "__pycache__", "build", "dist")]
+        for name in filenames:
+            if name.endswith((".py", ".rs")):
+                yield Path(dirpath) / name

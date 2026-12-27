@@ -13,7 +13,7 @@ repo). They are not applied automatically.
 offline gate x2, rust test/format/clippy, browser x2; CodeFactor and
 Kilo were non-required advisories).
 **Base (this patch file):** `main` at `1d49117` (2026-12-27)
-**Size:** 35 files, +4,384/−155 — post-merge delta only (see below)
+**Size:** 35 files, +4,383/−216 — post-merge delta only (see below)
 
 ### What the integration did (now on Jarvis `main`)
 
@@ -189,5 +189,11 @@ python tools/math_bug_hunter.py --scale quick
   step bound. Patch regenerated (35 files, +4,384/−155 vs `1d49117`);
   fresh-clone verified: fast_verify PASS 12/12, workers 238 OK
   (skipped=1), hunter quick PASS 43,396/0. Hub root 639 OK (skipped=7).
+- 2026-12-25 (excess-code refactor): `python/ultron_workers/echo.py` no
+  longer carries its own copy of `RingWriter` — it imports the identical
+  implementation from `ultron_workers.base`. No other patch file changed.
+  Patch regenerated (35 files, +4,383/−216 vs `1d49117`); fresh-clone
+  verified: fast_verify PASS 12/12, workers 238 OK (skipped=1), hunter
+  quick PASS 43,396/0.
 - Arena's token cannot write or merge `Ultron-Jarvis` (403 scope), so
   the owner applies/pushes deltas from their own checkout/Codespace.

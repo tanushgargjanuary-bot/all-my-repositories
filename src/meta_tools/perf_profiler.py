@@ -15,12 +15,12 @@ from __future__ import annotations
 
 import ast
 import json
-import os
 import re
 import sys
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
-from typing import Iterator
+
+from ._core.fs_utils import iter_source_files
 
 
 @dataclass
@@ -61,16 +61,6 @@ class PerfReport:
 _CLONE_IN_LOOP = re.compile(r"for.*:\s*.*\.clone\(\)")
 _STRING_CONCAT_LOOP = re.compile(r"for.*:\s*.*\+=", re.IGNORECASE)
 _ASYNC_BLOCKING = re.compile(r"(time\.sleep|requests\.(get|post)|urllib)", re.IGNORECASE)
-
-
-def _iter_files(root: Path) -> Iterator[Path]:
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")
-                       and d not in ("target", "node_modules", ".venv", "venv",
-                                     "__pycache__", "build", "dist")]
-        for name in filenames:
-            if name.endswith((".py", ".rs")):
-                yield Path(dirpath) / name
 
 
 class PythonPerfScanner(ast.NodeVisitor):
@@ -162,7 +152,7 @@ def scan_path(path: str | Path) -> PerfReport:
         raise FileNotFoundError(f"not found: {root}")
 
     report = PerfReport(scanned_files=0)
-    files = [root] if root.is_file() else list(_iter_files(root))
+    files = [root] if root.is_file() else list(iter_source_files(root))
     for f in files:
         _scan_file(f, report)
     return report

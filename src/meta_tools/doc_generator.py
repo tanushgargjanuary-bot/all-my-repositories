@@ -11,21 +11,11 @@ Output: docs/ directory with one .md per source file.
 from __future__ import annotations
 
 import ast
-import os
 import re
 import sys
 from pathlib import Path
-from typing import Iterator
 
-
-def _iter_files(root: Path) -> Iterator[Path]:
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")
-                       and d not in ("target", "node_modules", ".venv", "venv",
-                                     "__pycache__", "build", "dist")]
-        for name in filenames:
-            if name.endswith((".py", ".rs")):
-                yield Path(dirpath) / name
+from ._core.fs_utils import iter_source_files
 
 
 def _python_doc(path: Path) -> str:
@@ -90,7 +80,7 @@ def generate_docs(target: Path, dry_run: bool = False) -> None:
     if target.is_file():
         files = [target]
     else:
-        files = list(_iter_files(target))
+        files = list(iter_source_files(target))
 
     for path in files:
         stub = _python_doc(path) if path.suffix == ".py" else _rust_doc(path)

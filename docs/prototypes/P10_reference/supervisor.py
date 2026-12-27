@@ -10,7 +10,6 @@ waited on exactly once, by the supervisor that spawned it, and `poll()` is calle
 `kill()` so a child that already exited is not signalled. A `kill` on a reaped pid would hit
 a recycled pid on a busy machine.
 """
-import errno
 import os
 import select
 import signal
@@ -193,7 +192,3 @@ class Supervisor:
             return self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             return self._kill_and_reap("stop")
-
-
-class SupervisionError(Exception):
-    pass

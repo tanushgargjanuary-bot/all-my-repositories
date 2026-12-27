@@ -11,40 +11,17 @@ Output: bug_hunt_report.json + fixes_applied.md + regression test files
 
 from __future__ import annotations
 
-import hashlib
 import re
 import os
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 from . import (
+    make_fingerprint,
     Report, Finding, atomic_write, MetaConfig, load_config, FileLock,
     Policy, AuditLog, load_policy,
 )
-
-
-@dataclass
-class BugCandidate:
-    """One potential bug found by fuzzing."""
-    file: str
-    line: int
-    pattern: str
-    input_case: str
-    expected: str
-    actual: str
-
-
-def _fingerprint(file: str, line: int, pattern: str) -> str:
-    raw = f"{file}:{line}:{pattern}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
-
-
-def _boundary_inputs() -> list:
-    """Common boundary values for fuzzing."""
-    return [0, 1, -1, 100, -100, 1000, -1000, 0.0, 1.0, -1.0,
-            float("inf"), float("-inf"), float("nan")]
 
 
 def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
@@ -79,7 +56,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
             if "/" in line and not line.strip().startswith("#"):
                 # Check if denominator could be zero
                 if re.search(r"/\s*\w+", line):
-                    fp = _fingerprint(str(fpath), i, "div_by_zero")
+                    fp = make_fingerprint(str(fpath), i, "div_by_zero")
                     report.findings.append(Finding(
                         file=str(fpath), line=i, column=1, tool=tool,
                         pattern="potential_div_by_zero", severity="medium",
@@ -91,7 +68,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
         # Look for list indexing (potential index out of range)
         for i, line in enumerate(lines, start=1):
             if re.search(r"\w+\s*\[\s*\w+\s*\]", line) and not line.strip().startswith("#"):
-                fp = _fingerprint(str(fpath), i, "index_out_of_range")
+                fp = make_fingerprint(str(fpath), i, "index_out_of_range")
                 report.findings.append(Finding(
                     file=str(fpath), line=i, column=1, tool=tool,
                     pattern="potential_index_error", severity="medium",
@@ -103,7 +80,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
         # Look for None return (potential None deref)
         for i, line in enumerate(lines, start=1):
             if "return None" in line:
-                fp = _fingerprint(str(fpath), i, "none_deref")
+                fp = make_fingerprint(str(fpath), i, "none_deref")
                 report.findings.append(Finding(
                     file=str(fpath), line=i, column=1, tool=tool,
                     pattern="potential_none_deref", severity="medium",

@@ -11,32 +11,16 @@ Output: test_evolution.json + TEST_GAPS.md + generated test stubs
 from __future__ import annotations
 
 import ast
-import hashlib
 import os
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 from . import (
+    make_fingerprint,
     Report, Finding, atomic_write, MetaConfig, load_config, FileLock,
     Policy, AuditLog, load_policy,
 )
-
-
-@dataclass
-class Mutant:
-    """One mutation applied to source code."""
-    file: str
-    line: int
-    original: str
-    mutated: str
-    killed: bool  # True if a test catches the mutation
-
-
-def _fingerprint(file: str, name: str) -> str:
-    raw = f"{file}:{name}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
 
 
 def _extract_public_functions_py(path: Path) -> list[tuple[str, int, str]]:
@@ -113,7 +97,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
         for name, line_no, source in funcs:
             if not _has_test_for(name, target):
                 untested.append((fpath, name, line_no, source))
-                fp = _fingerprint(str(fpath), f"untested:{name}")
+                fp = make_fingerprint(str(fpath), f"untested:{name}")
                 report.findings.append(Finding(
                     file=str(fpath), line=line_no, column=1, tool=tool,
                     pattern="untested_function", severity="medium",
@@ -151,7 +135,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
             message=f"{mutants_total} potential mutants identified, {mutants_killed} killed",
             suggestion="run tests against mutated code to measure kill rate",
             fixable=False, confidence=0.6,
-            fingerprint=_fingerprint("<mutation>", "mutation"),
+            fingerprint=make_fingerprint("<mutation>", "mutation"),
         ))
 
     return report

@@ -39,10 +39,8 @@ the comparison loop skipping rows.
 Exit 0 = PASS (100/100 identical, replay p99 < 500 ms), 1 = FAIL.
 """
 import hashlib
-import json
 import os
 import random
-import shutil
 import sqlite3
 import statistics
 import struct
@@ -120,23 +118,6 @@ def op_supersede(belief, ev, tx):
         "source_event_id": ev["id"],
     }
     return [old, new]
-
-
-def op_merge(belief, ev, tx):
-    """CONTRADICTS -> evidence-weighted merge on |Δ| vs 0.1."""
-    delta = ev["confidence"] - belief["confidence"]
-    if delta > 0.1:
-        return op_supersede(belief, ev, tx)
-    if delta < -0.1:
-        return []                                      # rejected; logged, no belief change
-    both = dict(belief)
-    both["bald_pending"] = ev["ts"]                    # §2.6: bald_pending set on both
-    return [both]
-
-
-def op_await_confirm(belief, ev, tx):
-    """CAUSES -> new belief ACTIVE @0.5; no mutation of the existing belief."""
-    return None                                        # caller appends a new belief
 
 
 def apply_event(beliefs, ev, tx):
