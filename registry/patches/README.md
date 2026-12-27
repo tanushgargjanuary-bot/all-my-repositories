@@ -13,7 +13,7 @@ repo). They are not applied automatically.
 offline gate x2, rust test/format/clippy, browser x2; CodeFactor and
 Kilo were non-required advisories).
 **Base (this patch file):** `main` at `1d49117` (2026-12-27)
-**Size:** 33 files, +3,326/−155 — post-merge delta only (see below)
+**Size:** 35 files, +3,943/−155 — post-merge delta only (see below)
 
 ### What the integration did (now on Jarvis `main`)
 
@@ -90,6 +90,14 @@ branch after PR #112. This file is exactly that remaining delta
   `invariant_map.py`, `flake_score.py`, `scan_diff.py`, the
   secret-shape corpus, and groq/xai/anthropic redaction patterns.
 
+- System-level symbolic inference (2026-12-27, `docs/INFERENCE_NEED.md`):
+  `ultron_workers.inference` — bounded Horn-rule engine over typed facts
+  with proof traces and proved/refuted/unknown/conflicted verdicts, plus
+  `assess_need()`: the defined policy for when the LLM/SLM backs up
+  (contradiction/ambiguity/coverage-gap/thin-confidence predicates,
+  confidence requirements by T0-T4 stakes tier) and when the symbolic
+  layer is sufficient with no neural call at all.
+
 Apply from a Jarvis clone at `1d49117` or later:
 
 ```text
@@ -158,5 +166,10 @@ python tools/math_bug_hunter.py --scale quick
   clean, secret gate clean over 1,470 files; taxonomy drift reported
   as 10 breaking / 33 warning / 3 info by design (the detector names
   it; reconciling proto vs SQL vocabularies is an owner design call).
+- 2026-12-27 (symbolic inference): patch regenerated (35 files,
+  +3,943/−155 vs `1d49117`); fresh-clone apply clean — `fast_verify`
+  PASS 12/12 (434 files), workers 223 OK (skipped=1, incl. 17 new
+  inference tests), hunter quick PASS 43,396/0. Hub side: root suite
+  638 OK (skipped=7), Ruff clean, self-scans clean.
 - Arena's token cannot write or merge `Ultron-Jarvis` (403 scope), so
   the owner applies/pushes deltas from their own checkout/Codespace.

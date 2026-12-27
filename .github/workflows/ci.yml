@@ -93,6 +93,7 @@ jobs:
           python -m unittest discover -s python/ultron_workers/tests -p 'test_retry_shapes.py' -v
           python -m unittest discover -s python/ultron_workers/tests -p 'test_protected_invariant.py' -v
           python -m unittest discover -s python/ultron_workers/tests -p 'test_partial_verdict.py' -v
+          python -m unittest discover -s python/ultron_workers/tests -p 'test_inference.py' -v
           python tools/math_bug_hunter.py --scale quick
       - name: Run tools/test_verify_evolution.py (not under tests/)
         env:

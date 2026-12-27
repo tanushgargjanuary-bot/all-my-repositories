@@ -1,0 +1,397 @@
+"""Symbolic inference engine: predeterministic reasoning over typed facts.
+
+This is the L1 layer of the design in ``docs/INFERENCE_NEED.md``: the
+machine reasons over its own formalised senses (health signals, policy
+verdicts, measured costs) without touching a neural model, and only
+escalates — via ``assess_need`` — when a measurable need predicate fires.
+
+Deliberate fragment limits (the efficiency contract):
+
+- Horn rules only: one positive (or explicitly negated) head atom, a
+  conjunction of body atoms. No disjunction, no function symbols —
+  arguments are constants or ``$variables``. This keeps inference
+  decidable and terminating under the round/step/fact budgets; general
+  propositional SAT and first-order validity are intentionally *not*
+  attempted.
+- Negation is explicit fact polarity, never negation-as-failure: a
+  ``not ready(x)`` body atom matches only a stored negated fact. Absence
+  of evidence stays ``unknown`` — it is never silently read as false.
+- Confidence propagates by weakest link (the minimum antecedent
+  confidence; seed facts carry their source's measured confidence). A
+  documented heuristic until outcome-calibrated against recorded
+  predictions.
+- Every derived fact keeps its first proof (rule name + antecedents) —
+  the receipt behind every verdict, renderable with ``explain()``.
+- Budgets are hard: exceeding ``max_rounds``/``max_steps``/``max_facts``
+  stops inference and marks the result ``truncated``; a partial round is
+  discarded rather than half-applied, so verdicts stay honest.
+
+``assess_need`` implements the need contract from INFERENCE_NEED.md:
+contradiction and consequential ambiguity go to a human, coverage gaps
+and thin confidence go to the LLM/SLM as *proposer*, T4 unknowns are
+human decisions, and everything proved/refuted at the tier's required
+confidence is ``symbolic_sufficient`` — no neural call.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Iterable
+
+__all__ = [
+    "AMBIGUITY_MARGIN",
+    "REQUIRED_CONFIDENCE",
+    "Fact",
+    "InferenceEngine",
+    "InferenceResult",
+    "NeedAssessment",
+    "ProofStep",
+    "Rule",
+    "assess_need",
+    "atom",
+    "explain",
+]
+
+REQUIRED_CONFIDENCE: dict[int, float] = {0: 0.50, 1: 0.70, 2: 0.85, 3: 0.95, 4: 1.00}
+AMBIGUITY_MARGIN = 0.15
+
+FactKey = tuple[str, tuple[str, ...], bool]
+AtomSpec = tuple[str, tuple[str, ...], bool]
+
+
+def atom(predicate: str, *args: str, negated: bool = False) -> AtomSpec:
+    """One body/head atom spec for Rule construction."""
+    return (predicate, tuple(str(arg) for arg in args), negated)
+
+
+@dataclass(frozen=True)
+class Fact:
+    predicate: str
+    args: tuple[str, ...] = ()
+    source: str = "sensor"
+    confidence: float = 1.0
+    negated: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.predicate:
+            raise ValueError("fact predicate must be non-empty")
+        object.__setattr__(self, "args", tuple(str(arg) for arg in self.args))
+        if not 0.0 <= float(self.confidence) <= 1.0:
+            raise ValueError(f"fact confidence out of [0, 1]: {self.confidence!r}")
+
+    @property
+    def key(self) -> FactKey:
+        return (self.predicate, self.args, self.negated)
+
+    def label(self) -> str:
+        core = f"{self.predicate}({', '.join(self.args)})" if self.args else self.predicate
+        return f"not {core}" if self.negated else core
+
+
+@dataclass(frozen=True)
+class Rule:
+    """One Horn rule: ``head :- body`` with `$variable` arguments."""
+
+    name: str
+    head_predicate: str
+    head_args: tuple[str, ...] = ()
+    head_negated: bool = False
+    body: tuple[AtomSpec, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.name:
+            raise ValueError("rule name must be non-empty")
+        if not self.head_predicate:
+            raise ValueError("rule head predicate must be non-empty")
+
+
+@dataclass(frozen=True)
+class ProofStep:
+    rule_name: str
+    fact: Fact
+    antecedents: tuple[Fact, ...]
+
+
+@dataclass(frozen=True)
+class InferenceResult:
+    facts: tuple[Fact, ...]
+    proofs: dict[FactKey, ProofStep]
+    rounds_run: int
+    truncated: bool
+    steps_used: int
+    conflicts: tuple[tuple[Fact, Fact], ...]
+
+    def find(self, predicate: str, args: tuple[str, ...] = (),
+             negated: bool = False) -> Fact | None:
+        key = (predicate, tuple(args), negated)
+        for fact in self.facts:
+            if fact.key == key:
+                return fact
+        return None
+
+    def verdict(self, predicate: str, args: tuple[str, ...] = ()) -> str:
+        """proved | refuted | unknown | conflicted for one proposition."""
+        positive = self.find(predicate, args, negated=False) is not None
+        negative = self.find(predicate, args, negated=True) is not None
+        if positive and negative:
+            return "conflicted"
+        if positive:
+            return "proved"
+        if negative:
+            return "refuted"
+        return "unknown"
+
+    def confidence_of(self, predicate: str, args: tuple[str, ...] = (),
+                      negated: bool = False) -> float | None:
+        fact = self.find(predicate, args, negated=negated)
+        return None if fact is None else fact.confidence
+
+
+class _BudgetExceeded(Exception):
+    pass
+
+
+def _unify(template: tuple[str, ...], actual: tuple[str, ...],
+           bindings: dict[str, str]) -> dict[str, str] | None:
+    if len(template) != len(actual):
+        return None
+    merged = dict(bindings)
+    for wanted, given in zip(template, actual, strict=True):
+        if wanted.startswith("$") and len(wanted) > 1:
+            bound = merged.get(wanted)
+            if bound is None:
+                merged[wanted] = given
+            elif bound != given:
+                return None
+        elif wanted != given:
+            return None
+    return merged
+
+
+def _instantiate(template: tuple[str, ...], bindings: dict[str, str]) -> tuple[str, ...] | None:
+    out: list[str] = []
+    for term in template:
+        if term.startswith("$") and len(term) > 1:
+            bound = bindings.get(term)
+            if bound is None:
+                return None  # unbound head variable: rule cannot fire safely
+            out.append(bound)
+        else:
+            out.append(term)
+    return tuple(out)
+
+
+class InferenceEngine:
+    """Bounded forward chaining over Horn rules (see module docstring)."""
+
+    def __init__(self, rules: Iterable[Rule], *, max_rounds: int = 32,
+                 max_facts: int = 10_000, max_steps: int = 200_000) -> None:
+        self.rules = tuple(rules)
+        names = [rule.name for rule in self.rules]
+        if len(set(names)) != len(names):
+            raise ValueError("rule names must be unique (proofs cite them)")
+        if max_rounds < 0 or max_facts < 0 or max_steps < 0:
+            raise ValueError("budgets must be >= 0")
+        self.max_rounds = max_rounds
+        self.max_facts = max_facts
+        self.max_steps = max_steps
+
+    def infer(self, seed_facts: Iterable[Fact]) -> InferenceResult:
+        facts: list[Fact] = []
+        by_key: dict[FactKey, Fact] = {}
+        for fact in seed_facts:
+            existing = by_key.get(fact.key)
+            if existing is None:
+                by_key[fact.key] = fact
+                facts.append(fact)
+            elif fact.confidence > existing.confidence:
+                by_key[fact.key] = fact
+                facts[facts.index(existing)] = fact
+        proofs: dict[FactKey, ProofStep] = {}
+        steps = 0
+        truncated = False
+        rounds_run = 0
+        try:
+            for round_no in range(self.max_rounds):
+                rounds_run = round_no + 1
+                if len(facts) >= self.max_facts and round_no > 0:
+                    truncated = True
+                    break
+                index: dict[tuple[str, bool], list[Fact]] = {}
+                for fact in facts:
+                    index.setdefault((fact.predicate, fact.negated), []).append(fact)
+                queued: list[tuple[Fact, ProofStep]] = []
+                queued_keys: set[FactKey] = set()
+                for rule in self.rules:
+                    for bindings, antecedents in self._join(rule.body, index):
+                        steps += 1
+                        if steps > self.max_steps:
+                            raise _BudgetExceeded
+                        head_args = _instantiate(rule.head_args, bindings)
+                        if head_args is None:
+                            continue
+                        head_key = (rule.head_predicate, head_args, rule.head_negated)
+                        if head_key in by_key or head_key in queued_keys:
+                            continue
+                        if len(facts) + len(queued) >= self.max_facts:
+                            raise _BudgetExceeded
+                        confidence = min(
+                            (fact.confidence for fact in antecedents), default=1.0)
+                        derived = Fact(rule.head_predicate, head_args,
+                                       source=f"rule:{rule.name}",
+                                       confidence=confidence,
+                                       negated=rule.head_negated)
+                        queued.append((derived, ProofStep(
+                            rule.name, derived, tuple(antecedents))))
+                        queued_keys.add(head_key)
+                if not queued:
+                    break
+                for derived, step in queued:
+                    by_key[derived.key] = derived
+                    facts.append(derived)
+                    proofs[derived.key] = step
+            else:
+                truncated = bool(self.rules) and rounds_run >= self.max_rounds
+        except _BudgetExceeded:
+            truncated = True
+        conflicts = tuple(
+            (fact, by_key[(fact.predicate, fact.args, True)])
+            for fact in facts
+            if not fact.negated
+            and (fact.predicate, fact.args, True) in by_key
+        )
+        return InferenceResult(facts=tuple(facts), proofs=proofs,
+                               rounds_run=rounds_run, truncated=truncated,
+                               steps_used=steps, conflicts=conflicts)
+
+    def _join(self, body: tuple[AtomSpec, ...],
+              index: dict[tuple[str, bool], list[Fact]]):
+        """Yield (bindings, antecedents) for every match of the whole body."""
+        def rec(position: int, bindings: dict[str, str], chosen: list[Fact]):
+            if position == len(body):
+                yield dict(bindings), tuple(chosen)
+                return
+            predicate, template, negated = body[position]
+            for fact in index.get((predicate, negated), ()):
+                merged = _unify(template, fact.args, bindings)
+                if merged is not None:
+                    yield from rec(position + 1, merged, [*chosen, fact])
+        yield from rec(0, {}, [])
+
+
+@dataclass(frozen=True)
+class NeedAssessment:
+    needed: bool
+    route: str  # symbolic_sufficient | llm_backup | human_required
+    reasons: tuple[str, ...]
+    verdict: str
+    confidence: float | None
+    required_confidence: float
+    tier: int
+
+    def to_dict(self) -> dict[str, object]:
+        return {"needed": self.needed, "route": self.route,
+                "reasons": list(self.reasons), "verdict": self.verdict,
+                "confidence": self.confidence,
+                "required_confidence": self.required_confidence, "tier": self.tier}
+
+
+def assess_need(result: InferenceResult, predicate: str,
+                args: tuple[str, ...] = (), *, tier: int,
+                alternatives: tuple[Fact, ...] = (),
+                ambiguity_margin: float | None = None) -> NeedAssessment:
+    """Decide whether backup is needed, per docs/INFERENCE_NEED.md.
+
+    Precedence: contradiction → ambiguity → coverage gap → thin
+    confidence → sufficient. ``alternatives`` are competing conclusions
+    for the same proposition (e.g. rival parses); their margin is taken
+    from ``ambiguity_margin`` or computed from confidences.
+    """
+    if isinstance(tier, bool) or tier not in REQUIRED_CONFIDENCE:
+        raise ValueError(f"tier must be an int in 0..4, got {tier!r}")
+    required = REQUIRED_CONFIDENCE[tier]
+    verdict = result.verdict(predicate, args)
+    if verdict == "proved":
+        confidence = result.confidence_of(predicate, args, negated=False)
+    elif verdict == "refuted":
+        confidence = result.confidence_of(predicate, args, negated=True)
+    elif verdict == "conflicted":
+        sides = [value for value in (
+            result.confidence_of(predicate, args, negated=False),
+            result.confidence_of(predicate, args, negated=True)) if value is not None]
+        confidence = min(sides) if sides else None
+    else:
+        confidence = None
+
+    def assessed(needed: bool, route: str, reason: str) -> NeedAssessment:
+        return NeedAssessment(needed=needed, route=route, reasons=(reason,),
+                                verdict=verdict, confidence=confidence,
+                                required_confidence=required, tier=tier)
+
+    if verdict == "conflicted":
+        return assessed(True, "human_required",
+                        "contradiction: symbolic layer derived both the goal and "
+                        "its negation; choosing is consequential and never silent")
+    # Competing conclusions must be about the goal's predicate and differ
+    # as propositions; confidence-only variants of one fact are not rivals.
+    relevant = [fact for fact in alternatives if fact.predicate == predicate]
+    distinct = {fact.key for fact in relevant}
+    if len(distinct) >= 2:
+        margin = ambiguity_margin
+        if margin is None:
+            ranked = sorted((fact.confidence for fact in relevant), reverse=True)
+            margin = ranked[0] - ranked[1] if len(ranked) >= 2 else 0.0
+        if margin < AMBIGUITY_MARGIN:
+            route = "human_required" if tier >= 2 else "llm_backup"
+            return assessed(True, route,
+                            f"ambiguity: {len(distinct)} competing conclusions within "
+                            f"margin {margin:.2f} (< {AMBIGUITY_MARGIN:.2f}) at tier T{tier}")
+    if verdict == "unknown":
+        if tier >= 4:
+            return assessed(True, "human_required",
+                            "coverage gap at T4: no derivation available; an LLM may "
+                            "inform the human but must not decide")
+        return assessed(True, "llm_backup",
+                        "coverage gap: goal is unknown from current facts and rules; "
+                        "a proposer may supply candidate knowledge or interpretation")
+    assert confidence is not None  # proved/refuted always carry a fact
+    if confidence < required:
+        route = "human_required" if tier >= 3 else "llm_backup"
+        return assessed(True, route,
+                        f"insufficient confidence: {verdict} at {confidence:.2f} < "
+                        f"required {required:.2f} for tier T{tier}")
+    return assessed(False, "symbolic_sufficient",
+                    f"{verdict} at confidence {confidence:.2f} meets tier T{tier} "
+                    f"requirement {required:.2f}; no neural call needed")
+
+
+def explain(result: InferenceResult, predicate: str, args: tuple[str, ...] = (),
+            negated: bool = False, *, max_depth: int = 6) -> str:
+    """Render the proof tree for one fact — the receipt a decider reads."""
+    fact = result.find(predicate, args, negated=negated)
+    if fact is None:
+        wanted = Fact(predicate, tuple(args), negated=negated).label()
+        return f"{wanted}: UNKNOWN (no derivation)"
+
+    lines: list[str] = []
+
+    def render(current: Fact, depth: int, path: frozenset[FactKey]) -> None:
+        indent = "  " * depth
+        step = result.proofs.get(current.key)
+        if step is None:
+            lines.append(f"{indent}{current.label()}  [fact source={current.source} "
+                         f"confidence={current.confidence:.2f}]")
+            return
+        lines.append(f"{indent}{current.label()}  [rule:{step.rule_name} "
+                     f"confidence={current.confidence:.2f}]")
+        if depth >= max_depth:
+            lines.append(f"{'  ' * (depth + 1)}… (proof continues beyond depth cap)")
+            return
+        if current.key in path:
+            lines.append(f"{'  ' * (depth + 1)}↺ cycle")
+            return
+        for antecedent in step.antecedents:
+            render(antecedent, depth + 1, path | {current.key})
+
+    render(fact, 0, frozenset())
+    return "\n".join(lines)
