@@ -11,7 +11,7 @@ on:
         default: true
 
 # The GITHUB_TOKEN stays read-only; delivery to the target repository is
-# performed with the owner PAT from the control-plane-prod environment,
+# performed with the fleet environment token (ODP_PORTFOLIO_TOKEN),
 # exactly like repo-lifecycle.yml and rollout-standards.yml. This
 # workflow only ever pushes a feature branch and opens a draft PR in
 # the target; merging remains a human action in the target repository.
@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: fleet
     env:
-      GH_PAT: ${{ secrets.GH_PAT }}
+      GH_PAT: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
       BUNDLE_ID: ${{ inputs.bundle_id }}
       DRY_RUN: ${{ inputs.dry_run }}
     steps:
@@ -32,7 +32,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GH_PAT" || { echo "::error::Missing secret GH_PAT in environment fleet."; exit 1; }
+          test -n "$GH_PAT" || { echo "::error::Missing secret ODP_PORTFOLIO_TOKEN in environment fleet."; exit 1; }
           if [[ ! "$BUNDLE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
             echo "::error::Invalid bundle_id: expected a plain folder name under registry/payloads/."
             exit 1
