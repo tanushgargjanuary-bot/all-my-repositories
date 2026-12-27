@@ -86,21 +86,29 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          STAGE=load-env
+          trap 'echo "::error::bundle-delivery failed at stage=$STAGE"' ERR
           set -a; . /tmp/bundle.env; set +a
+          STAGE=auth
           export GH_TOKEN="$GH_PAT"
           gh auth setup-git
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          STAGE=clone-target
           git clone "https://github.com/$TARGET_REPO.git" /tmp/target
           cd /tmp/target
+          STAGE=apply-check
           git checkout "$BASE_SHA"
           git apply --check "/tmp/hub/registry/payloads/$BUNDLE_ID/change.patch"
           BRANCH="$BRANCH_PREFIX-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          STAGE=apply
           git switch -c "$BRANCH"
           git apply "/tmp/hub/registry/payloads/$BUNDLE_ID/change.patch"
+          STAGE=verify
           python3 scripts/fast_verify.py
           PYTHONPATH=.:python python3 -m unittest discover -s python/ultron_workers/tests -p 'test_*.py'
           python3 tools/math_bug_hunter.py --scale quick
+          STAGE=push
           if [ "$DRY_RUN" = "true" ]; then
             echo "DRY RUN complete. Would push $BRANCH to $TARGET_REPO and open a draft PR."
             exit 0
