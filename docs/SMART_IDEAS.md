@@ -326,3 +326,37 @@ recorded migration↔proto residual) · 2) delta-patch freshness gate ·
 3) plan checkpoint + crash resume · 4) zero-spend paths first ·
 5) capability-negotiated provider onboarding · 6) announced local
 fallback ladder.
+
+
+---
+
+## Fractal deepening — level-3 micro-ideas (2026-12-27)
+
+Method: the same five SMART questions repeat at every scale (whose
+burden · what evidence exists here · what is reversible · what must
+never be silent · how measured). Decomposition **stops** when a node is
+one testable behaviour — below that is implementation, not design — or
+when children's mechanisms merely repeat the parent's. Depth legend:
+L1 upper area → L2 lower → L3 micro → L4 sub-micro (flagship branches
+only, earned at build time). Full list (~190 L3 ideas + 3 L4) in
+Notion `4427855d-70f1-815a-89cf-f9c32c7aedbf`, section "Fractal
+deepening", nested under all 21 areas (10 UX + 11 system).
+
+**Flagship L4 branch** (Data integrity → Proto parity → Taxonomy diff
+renderer — the schema-drift detector's core):
+- rename-vs-delete disambiguation by field-number continuity — 9/12
+- severity grading (breaking blocks, additive warns) — 10/12
+- owner routing per taxonomy module — 9/12
+
+**L3 11/12s:** single-model preselect · stage-failure localization ·
+fix-verification loop · open-loop detection · first-launch tier
+self-test · vacuity alarms · protected-set invariant test (protected
+instructions provably never trimmed).
+
+**Pattern the fractal exposes:** at every depth the winners are the
+same shape — infer from a measured signal, act in proportion to
+confidence, receipt the action, degrade to manual without evidence.
+Depth adds *where* that shape applies (a truncated key, a flaky check,
+a stale belief), never a new shape. Future rounds therefore generate
+L4 only for branches being built; the map is complete enough to build
+from at L2/L3.
