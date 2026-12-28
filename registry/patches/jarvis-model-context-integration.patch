@@ -1,6 +1,6 @@
 diff --git a/core/updater.py b/core/updater.py
 new file mode 100644
-index 0000000..2f253e7
+index 0000000..7cd677a
 --- /dev/null
 +++ b/core/updater.py
 @@ -0,0 +1,216 @@
@@ -52,14 +52,14 @@ index 0000000..2f253e7
 +# ── remote ───────────────────────────────────────────────────────────────────
 +
 +def _fetch_json(url: str):
-+    req = urllib.request.Request(url, headers=_UA)  # noqa — fixed GitHub URL (bandit flags any urlopen)
-+    with urllib.request.urlopen(req, timeout=15) as resp:  # noqa — fixed GitHub URL (bandit flags any urlopen)
++    req = urllib.request.Request(url, headers=_UA)
++    with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: B310, S310
 +        return json.loads(resp.read().decode("utf-8"))
 +
 +
 +def _fetch_zip() -> bytes:
 +    req = urllib.request.Request(ZIP_URL, headers=_UA)
-+    with urllib.request.urlopen(req, timeout=180) as resp:  # noqa — fixed GitHub URL (bandit flags any urlopen)
++    with urllib.request.urlopen(req, timeout=180) as resp:  # noqa: B310, S310
 +        return resp.read()
 +
 +
@@ -426,7 +426,7 @@ index 0000000..ef37480
 +if __name__ == "__main__":
 +    unittest.main()
 diff --git a/ui.py b/ui.py
-index 4aed3cf..1f06d69 100644
+index 4aed3cf..732ac5c 100644
 --- a/ui.py
 +++ b/ui.py
 @@ -1332,6 +1332,7 @@ class SetupOverlay(QWidget):
@@ -508,7 +508,7 @@ index 4aed3cf..1f06d69 100644
 +            self._upd_done_sig.connect(self._on_upd_done)
 +            self._refresh_update_btn()
 +            QTimer.singleShot(6000, self._maybe_auto_check_updates)
-+        except Exception:  # noqa: BLE001, S110, B110 — help wiring must never break window creation
++        except Exception:  # noqa: BLE001, S110, B110
 +            pass
  
      def _scale_step(self, direction: int):
@@ -568,7 +568,7 @@ index 4aed3cf..1f06d69 100644
          self._customize_overlay = ov
  
      def _restart_app(self):
-@@ -7474,6 +7516,161 @@ class MainWindow(QMainWindow):
+@@ -7474,6 +7516,174 @@ class MainWindow(QMainWindow):
              return
          self.close()
  
@@ -627,74 +627,87 @@ index 4aed3cf..1f06d69 100644
 +
 +    def _maybe_auto_check_updates(self) -> None:
 +        """Quiet launch-time check, throttled inside core.updater (6 hours)."""
++        # Headless runs (CI, proofs, tests) never check: an offline suite
++        # must not discover the network, threads or files mid-test.
++        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
++            return
 +        try:
 +            from core.updater import should_check
 +            if should_check(BASE_DIR):
 +                self._start_update_worker(check_only=True)
-+        except Exception:  # noqa: BLE001, S110, B110 — a quiet background check must never break launch
++        except Exception:  # noqa: BLE001, S110, B110
 +            pass
 +
 +    def _on_update_clicked(self) -> None:
 +        self._start_update_worker(check_only=False)
 +
 +    def _on_upd_progress(self, msg: str) -> None:
-+        self._log.append_log(msg)
-+        if "ownload" in msg:
-+            btn = getattr(self, "_update_btn", None)
-+            if btn is not None:
-+                btn.setText("DOWNLOADING…")
++        try:
++            self._log.append_log(msg)
++            if "ownload" in msg:
++                btn = getattr(self, "_update_btn", None)
++                if btn is not None:
++                    btn.setText("DOWNLOADING…")
++        except Exception:  # noqa: BLE001, S110, B110 — the window may already be gone (tests delete it)
++            pass
 +
 +    def _on_upd_done(self, result) -> None:
 +        result = result if isinstance(result, dict) else {}
-+        btn = getattr(self, "_update_btn", None)
-+        if btn is not None:
-+            btn.setEnabled(True)
-+        status = str(result.get("status") or "failed")
-+        if status == "failed":
-+            # A background check that found no network is not news; a manual
-+            # click that failed is, so say so only then.
-+            if not result.get("check_only"):
-+                detail = str(result.get("detail") or "unknown error")
-+                self._log.append_log(f"ERR: Update check failed — {detail}")
-+            self._refresh_update_btn()
-+            return
-+        if status == "current":
-+            when = str(result.get("date") or "just now")
-+            self._log.append_log(f"SYS: ULTRON is up to date (checked {when}).")
-+            self._refresh_update_btn()
-+            return
-+        if status == "newer":
-+            self._log.append_log(
-+                "SYS: A newer ULTRON is on GitHub — press UPDATE ULTRON "
-+                "(top-right) to download it beside this copy and restart into it.")
++        try:
++            btn = getattr(self, "_update_btn", None)
++            if btn is not None:
++                btn.setEnabled(True)
++            status = str(result.get("status") or "failed")
++            if status == "failed":
++                # A background check that found no network is not news; a manual
++                # click that failed is, so say so only then.
++                if not result.get("check_only"):
++                    detail = str(result.get("detail") or "unknown error")
++                    self._log.append_log(f"ERR: Update check failed — {detail}")
++                self._refresh_update_btn()
++                return
++            if status == "current":
++                when = str(result.get("date") or "just now")
++                self._log.append_log(f"SYS: ULTRON is up to date (checked {when}).")
++                self._refresh_update_btn()
++                return
++            if status == "newer":
++                self._log.append_log(
++                    "SYS: A newer ULTRON is on GitHub — press UPDATE ULTRON "
++                    "(top-right) to download it beside this copy and restart into it.")
++                self._refresh_update_btn(result)
++                return
++            # ready / staged: a finished copy is waiting beside this one.
++            path = str(result.get("path") or "")
++            self._log.append_log(f"SYS: Update downloaded to {path}")
 +            self._refresh_update_btn(result)
-+            return
-+        # ready / staged: a finished copy is waiting beside this one.
-+        path = str(result.get("path") or "")
-+        self._log.append_log(f"SYS: Update downloaded to {path}")
-+        self._refresh_update_btn(result)
-+        ov = ConfirmBanner(
-+            "Update downloaded",
-+            f"New copy:\n{path}\n\nYour keys and settings (config) were "
-+            "copied over automatically. Restart into the new copy now?\n"
-+            "This copy stays untouched — delete the old folder whenever.",
-+            parent=self.centralWidget())
-+        ov.answered.connect(lambda ok, p=path: self._on_update_restart_choice(ok, p))
-+        self._centre_overlay(ov)
-+        self._update_overlay = ov
++            ov = ConfirmBanner(
++                "Update downloaded",
++                f"New copy:\n{path}\n\nYour keys and settings (config) were "
++                "copied over automatically. Restart into the new copy now?\n"
++                "This copy stays untouched — delete the old folder whenever.",
++                parent=self.centralWidget())
++            ov.answered.connect(lambda ok, p=path: self._on_update_restart_choice(ok, p))
++            self._centre_overlay(ov)
++            self._update_overlay = ov
++        except Exception:  # noqa: BLE001, S110, B110 — the window may already be gone (tests delete it)
++            pass
 +
 +    def _on_update_restart_choice(self, accepted: bool, path: str) -> None:
 +        ov = getattr(self, "_update_overlay", None)
-+        if ov is not None:
-+            ov.hide()
-+            ov.deleteLater()
-+            self._update_overlay = None
-+        if accepted and path:
-+            self._restart_into(path)
-+        elif path:
-+            self._log.append_log(
-+                f"SYS: New copy is waiting at {path} — press UPDATE ULTRON "
-+                "again or open that folder's run.ps1 when ready.")
++        try:
++            if ov is not None:
++                ov.hide()
++                ov.deleteLater()
++                self._update_overlay = None
++            if accepted and path:
++                self._restart_into(path)
++            elif path:
++                self._log.append_log(
++                    f"SYS: New copy is waiting at {path} — press UPDATE ULTRON "
++                    "again or open that folder's run.ps1 when ready.")
++        except Exception:  # noqa: BLE001, S110, B110 — the window may already be gone (tests delete it)
++            pass
 +
 +    def _restart_into(self, new_dir) -> None:
 +        """Restart into a freshly downloaded copy, mirroring `_restart_app`.
@@ -730,7 +743,7 @@ index 4aed3cf..1f06d69 100644
      def _preview_ui_color(self, hex_color: str):
          """Live preview — paints the whole interface the new colour (does NOT write to config)."""
          old = current_palette()
-@@ -7545,6 +7742,7 @@ class MainWindow(QMainWindow):
+@@ -7545,6 +7755,7 @@ class MainWindow(QMainWindow):
          )
          ov.show()
          ov.raise_()
@@ -738,7 +751,7 @@ index 4aed3cf..1f06d69 100644
  
      # ── Audio devices ────────────────────────────────────────────────────────
  
-@@ -7834,6 +8032,7 @@ class MainWindow(QMainWindow):
+@@ -7834,6 +8045,7 @@ class MainWindow(QMainWindow):
          ov = SetupOverlay(self.centralWidget())
          ov.done.connect(self._on_setup_done)
          ov.show()
@@ -746,7 +759,7 @@ index 4aed3cf..1f06d69 100644
          self._overlay = ov
          # Place it now, and again on the next event-loop turn — by then the window
          # has a real size even when this runs during construction.
-@@ -8235,4 +8434,97 @@ class JarvisUI:
+@@ -8235,4 +8447,97 @@ class JarvisUI:
  
      @property
      def assistant_name(self) -> str:
