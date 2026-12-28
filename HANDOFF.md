@@ -57,7 +57,7 @@
   a proper contrast formula and brightened (they now pass
   comfortably in every colour theme at once), with the base text
   size bumped from 9pt to 10pt. The change is one file and is in
-  the newest draft for your merge click. To update your copy
+  draft #118 for your merge click: https://github.com/tanushgargjanuary-bot/Ultron-Jarvis/pull/118 (every check is green on it). To update your copy
   afterwards: download the project ZIP again from GitHub's green
   Code button, extract to a new folder, copy your
   `config\api_keys.json` across, and run `run.ps1`.

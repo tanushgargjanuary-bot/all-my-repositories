@@ -514,3 +514,5 @@ unchanged (24 PROVEN / 13 PARTIAL — the sandbox has no display
 libraries, so hosted proof steps arbitrate on-screen clipping).
 Delivered as a one-file bundle against the new base; P1 for this
 round completes at the owner's merge click on its draft.
+
+**Draft #118 (2026-12-28).** Bundle run `52269787264` PASS (validate, apply, verify, propose) opened draft PR #118 — one file (`ui.py`), +33/−33 vs `0a7498e`. All hosted checks pass: fast offline gate, Linux and Windows suite-and-proof jobs, headless-browser proofs (both OSes), reviewdog/Ruff, and CodeFactor (green this round, unlike #117). The hosted proof steps therefore arbitrate on-screen clipping clean. Awaiting the owner's merge click; P1 for this round completes then. Drafts #113–#116 remain open and superseded (owner may close them in the UI at leisure).
