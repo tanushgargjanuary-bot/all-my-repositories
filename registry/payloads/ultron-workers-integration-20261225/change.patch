@@ -1,1175 +1,235 @@
-diff --git a/core/updater.py b/core/updater.py
-new file mode 100644
-index 0000000..d3b4fbe
---- /dev/null
-+++ b/core/updater.py
-@@ -0,0 +1,222 @@
-+"""core/updater.py — check GitHub for a newer ULTRON, fetch it, stage it beside this install.
-+
-+WHY THIS EXISTS
-+    ULTRON is run from a downloaded folder, so "update" used to mean: download the
-+    ZIP again, extract it somewhere new, remember to copy config/api_keys.json
-+    across by hand, and only then find out the keys were still missing. Every step
-+    was a chance to lose the keys that make the app work at all. This module does
-+    the mechanical parts itself and says what it did in the log:
-+
-+    1. Ask GitHub what `main` is now (one small JSON call).
-+    2. If it is newer than the build recorded in this folder's
-+       config/update_state.json, download the ZIP of `main`.
-+    3. Extract it to a NEW sibling folder (Ultron-Jarvis-<stamp>) — never over
-+       the running copy, whose files the OS has locked anyway.
-+    4. Copy this install's config/ (keys and settings) into the new folder and
-+       record the new build's SHA there, so the next check can tell.
-+
-+    The caller (the window) then offers to restart into the new copy. Nothing
-+    here touches the network at import time, raises, or writes outside the
-+    install's parent folder. The fetchers are injectable so the tests run offline.
-+"""
-+
-+from __future__ import annotations
-+
-+import io
-+import json
-+import re
-+import shutil
-+import time
-+import urllib.request
-+import zipfile
-+from pathlib import Path
-+
-+from core.github import API as _GITHUB_API  # the project's one api.github.com literal
-+
-+REPO = "tanushgargjanuary-bot/Ultron-Jarvis"
-+API_LATEST = f"{_GITHUB_API}/repos/{REPO}/commits/main"
-+# The zipball endpoint rather than the web /archive/ URL: same host as
-+# API_LATEST, redirects to the archive. One source for the host — a second
-+# "https://github.com" literal here would grow address-in-constant past its
-+# ceiling (tests/test_suite_assistant.py, TheCeilings; measured, not guessed).
-+ZIP_URL = f"{_GITHUB_API}/repos/{REPO}/zipball/main"
-+
-+STATE_NAME = "update_state.json"
-+CHECK_INTERVAL = 6 * 3600  # seconds between quiet launch-time checks
-+
-+_SHA = re.compile(r"[0-9a-f]{40}")
-+_UA = {"User-Agent": "UltronJarvis-Updater",
-+       "Accept": "application/vnd.github+json"}
-+
-+
-+# ── remote ───────────────────────────────────────────────────────────────────
-+
-+def _fetch_json(url: str):
-+    req = urllib.request.Request(url, headers=_UA)  # noqa: S310
-+    with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310
-+        return json.loads(resp.read().decode("utf-8"))
-+
-+
-+def _fetch_zip() -> bytes:
-+    req = urllib.request.Request(ZIP_URL, headers=_UA)  # noqa: S310
-+    with urllib.request.urlopen(req, timeout=180) as resp:  # noqa: S310
-+        return resp.read()
-+
-+
-+def latest_remote(fetch_json=None) -> dict | None:
-+    """{"sha": ..., "date": "YYYY-MM-DD"} for `main` on GitHub, or None if unreachable."""
-+    try:
-+        data = (fetch_json or _fetch_json)(API_LATEST)
-+        sha = str((data or {}).get("sha") or "")
-+        if not _SHA.fullmatch(sha):
-+            return None
-+        date = (((data.get("commit") or {}).get("committer") or {}).get("date") or "")[:10]
-+        return {"sha": sha, "date": date}
-+    except Exception:  # noqa: BLE001 — unreachable GitHub is a normal outcome
-+        return None
-+
-+
-+# ── local state (config/update_state.json, beside the keys it protects) ─────
-+
-+def state_path(install_dir) -> Path:
-+    return Path(install_dir) / "config" / STATE_NAME
-+
-+
-+def read_state(install_dir) -> dict:
-+    try:
-+        data = json.loads(state_path(install_dir).read_text(encoding="utf-8"))
-+        return data if isinstance(data, dict) else {}
-+    except Exception:  # noqa: BLE001 — state is a hint, never fatal
-+        return {}
-+
-+
-+def write_state(install_dir, **fields) -> bool:
-+    """Merge `fields` into the state file. Failures are silent — state is a hint, not data."""
-+    try:
-+        path = state_path(install_dir)
-+        path.parent.mkdir(parents=True, exist_ok=True)
-+        state = read_state(install_dir)
-+        state.update(fields)
-+        # with_name, not with_suffix(".json.tmp"): multi-dot suffixes are
-+        # not portable across Python versions (3.12 tightened validation).
-+        tmp = path.with_name(path.name + ".tmp")
-+        tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
-+        tmp.replace(path)
-+        return True
-+    except Exception:  # noqa: BLE001 — state is a hint; failures are silent
-+        return False
-+
-+
-+def should_check(install_dir, now=None, interval: float = CHECK_INTERVAL) -> bool:
-+    """True when the last successful-or-failed check is older than `interval` (or never ran)."""
-+    now = time.time() if now is None else float(now)
-+    try:
-+        return now - float(read_state(install_dir).get("checked_at")) >= interval
-+    except Exception:  # noqa: BLE001 — when in doubt, check
-+        return True
-+
-+
-+# ── staging ──────────────────────────────────────────────────────────────────
-+
-+def _safe_extract(zf: zipfile.ZipFile, dest: Path) -> None:
-+    """Extract every member, refusing any path that would escape `dest` (zip-slip)."""
-+    dest = Path(dest).resolve()
-+    dest.mkdir(parents=True, exist_ok=True)
-+    for member in zf.infolist():
-+        target = (dest / member.filename).resolve()
-+        if target != dest and dest not in target.parents:
-+            raise ValueError(f"unsafe path in archive: {member.filename}")
-+        zf.extract(member, dest)
-+
-+
-+def carry_config(src_install, dst_install) -> bool:
-+    """Copy this install's config/ tree (keys/settings) into the new folder. True if copied."""
-+    src = Path(src_install) / "config"
-+    if not src.is_dir():
-+        return False
-+    shutil.copytree(src, Path(dst_install) / "config", dirs_exist_ok=True)
-+    return True
-+
-+
-+def _final_dir(parent: Path, stamp: str) -> Path:
-+    candidate = parent / f"Ultron-Jarvis-{stamp}"
-+    n = 2
-+    while candidate.exists():
-+        candidate = parent / f"Ultron-Jarvis-{stamp}-{n}"
-+        n += 1
-+    return candidate
-+
-+
-+def stage_update(install_dir, zip_bytes: bytes, remote_sha: str, *,
-+                 now=None, stamp: str | None = None, log=None) -> Path:
-+    """Extract `zip_bytes` to a fresh sibling folder and carry config over. Returns its path."""
-+    log = log or (lambda _msg: None)
-+    now = time.time() if now is None else float(now)
-+    stamp = stamp or time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
-+    parent = Path(install_dir).resolve().parent
-+    final = _final_dir(parent, stamp)
-+    staging = parent / f".ultron-staging-{stamp}"
-+    try:
-+        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-+            _safe_extract(zf, staging)
-+        children = [p for p in staging.iterdir() if p.is_dir()]
-+        inner = children[0] if len(children) == 1 and len(list(staging.iterdir())) == 1 else staging
-+        if not ((inner / "main.py").exists() or (inner / "run.ps1").exists()):
-+            raise ValueError("the downloaded archive has no ULTRON entry point (main.py/run.ps1)")
-+        shutil.move(str(inner), str(final))
-+        shutil.rmtree(staging, ignore_errors=True)
-+    except Exception:
-+        shutil.rmtree(staging, ignore_errors=True)
-+        raise
-+    if carry_config(install_dir, final):
-+        log("SYS: Carried your config (keys/settings) into the new copy.")
-+    write_state(final, sha=remote_sha, checked_at=now)
-+    return final
-+
-+
-+# ── the one entry point the window calls ─────────────────────────────────────
-+
-+def prepare(install_dir, *, download: bool = True, log=None,
-+            fetch_json=None, fetch_zip=None, now=None, stamp: str | None = None) -> dict:
-+    """Check GitHub; optionally download+stage a newer build beside this install.
-+
-+    Returns one of:
-+      {"status": "current", ...}   this folder already is the latest build
-+      {"status": "newer",   ...}   GitHub is newer (check_only, or unknown build here)
-+      {"status": "staged",  ...}   a finished copy for this build already waits beside us
-+      {"status": "ready",   ...}   just downloaded and staged ("path" says where)
-+      {"status": "failed",  ...}   could not check/download ("detail" says why)
-+    with "sha"/"date" describing the remote build. Never raises.
-+    """
-+    log = log or (lambda _msg: None)
-+    install_dir = Path(install_dir)
-+    now = time.time() if now is None else float(now)
-+    remote = latest_remote(fetch_json=fetch_json)
-+    if remote is None:
-+        # Record the attempt so a launch-time check stays quiet for a while
-+        # on a machine with no network, instead of failing loudly every start.
-+        write_state(install_dir, checked_at=now)
-+        return {"status": "failed", "path": None, "sha": None, "date": "",
-+                "detail": "could not reach GitHub to check for updates"}
-+    sha, date = remote["sha"], remote["date"]
-+    state = read_state(install_dir)
-+    write_state(install_dir, checked_at=now, latest_seen_sha=sha)
-+
-+    staged_path = str(state.get("staged_path") or "")
-+    if state.get("staged_sha") == sha and staged_path and Path(staged_path).is_dir():
-+        return {"status": "staged", "path": staged_path, "sha": sha, "date": date, "detail": ""}
-+    if state.get("sha") == sha:
-+        return {"status": "current", "path": None, "sha": sha, "date": date, "detail": ""}
-+    if not download:
-+        return {"status": "newer", "path": None, "sha": sha, "date": date, "detail": ""}
-+
-+    log("SYS: Downloading the latest ULTRON from GitHub…")
-+    try:
-+        blob = (fetch_zip or _fetch_zip)()
-+        path = stage_update(install_dir, blob, sha, now=now, stamp=stamp, log=log)
-+    except Exception as exc:  # noqa: BLE001 — reported as a failed result, never raised
-+        return {"status": "failed", "path": None, "sha": sha, "date": date,
-+                "detail": f"download failed — {exc}"[:200]}
-+    write_state(install_dir, staged_sha=sha, staged_path=str(path))
-+    log(f"SYS: Update staged at {path}")
-+    return {"status": "ready", "path": str(path), "sha": sha, "date": date, "detail": ""}
 diff --git a/docs/MAP.md b/docs/MAP.md
-index 0de7548..fcf1280 100644
+index fcf1280..321dd0e 100644
 --- a/docs/MAP.md
 +++ b/docs/MAP.md
-@@ -3,7 +3,7 @@
- Generated by `python scripts/map.py --write`. Do not edit by hand;
- edit the module docstring instead and run it again.
+@@ -212,7 +212,7 @@ edit the module docstring instead and run it again.
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+ | `audio.py` | 188 | Sample rates, formats and the conversions between them. | test_background_loops, test_evolution_rubrics, test_health_center, test_live_config, test_mute_state, test_native_build_check, test_native_claims, test_native_watch, test_piper_download, test_proof_gate, test_source_hygiene, test_suite_algorithms, test_suite_assistant, test_suite_providers, test_unified_undo, test_wake_word |
+-| `base.py` | 362 | The contract every provider signs — and the only thing the rest of the app is | test_architecture_boundaries, test_autonomy_upgrades, test_collect_install, test_cost_accounting, test_crash, test_decision_layers, test_lint_ratchet, test_live_config, test_live_transport, test_local_detector, test_mark_integration, test_metacog_service, test_migrate_legacy, test_repair_judgment, test_routing_runtime, test_shipping, test_suite_algorithms, test_suite_assistant, test_upstream_sync |
++| `base.py` | 362 | The contract every provider signs — and the only thing the rest of the app is | test_architecture_boundaries, test_autonomy_upgrades, test_bootstrap, test_collect_install, test_cost_accounting, test_crash, test_decision_layers, test_lint_ratchet, test_live_config, test_live_transport, test_local_detector, test_mark_integration, test_metacog_service, test_migrate_legacy, test_repair_judgment, test_routing_runtime, test_shipping, test_suite_algorithms, test_suite_assistant, test_upstream_sync |
+ | `connections.py` | 197 | providers/connections.py — one connection, reused, instead of one per call. | test_suite_providers, test_upstream_sync |
+ | `engine_pipeline.py` | 17 | Backward-compatible re-export shim for ``core.orchestrator``. | test_architecture_boundaries, test_audio_features, test_core_foundation, test_live_config, test_live_transport, test_routing_runtime, test_suite_assistant |
+ | `key_detect.py` | 210 | Paste-any-key onboarding: recognise which platform an API key belongs to. | test_api_key_detect |
+@@ -231,7 +231,7 @@ edit the module docstring instead and run it again.
+ | `config_manager.py` | 1,060 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_native_watch, test_persona_switch_settings, test_philosophy, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
+ | `memory_manager.py` | 802 | The long-term memory: what the user has asked Ultron to remember. | test_atomic_file, test_edge_cases, test_memory_changes, test_memory_safety, test_proof_gate, test_runtime_files_ignored, test_session_memory_search, test_suite_assistant, test_suite_safety, test_unified_undo, test_verify_script |
  
--## `core/` — 97 modules, 28,568 lines
-+## `core/` — 98 modules, 28,790 lines
+-## `scripts/` — 32 modules, 11,144 lines
++## `scripts/` — 32 modules, 11,254 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
-@@ -60,7 +60,7 @@ edit the module docstring instead and run it again.
- | `numerics.py` | 154 | core/numerics.py — the small amount of numerical mathematics this project needs. | test_suite_algorithms |
- | `orchestrator.py` | 1,363 | The second way to hold the conversation: speech in, a model, speech out. | test_core_foundation, test_native_claims |
- | `outcome.py` | 274 | core/outcome.py — what a tool tells the model when it is done. | test_action_audit, test_autonomy_upgrades, test_boot_guard, test_bugfix_pass, test_hybrid_ipc, test_memory_safety, test_metacog, test_metacog_service, test_tool_gateway, test_upstream_sync |
--| `paths.py` | 26 | core/paths.py — where Ultron keeps its own state, decided in one place. | test_applescript_quoting, test_ast_guardian_bypasses, test_bugfix_pass, test_crash, test_edge_cases, test_file_processor_safety, test_native_build_check, test_removed_features, test_upstream_sync, test_wallpaper_url |
-+| `paths.py` | 26 | core/paths.py — where Ultron keeps its own state, decided in one place. | test_applescript_quoting, test_ast_guardian_bypasses, test_bugfix_pass, test_crash, test_edge_cases, test_file_processor_safety, test_native_build_check, test_removed_features, test_updater, test_upstream_sync, test_wallpaper_url |
- | `personas.py` | 96 | Assistant personas: behavior and face animation, independent of appearance. | test_personas |
- | `philosophy.py` | 399 | core/philosophy.py — the minds Ultron thinks with. | test_bootstrap, test_philosophy |
- | `platform_support.py` | 175 | core/platform_support.py — what this particular machine can actually let the | test_core_foundation |
-@@ -98,6 +98,7 @@ edit the module docstring instead and run it again.
- | `ui_windows.py` | 451 | core/ui_windows.py — the Windows side: UI Automation, without moving the mouse. | test_proof_gate, test_ui_bridge, test_ui_control_action |
- | `undo.py` | 365 | core/undo.py — one shared undo stack for every action that changes state. | test_bugfix_pass, test_file_controller_hardening, test_file_processor_undo, test_mute_state, test_suite_providers, test_suite_safety, test_tool_contract, test_unified_undo |
- | `undo_windows.py` | 429 | Windows handle-relative undo primitives. | test_unified_undo |
-+| `updater.py` | 222 | core/updater.py — check GitHub for a newer ULTRON, fetch it, stage it beside this install. | test_shipping, test_updater |
- | `usage_accounting.py` | 85 | Provider usage normalization without prompts, credentials or guessed units. | test_routing_runtime |
- | `viseme.py` | 279 | Text → mouth shape, fused with the audio the avatar is actually speaking. | test_core_foundation |
- | `voice_style.py` | 134 | core/voice_style.py — make written text survive being spoken. | test_suite_assistant |
-@@ -267,7 +268,7 @@ edit the module docstring instead and run it again.
+@@ -240,7 +240,7 @@ edit the module docstring instead and run it again.
+ | `bench_connection.py` | 183 | scripts/bench_connection.py — the cost of opening a connection per call. | — |
+ | `bench_sidecar.py` | 161 | scripts/bench_sidecar.py — is the Go sidecar actually smaller and faster? | — |
+ | `bench_startup.py` | 222 | scripts/bench_startup.py — what the launch actually costs, measured. | test_suite_providers |
+-| `bootstrap.py` | 386 | Local setup for the Ultron launcher — everything lands inside .venv. | test_boot_guard, test_bootstrap, test_check_install, test_dependency_policy, test_launchers, test_linux_launcher |
++| `bootstrap.py` | 496 | Local setup for the Ultron launcher — everything lands inside .venv. | test_boot_guard, test_bootstrap, test_check_install, test_dependency_policy, test_launchers, test_linux_launcher |
+ | `branch_report.py` | 129 | Which branches exist, where each one points, and which names are the same commit. | test_branch_report |
+ | `check_install.py` | 93 | Is everything in requirements.txt really installed in this environment? | test_check_install, test_dependency_policy |
+ | `check_mutations.py` | 224 | Targeted seeded mutation checks; not a comprehensive mutation score. | — |
+@@ -268,7 +268,7 @@ edit the module docstring instead and run it again.
  | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
  | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
  
--## `tests/` — 156 modules, 41,039 lines
-+## `tests/` — 157 modules, 41,269 lines
+-## `tests/` — 157 modules, 41,269 lines
++## `tests/` — 157 modules, 41,303 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
-@@ -390,7 +391,7 @@ edit the module docstring instead and run it again.
- | `test_self_modify_gate.py` | 91 | `self_modify` and `system_prompt`: the two tools that change the assistant itself. | — |
- | `test_selfimprove.py` | 293 | tests/test_selfimprove.py — does the improvement loop only keep real gains? | test_selfimprove |
- | `test_session_memory_search.py` | 67 | Recall saved session summaries through the existing memory search path. | — |
--| `test_setup_overlay_detect.py` | 80 | Setup overlay: paste-any-key detection wiring (ui.SetupOverlay). | — |
-+| `test_setup_overlay_detect.py` | 145 | Setup overlay: paste-any-key detection wiring (ui.SetupOverlay). | — |
- | `test_shipping.py` | 539 | tests/test_shipping.py — shipping to GitHub and updating from it, for real. | test_shipping |
- | `test_sidecar.py` | 155 | tests/test_sidecar.py — the compiled part must never be a hard requirement. | test_sidecar |
- | `test_situation.py` | 210 | tests/test_situation.py - what the assistant knows about the machine. | test_situation |
-@@ -418,6 +419,7 @@ edit the module docstring instead and run it again.
- | `test_ui_tree.py` | 297 | tests/test_ui_tree.py — the snapshot model, without an operating system. | test_ui_tree |
- | `test_unified_undo.py` | 632 | Tests for Issue #5: one unified `undo` command across all write tools and plugins. | — |
- | `test_update_releases.py` | 161 | Offline tests for release-manifest verification and local update-channel policy. | — |
-+| `test_updater.py` | 165 | Offline tests for core/updater.py — GitHub is faked, the filesystem is real. | test_updater |
- | `test_upstream_sync.py` | 1,659 | `scripts/upstream_sync.py`: it says truthfully what upstream Mark changed, and it changes nothing. | — |
- | `test_verify_atspi.py` | 59 | Privacy and availability tests for the read-only AT-SPI diagnostic. | — |
- | `test_verify_script.py` | 247 | `scripts/verify.py`: it catches what the suite leaves behind, and it does only its job. | — |
-diff --git a/main.py b/main.py
-index e867570..4324921 100644
---- a/main.py
-+++ b/main.py
-@@ -3477,7 +3477,10 @@ class JarvisLive:
-                 # Invalid API key — stop hammering the API, prompt re-configuration.
-                 # The message decides, never the number: see core/close_codes.py.
-                 if close_codes.kind(err_str) == "key":
--                    self.ui.write_log("ERR: API key invalid — please re-enter your key.")
-+                    self.ui.write_log(
-+                        "ERR: the GEMINI LIVE key was refused — paste an AIza… key "
-+                        "into the GEMINI LIVE box. Setup reopened; your saved "
-+                        "setup is still filled in.")
-                     self.ui.set_state("SLEEPING")
-                     self.ui.prompt_reconfig()
-                     while not self.ui._win._ready:
-diff --git a/tests/test_setup_overlay_detect.py b/tests/test_setup_overlay_detect.py
-index d0bec87..ee45829 100644
---- a/tests/test_setup_overlay_detect.py
-+++ b/tests/test_setup_overlay_detect.py
-@@ -76,5 +76,70 @@ class PasteAnyKeyTests(unittest.TestCase):
-             self.assertIn("Groq", self.ov._any_hint.text())
+@@ -291,7 +291,7 @@ edit the module docstring instead and run it again.
+ | `test_bandit_weighted.py` | 111 | Regression tests for fractional bandit evidence and decayed strategy replay. | — |
+ | `test_batch_gate.py` | 40 | Tests for core/custom_gate.py dispatch_batch — preventing same-turn confirmation bypasses. | — |
+ | `test_boot_guard.py` | 739 | A change Ultron made to its own code has to survive a start, or it is put back. | — |
+-| `test_bootstrap.py` | 376 | tests/test_bootstrap.py — the double-click path. | test_bootstrap, test_suite_safety |
++| `test_bootstrap.py` | 410 | tests/test_bootstrap.py — the double-click path. | test_bootstrap, test_suite_safety |
+ | `test_branch_report.py` | 53 | Tests for the branch report: parsing, grouping, and the shallow-clone note. | — |
+ | `test_bugfix_pass.py` | 633 | tests/test_bugfix_pass.py — defects found by reading the code, not by looking. | test_bugfix_pass |
+ | `test_capability_guide.py` | 97 | Routing checks for the capability guide. | — |
+diff --git a/scripts/bootstrap.py b/scripts/bootstrap.py
+index ca842f6..ff6f97a 100644
+--- a/scripts/bootstrap.py
++++ b/scripts/bootstrap.py
+@@ -21,6 +21,14 @@ The outcome is cached in .venv/.ultron-ready, keyed by a hash of requirements.tx
+ the Python version and this file's own version, so every later launch skips
+ straight to the app. Nothing is installed outside .venv.
+ 
++A fresh folder — a ZIP extract, an updater-staged sibling — has no .venv, and
++reinstalling into it is the multi-minute path. Before installing, bootstrap
++looks for a sibling install on this machine whose marker matches this folder's
++requirements hash exactly; if one is found, .venv is linked to it (junction on
++Windows, symlink elsewhere) instead of rebuilt. The marker is the proof: it is
++only written after a full install plus the app-start check passed. Any failure
++in the linking falls through to the normal install, unchanged.
++
+ setup.py still exists and still does the same install for someone who wants to run
+ it by hand; this file is the version that also logs, recovers per package and
+ checks the result. Keep the two policies in step: a package added to
+@@ -33,6 +41,7 @@ import hashlib
+ import importlib.util
+ import os
+ import re
++import shutil
+ import subprocess
+ import sys
+ from pathlib import Path
+@@ -302,6 +311,96 @@ def ready_marker(requirements: Path) -> str:
+     return digest.hexdigest()
  
  
-+class ReopenedSetupTests(unittest.TestCase):
-+    """A setup panel reopened after a refusal must show what is saved and
-+    name the box that was refused — blank boxes read as a wiped setup."""
++def _link_dir(target: Path, link: Path) -> None:
++    """Create `link` as a directory link to `target` (a junction on Windows).
++
++    A junction needs no administrator rights and no developer-mode setting,
++    unlike a symlink on Windows. Raises OSError when the link cannot be made.
++    """
++    if os.name == "nt":
++        result = subprocess.run(
++            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
++            check=False, capture_output=True, text=True,
++            encoding="utf-8", errors="replace",
++        )
++        if result.returncode != 0:
++            raise OSError(result.stderr.strip() or "mklink failed")
++    else:
++        os.symlink(target, link, target_is_directory=True)
++
++
++def _remove_link(link: Path) -> None:
++    """Remove a link this module made; a junction comes off with rmdir."""
++    try:
++        link.unlink()
++    except OSError:
++        link.rmdir()
++
++
++def _adopt_sibling_venv(own: Path, root: Path, wanted: str) -> bool:
++    """Point a just-created empty .venv at a sibling install's environment.
++
++    Every ZIP extract and every updater-staged sibling folder starts with no
++    .venv, so the launchers build a fresh empty one and bootstrap would
++    re-install everything — minutes, per update. A sibling folder whose
++    .ultron-ready marker matches `wanted` (this folder's requirements hash
++    under this Python) has already proven this exact set installed; linking
++    to it makes the marker check pass through the link. The empty shell the
++    launcher just made is shelved aside during linking and renamed back if
++    no candidate links, so every failure path leaves the folder exactly as
++    it was and the caller installs normally.
++    """
++    if not own.is_dir():
++        return False
++    candidates: list[tuple[float, Path]] = []
++    for marker in root.parent.glob(f"*/.venv/{MARKER_NAME}"):
++        try:
++            stamp_text = marker.read_text(encoding="ascii").strip()
++            stamp = marker.stat().st_mtime
++        except OSError as exc:
++            print(f"  (skipping unreadable sibling marker {marker}: {exc})", flush=True)
++            continue
++        if stamp_text != wanted:
++            continue
++        venv = marker.parent
++        if venv.resolve() == own.resolve():
++            continue
++        candidates.append((stamp, venv))
++    if not candidates:
++        return False
++    candidates.sort(key=lambda item: item[0], reverse=True)
++
++    shelved = own.with_name(own.name + ".ultron-empty")
++    try:
++        if shelved.exists():
++            shutil.rmtree(shelved, ignore_errors=True)
++        own.rename(shelved)
++    except OSError:
++        # Our own just-created venv cannot be moved (locked, exotic FS):
++        # leave everything as found and let the normal install proceed.
++        return False
++    for _mtime, venv in candidates:
++        try:
++            _link_dir(venv, own)
++            # Best-effort: on Windows the shelved shell holds this very
++            # interpreter's stub, so it may refuse deletion until exit. A
++            # leftover empty shell is harmless; the next launch shelves it
++            # again only if it can.
++            shutil.rmtree(shelved, ignore_errors=True)
++            return True
++        except OSError as exc:
++            print(f"  (sibling venv link failed: {exc}; trying the next)", flush=True)
++            try:
++                _remove_link(own)
++            except OSError as exc:
++                print(f"  (could not clear the failed link: {exc})", flush=True)
++    try:
++        shelved.rename(own)
++    except OSError as exc:
++        print(f"  (could not restore the empty .venv shell: {exc})", flush=True)
++    return False
++
++
+ # ── entry point ──────────────────────────────────────────────────────────────
+ 
+ 
+@@ -356,6 +455,17 @@ def main(argv: list[str] | None = None) -> int:
+         except OSError:
+             pass
+ 
++    # No marker here (fresh folder) but a sibling install may already have
++    # this exact environment proven. Only when our own venv plainly has no
++    # packages yet — an interrupted install with packages present is repaired
++    # by the normal path below, never papered over with a link.
++    if not force and importlib.util.find_spec("PyQt6") is None:
++        if _adopt_sibling_venv(Path(sys.prefix), ROOT, ready_marker(requirements)):
++            print("\nReusing the Python environment from a sibling install "
++                  "(same packages, already installed) — skipping the long install.\n",
++                  flush=True)
++            return 0
++
+     LOG_PATH.write_text("", encoding="utf-8")
+     with LOG_PATH.open("a", encoding="utf-8") as log:
+         log.write(f"Ultron setup log — Python {sys.version.split()[0]} on "
+diff --git a/tests/test_bootstrap.py b/tests/test_bootstrap.py
+index 2e159d2..628832b 100644
+--- a/tests/test_bootstrap.py
++++ b/tests/test_bootstrap.py
+@@ -372,5 +372,39 @@ class SkipBrowsersTests(unittest.TestCase):
+             self.assertTrue(runner.called)
+ 
+ 
++class SiblingVenvAdoptionTests(unittest.TestCase):
++    """A fresh folder reuses a sibling install's proven .venv by link —
++    instead of re-installing everything (the multi-minute path)."""
 +
 +    def setUp(self):
-+        self.ov = ui.SetupOverlay()
-+        self.ov.show()
-+        APP.processEvents()
++        self._tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(self._tmp.cleanup)
++        base = Path(self._tmp.name)
++        self.root = base / "Ultron-Jarvis-new"
++        self.own = self.root / ".venv"
++        self.own.mkdir(parents=True)
++        (self.own / "pyvenv.cfg").write_text("", encoding="utf-8")
++        self.sibling = base / "Ultron-Jarvis-old" / ".venv"
++        self.sibling.mkdir(parents=True)
 +
-+    def tearDown(self):
-+        self.ov.close()
-+        self.ov.deleteLater()
-+
-+    def test_constructor_prefills_saved_setup(self):
-+        ov = ui.SetupOverlay(saved_gemini_key="AIza" + "E" * 35)
-+        try:
-+            self.assertEqual(ov._key_input.text(), "AIza" + "E" * 35)
-+        finally:
-+            ov.close()
-+            ov.deleteLater()
-+
-+    def test_prefill_shows_saved_key_and_providers(self):
-+        entry = self.ov._catalog[0]
-+        self.ov.prefill(
-+            "AIza" + "A" * 35,
-+            [{"id": f"openai_compat@{entry['id']}",
-+              "values": {"base_url": "http://127.0.0.1:11434/v1",
-+                         "model": "some-model"}}],
++    def test_matching_sibling_marker_is_adopted(self):
++        (self.sibling / bootstrap.MARKER_NAME).write_text("hash123", encoding="ascii")
++        self.assertTrue(bootstrap._adopt_sibling_venv(self.own, self.root, "hash123"))
++        self.assertEqual(
++            (self.own / bootstrap.MARKER_NAME).read_text(encoding="ascii").strip(),
++            "hash123",
 +        )
-+        self.assertEqual(self.ov._key_input.text(), "AIza" + "A" * 35)
-+        self.assertEqual(len(self.ov._added), 1)
-+        self.assertEqual(self.ov._added[0]["label"], entry["label"])
-+        self.assertEqual(self.ov._added[0]["model"], "some-model")
 +
-+    def test_prefill_never_overwrites_typed_text(self):
-+        self.ov._key_input.setText("typed-by-owner")
-+        self.ov.prefill("AIza" + "B" * 35, [])
-+        self.assertEqual(self.ov._key_input.text(), "typed-by-owner")
++    def test_mismatched_sibling_marker_is_not_adopted(self):
++        (self.sibling / bootstrap.MARKER_NAME).write_text("other-hash", encoding="ascii")
++        self.assertFalse(bootstrap._adopt_sibling_venv(self.own, self.root, "hash123"))
++        self.assertTrue((self.own / "pyvenv.cfg").exists())
++        self.assertFalse((self.own / bootstrap.MARKER_NAME).exists())
 +
-+    def test_mark_key_rejected_names_the_gemini_box(self):
-+        self.ov._key_input.setText("AIza" + "C" * 35)
-+        self.ov.mark_key_rejected()
-+        APP.processEvents()
-+        self.assertTrue(self.ov._key_banner.isVisible())
-+        self.assertIn("AIza", self.ov._key_banner.text())
-+        self.assertIn("GEMINI LIVE", self.ov._key_banner.text())
-+        self.assertTrue(self.ov._key_bad)
-+
-+    def test_typing_a_replacement_clears_the_rejected_state(self):
-+        self.ov._key_input.setText("AIza" + "C" * 35)
-+        self.ov.mark_key_rejected()
-+        self.ov._key_input.setText("AIza" + "D" * 35)
-+        self.assertFalse(self.ov._key_banner.isVisible())
-+        self.assertFalse(self.ov._key_bad)
-+
-+    def test_submit_refuses_the_unchanged_rejected_key(self):
-+        self.ov._key_input.setText("AIza" + "C" * 35)
-+        self.ov.mark_key_rejected()
-+        emitted = []
-+        self.ov.done.connect(emitted.append)
-+        self.ov._submit()
-+        self.assertEqual(emitted, [])
-+        self.assertIn("same key Google just refused", self.ov._error.text())
++    def test_no_sibling_venv_leaves_own_untouched(self):
++        self.assertFalse(bootstrap._adopt_sibling_venv(self.own, self.root, "hash123"))
++        self.assertTrue((self.own / "pyvenv.cfg").exists())
 +
 +
  if __name__ == "__main__":
      unittest.main()
-diff --git a/tests/test_updater.py b/tests/test_updater.py
-new file mode 100644
-index 0000000..ac2abc1
---- /dev/null
-+++ b/tests/test_updater.py
-@@ -0,0 +1,165 @@
-+"""Offline tests for core/updater.py — GitHub is faked, the filesystem is real.
-+
-+Run:  python -m unittest tests.test_updater -v
-+"""
-+
-+import io
-+import json
-+import tempfile
-+import unittest
-+import zipfile
-+from pathlib import Path
-+
-+from core.updater import (
-+    carry_config,
-+    latest_remote,
-+    prepare,
-+    read_state,
-+    should_check,
-+    stage_update,
-+    write_state,
-+)
-+
-+SHA_A = "a" * 40
-+SHA_B = "b" * 40
-+STAMP = "20990101-000000"
-+
-+
-+def _remote_payload(sha=SHA_B, date="2026-12-28T09:31:39Z"):
-+    return {"sha": sha, "commit": {"committer": {"date": date}}}
-+
-+
-+def _zip_bytes(files: dict[str, str]) -> bytes:
-+    buf = io.BytesIO()
-+    with zipfile.ZipFile(buf, "w") as zf:
-+        for name, data in files.items():
-+            zf.writestr(name, data)
-+    return buf.getvalue()
-+
-+
-+def _new_zip(keys='{"gemini_api_key": "placeholder"}'):
-+    return _zip_bytes({
-+        "Ultron-Jarvis-main/main.py": "# new build\n",
-+        "Ultron-Jarvis-main/run.ps1": "# launcher\n",
-+        "Ultron-Jarvis-main/config/api_keys.json": keys,
-+    })
-+
-+
-+class _Install(unittest.TestCase):
-+    def setUp(self):
-+        self._tmp = tempfile.TemporaryDirectory()
-+        self.addCleanup(self._tmp.cleanup)
-+        # resolve(): stage_update returns paths under the resolved install
-+        # parent, and on Windows the temp dir carries an 8.3 short name
-+        # (RUNNER~1) that resolve() expands — comparing unresolved to
-+        # resolved fails there while passing everywhere else.
-+        self.root = Path(self._tmp.name).resolve()
-+        self.install = self.root / "Ultron-Jarvis-inst"
-+        (self.install / "config").mkdir(parents=True)
-+        (self.install / "main.py").write_text("# installed build\n", encoding="utf-8")
-+        (self.install / "config" / "api_keys.json").write_text(
-+            '{"gemini_api_key": "REAL-KEY"}', encoding="utf-8")
-+
-+    def siblings(self):
-+        return sorted(p.name for p in self.root.iterdir())
-+
-+
-+class TestRemote(_Install):
-+    def test_latest_remote_parses(self):
-+        got = latest_remote(fetch_json=lambda url: _remote_payload())
-+        self.assertEqual(got, {"sha": SHA_B, "date": "2026-12-28"})
-+
-+    def test_latest_remote_rejects_garbage(self):
-+        self.assertIsNone(latest_remote(fetch_json=lambda url: {"sha": "nope"}))
-+        self.assertIsNone(latest_remote(fetch_json=lambda url: (_ for _ in ()).throw(OSError("down"))))
-+
-+
-+class TestPrepare(_Install):
-+    def test_current_when_state_matches(self):
-+        write_state(self.install, sha=SHA_B, checked_at=1.0)
-+        called = []
-+        res = prepare(self.install, fetch_json=lambda u: _remote_payload(),
-+                      fetch_zip=lambda: called.append(1) or _new_zip(), now=100.0)
-+        self.assertEqual(res["status"], "current")
-+        self.assertEqual(called, [])  # never downloads when current
-+        self.assertEqual(self.siblings(), ["Ultron-Jarvis-inst"])
-+
-+    def test_ready_stages_beside_and_carries_config(self):
-+        res = prepare(self.install, fetch_json=lambda u: _remote_payload(),
-+                      fetch_zip=_new_zip, now=100.0, stamp=STAMP)
-+        self.assertEqual(res["status"], "ready")
-+        new = Path(res["path"])
-+        self.assertEqual(new.name, f"Ultron-Jarvis-{STAMP}")
-+        self.assertEqual(new.parent, self.root)
-+        self.assertTrue((new / "main.py").exists())
-+        # The real keys came across; the archive's placeholder did not overwrite them.
-+        keys = json.loads((new / "config" / "api_keys.json").read_text(encoding="utf-8"))
-+        self.assertEqual(keys["gemini_api_key"], "REAL-KEY")
-+        # The new copy knows its own build; the old copy is untouched.
-+        self.assertEqual(read_state(new)["sha"], SHA_B)
-+        self.assertIsNone(read_state(self.install).get("sha"))
-+        self.assertEqual((self.install / "main.py").read_text(encoding="utf-8"), "# installed build\n")
-+        # No staging litter left behind.
-+        self.assertFalse(any(n.startswith(".ultron-staging") for n in self.siblings()))
-+
-+    def test_staged_hit_skips_redownload(self):
-+        calls = []
-+        def fetch_zip():
-+            calls.append(1)
-+            return _new_zip()
-+        prepare(self.install, fetch_json=lambda u: _remote_payload(),
-+                fetch_zip=fetch_zip, now=100.0, stamp=STAMP)
-+        res = prepare(self.install, fetch_json=lambda u: _remote_payload(),
-+                      fetch_zip=fetch_zip, now=200.0, stamp="20990101-010101")
-+        self.assertEqual(res["status"], "staged")
-+        self.assertEqual(len(calls), 1)  # downloaded once only
-+
-+    def test_check_only_reports_newer_without_downloading(self):
-+        res = prepare(self.install, download=False,
-+                      fetch_json=lambda u: _remote_payload(), now=100.0)
-+        self.assertEqual(res["status"], "newer")
-+        self.assertEqual(self.siblings(), ["Ultron-Jarvis-inst"])
-+        # ...but the sighting is remembered, so the button can say UPDATE READY.
-+        self.assertEqual(read_state(self.install)["latest_seen_sha"], SHA_B)
-+
-+    def test_unreachable_github_fails_quietly_and_throttles(self):
-+        def boom(url):
-+            raise OSError("no network")
-+        res = prepare(self.install, fetch_json=boom, now=100.0)
-+        self.assertEqual(res["status"], "failed")
-+        self.assertTrue(res["detail"])
-+        self.assertFalse(should_check(self.install, now=100.0 + 60))  # attempt recorded
-+
-+
-+class TestStaging(_Install):
-+    def test_zip_slip_is_refused_and_cleaned_up(self):
-+        evil = _zip_bytes({"Ultron-Jarvis-main/main.py": "x\n", "../evil.txt": "boom\n"})
-+        with self.assertRaises(ValueError):
-+            stage_update(self.install, evil, SHA_B, stamp=STAMP)
-+        self.assertFalse((self.root / "evil.txt").exists())
-+        self.assertFalse(any(n.startswith(".ultron-staging") for n in self.siblings()))
-+        self.assertEqual(self.siblings(), ["Ultron-Jarvis-inst"])
-+
-+    def test_archive_without_entry_point_is_refused(self):
-+        junk = _zip_bytes({"Ultron-Jarvis-main/readme.txt": "hi\n"})
-+        with self.assertRaises(ValueError):
-+            stage_update(self.install, junk, SHA_B, stamp=STAMP)
-+
-+    def test_carry_config_without_config_is_harmless(self):
-+        bare = self.root / "bare"
-+        bare.mkdir()
-+        self.assertFalse(carry_config(bare, self.install))
-+
-+
-+class TestShouldCheck(_Install):
-+    def test_fresh_stale_and_missing(self):
-+        self.assertTrue(should_check(self.install, now=1000.0))  # never checked
-+        write_state(self.install, checked_at=900.0)
-+        self.assertFalse(should_check(self.install, now=1000.0, interval=3600))
-+        self.assertTrue(should_check(self.install, now=1000.0 + 7200, interval=3600))
-+        write_state(self.install, checked_at="not-a-number")
-+        self.assertTrue(should_check(self.install, now=1000.0))
-+
-+
-+if __name__ == "__main__":
-+    unittest.main()
-diff --git a/ui.py b/ui.py
-index 4aed3cf..1a4409f 100644
---- a/ui.py
-+++ b/ui.py
-@@ -900,7 +900,7 @@ class SetupOverlay(QWidget):
- 
-     _OW, _OH = 660, 660
- 
--    def __init__(self, parent=None):
-+    def __init__(self, parent=None, saved_gemini_key="", saved_providers=None):
-         super().__init__(parent)
-         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-         self.setStyleSheet(f"""
-@@ -915,6 +915,7 @@ class SetupOverlay(QWidget):
-         self._sel_os = detected
-         self._added: list[dict] = []
-         self._key_bad = False
-+        self._rejected_key = ""
- 
-         layout = QVBoxLayout(self)
-         layout.setContentsMargins(26, 18, 26, 18)
-@@ -951,6 +952,12 @@ class SetupOverlay(QWidget):
-         layout.addWidget(_lbl("◈  INITIALISATION", 13, True))
-         layout.addWidget(_lbl(f"Configure {identity.NAME} — one brain, or several.",
-                               8, color=C.PRI_DIM))
-+        # Shown only when reopened because Google refused the saved Gemini
-+        # key: names the box that needs the new key (see mark_key_rejected).
-+        self._key_banner = _lbl("", 9, color=C.RED, align=Qt.AlignmentFlag.AlignLeft)
-+        self._key_banner.setWordWrap(True)
-+        self._key_banner.setVisible(False)
-+        layout.addWidget(self._key_banner)
-         layout.addWidget(_sep())
- 
-         # ── 0. paste any key; the platform is recognised ─────────────────────
-@@ -977,6 +984,7 @@ class SetupOverlay(QWidget):
-                               8, color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft))
-         self._key_input = _field("AIza…   —  leave blank to use a provider below")
-         self._key_input.setEchoMode(QLineEdit.EchoMode.Password)
-+        self._key_input.textChanged.connect(self._on_key_edited)
-         layout.addWidget(self._key_input)
- 
-         layout.addWidget(_sep())
-@@ -1089,6 +1097,7 @@ class SetupOverlay(QWidget):
-         layout.addWidget(init_btn)
- 
-         self._on_service_changed(0)
-+        self.prefill(saved_gemini_key, saved_providers)
- 
-     def hideEvent(self, event):
-         """Repaint the HUD underneath.
-@@ -1332,6 +1341,7 @@ class SetupOverlay(QWidget):
-                 QPushButton:hover {{ color: {C.RED}; border-color: {C.RED}; }}
-             """)
-             kill.clicked.connect(lambda _, pid=row["id"]: self._remove_provider(pid))
-+            kill.setToolTip("Remove this provider.")
-             box.addWidget(kill)
-             self._added_box.addWidget(line)
- 
-@@ -1363,6 +1373,64 @@ class SetupOverlay(QWidget):
-                     }}
-                 """)
- 
-+    def prefill(self, gemini_key="", providers=None):
-+        """Show what is already saved, so a reopened setup does not look wiped.
-+
-+        Nothing was lost on disk — apply_first_run merges and ignores blanks —
-+        but a blank-looking panel reads as "nothing saved", and after a refusal
-+        it cannot say which box the refusal was about. Password-echo fields
-+        show their dots, so "saved" reads differently from "empty". Providers
-+        arrive as config rows ({id, values}); the label comes from this panel's
-+        own catalog, the same source the combo is built from. Fields the owner
-+        has already typed into are never overwritten.
-+        """
-+        key = str(gemini_key or "").strip()
-+        if key and not self._key_input.text().strip():
-+            self._key_input.setText(key)
-+        labels = {entry.get("id"): entry.get("label", "")
-+                  for entry in self._catalog if isinstance(entry, dict)}
-+        rows = []
-+        for row in providers or []:
-+            if not isinstance(row, dict) or not row.get("id"):
-+                continue
-+            pid = str(row["id"])
-+            values = row.get("values") if isinstance(row.get("values"), dict) else {}
-+            service = pid.split("@", 1)[-1]
-+            rows.append({"id": pid,
-+                         "label": row.get("label") or labels.get(service) or service,
-+                         "model": str(values.get("model", "") or ""),
-+                         "values": dict(values)})
-+        if rows and not self._added:
-+            self._added = rows
-+            self._prov_hint.setText(f"{len(rows)} added")
-+            self._refresh_added()
-+
-+    def mark_key_rejected(self):
-+        """The reopened-because-refused state: name the box, mark it, focus it.
-+
-+        Without this the panel came back blank and identical to first run, so
-+        the owner could not tell whether Google had refused the Gemini key or
-+        a provider key was wanted — and resubmitting the same refused key
-+        looped straight back here. The banner says which box; _submit refuses
-+        the unchanged key by name.
-+        """
-+        self._rejected_key = self._key_input.text().strip()
-+        self._key_banner.setText(
-+            "The GEMINI LIVE key was refused by Google. Paste a Google AI Studio "
-+            "key (starts with AIza…) into the GEMINI LIVE box — a Groq, OpenAI or "
-+            "DeepSeek key in a provider row cannot open the voice session.")
-+        self._key_banner.setVisible(True)
-+        self._mark_key_bad(True)
-+        self._key_input.setFocus()
-+
-+    def _on_key_edited(self, _text: str):
-+        """Typing a replacement key ends the refused state: banner and red
-+        border clear, and the unchanged-key guard in _submit no longer applies
-+        because the text itself has changed."""
-+        if self._key_bad or self._key_banner.isVisible():
-+            self._key_banner.setVisible(False)
-+            self._mark_key_bad(False)
-+
-     def _mark_key_bad(self, bad: bool):
-         """One border, set or cleared — not a new stylesheet on every click.
- 
-@@ -1390,6 +1458,16 @@ class SetupOverlay(QWidget):
-         Emits `done` with the operating system, the key and the added providers.
-         """
-         key = self._key_input.text().strip()
-+        if key and self._rejected_key and key == self._rejected_key:
-+            # Resubmitting the refused key unchanged would reconnect with it,
-+            # be refused again, and reopen this panel — the loop the owner
-+            # was stuck in, with no hint which box mattered.
-+            self._error.setText(
-+                "That is the same key Google just refused — paste a different "
-+                "AIza… key into the GEMINI LIVE box.")
-+            self._mark_key_bad(True)
-+            self._key_input.setFocus()
-+            return
-         if not key and not self._added:
-             self._error.setText("Paste an API key at the top, or add at least one provider below.")
-             self._mark_key_bad(True)
-@@ -2147,6 +2225,7 @@ class PluginManagerOverlay(QWidget):
-         row.addWidget(lbl, stretch=1)
- 
-         btn = QPushButton()
-+        btn.setToolTip("Enable or disable this plugin.")
-         btn.setFixedSize(72, 24)
-         btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-         if not p["valid"]:
-@@ -3392,11 +3471,13 @@ class ProvidersOverlay(_HudOverlay):
-             f"QLineEdit:focus {{ border-color: {C.PRI_DIM}; }}")
-         return w
- 
--    def _btn(self, text: str, slot, colour: str = None) -> QPushButton:
-+    def _btn(self, text: str, slot, colour: str | None = None, tip: str | None = None) -> QPushButton:
-         """Build a small outlined button in the panel's style that calls `slot` when clicked. `colour`
-         sets the text colour.
-         """
-         b = QPushButton(text)
-+        if tip:
-+            b.setToolTip(tip)
-         b.setFixedHeight(25)
-         b.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-         b.setCursor(Qt.CursorShape.PointingHandCursor)
-@@ -3753,7 +3834,8 @@ class ProvidersOverlay(_HudOverlay):
-                 lambda _=0, p=pid: self._toggle_more(p)))
-         if not decl.get("_available", True) and decl.get("install"):
-             brow.addWidget(self._btn(f"INSTALL {decl['install']}",
--                                     lambda _=0, p=pid: self._install(p), C.ACC2))
-+                                     lambda _=0, p=pid: self._install(p), C.ACC2,
-+                                     tip="Install the package this provider needs."))
-         brow.addStretch(1)
-         holder = QWidget()
-         holder.setStyleSheet("background: transparent; border: none;")
-@@ -4429,6 +4511,7 @@ class PluginSettingsOverlay(QWidget):
-                 w.setFixedHeight(28)
-                 w.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-                 w.setCursor(Qt.CursorShape.PointingHandCursor)
-+                w.setToolTip(f"{label}: on/off.")
-                 self._style_toggle(w)
-                 w.toggled.connect(lambda _=False, b=w: self._style_toggle(b))
-             else:  # text / password
-@@ -4450,6 +4533,7 @@ class PluginSettingsOverlay(QWidget):
-         if isinstance(action, dict) and callable(action.get("run")):
-             form.addSpacing(2)
-             ab = QPushButton(str(action.get("label") or "TEST"))
-+            ab.setToolTip(str(action.get("description") or action.get("label") or "Run this test."))
-             ab.setFixedHeight(30)
-             ab.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-             ab.setCursor(Qt.CursorShape.PointingHandCursor)
-@@ -4585,6 +4669,8 @@ class MainWindow(QMainWindow):
-     _quiz_sig       = pyqtSignal(str, object, object)  # (topic, questions, grader)
-     _quiz_hide_sig  = pyqtSignal()
-     _review_sig     = pyqtSignal(str, str, object, object)  # document review payload
-+    _upd_progress_sig = pyqtSignal(str)      # update download progress (worker thread)
-+    _upd_done_sig     = pyqtSignal(object)   # core.updater result dict (worker thread)
- 
-     def __init__(self, face_path: str):
-         super().__init__()
-@@ -4878,7 +4964,9 @@ class MainWindow(QMainWindow):
-         self._state_sig.connect(self._apply_state)
-         self._content_sig.connect(self._show_content)
-         self._codejob_sig.connect(self._show_code_job)
--        self._reconfig_sig.connect(self._show_setup)
-+        # Reconfig only ever fires on a refused Gemini key (main.py's key-kind
-+        # branch), so the panel opens in the state that names that box.
-+        self._reconfig_sig.connect(lambda: self._show_setup(key_rejected=True))
-         self._camera_sig.connect(self._show_camera_frame)
-         self._confirm_sig.connect(self._show_confirm_banner)
-         self._confirm_hide_sig.connect(self._hide_confirm_banner)
-@@ -4930,6 +5018,17 @@ class MainWindow(QMainWindow):
-         sc_auto.activated.connect(self._scale_auto)
-         sc_restart = QShortcut(QKeySequence("Ctrl+Shift+R"), self)
-         sc_restart.activated.connect(self._restart_app)
-+        # Hover help for every button, and a quiet update check a few
-+        # seconds in (throttled inside core.updater; see there). Guarded:
-+        # help/update wiring must never be able to break window creation.
-+        try:
-+            polish_button_tips(self)
-+            self._upd_progress_sig.connect(self._on_upd_progress)
-+            self._upd_done_sig.connect(self._on_upd_done)
-+            self._refresh_update_btn()
-+            QTimer.singleShot(6000, self._maybe_auto_check_updates)
-+        except Exception:  # noqa: BLE001, S110, B110
-+            pass
- 
-     def _scale_step(self, direction: int):
-         """Change the saved interface scale by one 5% step, and say so."""
-@@ -5730,6 +5829,15 @@ class MainWindow(QMainWindow):
-         self._persona_btn.clicked.connect(self._open_persona_menu)
-         lay.addSpacing(4)
-         lay.addWidget(self._persona_btn)
-+        lay.addSpacing(4)
-+        self._update_btn = QPushButton("UPDATE ULTRON")
-+        self._update_btn.setFixedHeight(26)
-+        self._update_btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-+        self._update_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-+        self._update_btn.setToolTip(_UPDATE_TIP_DEFAULT)
-+        self._update_btn.setStyleSheet(self._drawer_btn.styleSheet())
-+        self._update_btn.clicked.connect(self._on_update_clicked)
-+        lay.addWidget(self._update_btn)
-         lay.addStretch()
- 
-         mid = QVBoxLayout(); mid.setSpacing(1)
-@@ -7188,6 +7296,15 @@ class MainWindow(QMainWindow):
-         if not hasattr(self, '_wake_btn'):
-             return
-         st = self._wake_state()
-+        self._wake_btn.setToolTip(
-+            "Say the wake word to talk hands-free. Not downloaded yet — "
-+            "clicking downloads the wake-word model (one-time)."
-+            if not st["ready"] else
-+            "Wake word on — say the wake word and ULTRON starts listening."
-+            if st["enabled"] else
-+            "Wake word off — click to turn hands-free listening on.")
-+        self._wake_sleep_btn.setToolTip(
-+            "Sleep or wake ULTRON right now, without saying the wake word.")
-         _on = f"""
-             QPushButton {{ background: #001a08; color: {C.GREEN};
-                 border: 1px solid {C.GREEN_D}; border-radius: 3px;
-@@ -7402,11 +7519,14 @@ class MainWindow(QMainWindow):
-         helper is running right now: the program may be missing, and `_toggle_watch` says so."""
-         if hasattr(self, '_watch_btn'):
-             _style_toggle_btn(self._watch_btn, "◈  FREEZE WATCH", enabled)
-+            self._watch_btn.setToolTip(
-+                "Freeze watch — notices if ULTRON freezes. Takes effect next launch.")
- 
-     def _update_brief_btn(self, enabled: bool):
-         """Draw the morning-brief button as ON (green) or OFF (dim)."""
-         if hasattr(self, '_brief_btn'):
-             _style_toggle_btn(self._brief_btn, "☀  MORNING BRIEF", enabled)
-+            self._brief_btn.setToolTip("Turn the morning briefing on or off.")
- 
-     # ── Customization ────────────────────────────────────────────────────────────
- 
-@@ -7441,6 +7561,7 @@ class MainWindow(QMainWindow):
-         ov.saved.connect(self._apply_name_update)
-         ov.restart_requested.connect(self._restart_app)
-         ov.show()
-+        polish_button_tips(ov)
-         self._customize_overlay = ov
- 
-     def _restart_app(self):
-@@ -7474,6 +7595,174 @@ class MainWindow(QMainWindow):
-             return
-         self.close()
- 
-+    # ── Updates (core/updater.py) ─────────────────────────────────────────
-+    # The worker thread only computes and emits signals (the house rule for
-+    # threads here); this window does the logging, the asking and the restart.
-+
-+    def _refresh_update_btn(self, result=None) -> None:
-+        """Paint the header update button for the state we know: ready or not."""
-+        btn = getattr(self, "_update_btn", None)
-+        if btn is None:
-+            return
-+        ready = bool(result and result.get("status") in ("ready", "staged"))
-+        if not ready:
-+            try:
-+                from core.updater import read_state
-+                st = read_state(BASE_DIR)
-+                ready = bool(st.get("latest_seen_sha") and st.get("sha")
-+                             and st.get("latest_seen_sha") != st.get("sha"))
-+            except Exception:  # noqa: BLE001 — state is a hint, never fatal
-+                ready = False
-+        if ready:
-+            btn.setText("UPDATE READY")
-+            btn.setToolTip(_UPDATE_TIP_READY)
-+        else:
-+            btn.setText("UPDATE ULTRON")
-+            btn.setToolTip(_UPDATE_TIP_DEFAULT)
-+
-+    def _start_update_worker(self, check_only: bool) -> None:
-+        thread = getattr(self, "_upd_thread", None)
-+        if thread is not None and thread.is_alive():
-+            self._log.append_log("SYS: Already checking for updates…")
-+            return
-+        btn = getattr(self, "_update_btn", None)
-+        if btn is not None:
-+            btn.setEnabled(False)
-+            btn.setText("CHECKING…")
-+        thread = threading.Thread(
-+            target=self._upd_worker, args=(bool(check_only),), daemon=True)
-+        self._upd_thread = thread
-+        thread.start()
-+
-+    def _upd_worker(self, check_only: bool) -> None:
-+        """Worker thread: run core.updater, report back only through signals."""
-+        try:
-+            from core.updater import prepare
-+            result = prepare(
-+                BASE_DIR, download=not check_only,
-+                log=lambda msg: self._upd_progress_sig.emit(str(msg)))
-+        except Exception as exc:  # noqa: BLE001 — prepare promises never to raise; belt and braces
-+            result = {"status": "failed", "detail": str(exc)}
-+        if not isinstance(result, dict):
-+            result = {"status": "failed", "detail": "update check returned nothing"}
-+        result["check_only"] = bool(check_only)
-+        self._upd_done_sig.emit(result)
-+
-+    def _maybe_auto_check_updates(self) -> None:
-+        """Quiet launch-time check, throttled inside core.updater (6 hours)."""
-+        # Headless runs (CI, proofs, tests) never check: an offline suite
-+        # must not discover the network, threads or files mid-test.
-+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
-+            return
-+        try:
-+            from core.updater import should_check
-+            if should_check(BASE_DIR):
-+                self._start_update_worker(check_only=True)
-+        except Exception:  # noqa: BLE001, S110, B110
-+            pass
-+
-+    def _on_update_clicked(self) -> None:
-+        self._start_update_worker(check_only=False)
-+
-+    def _on_upd_progress(self, msg: str) -> None:
-+        try:
-+            self._log.append_log(msg)
-+            if "ownload" in msg:
-+                btn = getattr(self, "_update_btn", None)
-+                if btn is not None:
-+                    btn.setText("DOWNLOADING…")
-+        except Exception:  # noqa: BLE001, S110, B110 — the window may already be gone (tests delete it)
-+            pass
-+
-+    def _on_upd_done(self, result) -> None:
-+        result = result if isinstance(result, dict) else {}
-+        try:
-+            btn = getattr(self, "_update_btn", None)
-+            if btn is not None:
-+                btn.setEnabled(True)
-+            status = str(result.get("status") or "failed")
-+            if status == "failed":
-+                # A background check that found no network is not news; a manual
-+                # click that failed is, so say so only then.
-+                if not result.get("check_only"):
-+                    detail = str(result.get("detail") or "unknown error")
-+                    self._log.append_log(f"ERR: Update check failed — {detail}")
-+                self._refresh_update_btn()
-+                return
-+            if status == "current":
-+                when = str(result.get("date") or "just now")
-+                self._log.append_log(f"SYS: ULTRON is up to date (checked {when}).")
-+                self._refresh_update_btn()
-+                return
-+            if status == "newer":
-+                self._log.append_log(
-+                    "SYS: A newer ULTRON is on GitHub — press UPDATE ULTRON "
-+                    "(top-right) to download it beside this copy and restart into it.")
-+                self._refresh_update_btn(result)
-+                return
-+            # ready / staged: a finished copy is waiting beside this one.
-+            path = str(result.get("path") or "")
-+            self._log.append_log(f"SYS: Update downloaded to {path}")
-+            self._refresh_update_btn(result)
-+            ov = ConfirmBanner(
-+                "Update downloaded",
-+                f"New copy:\n{path}\n\nYour keys and settings (config) were "
-+                "copied over automatically. Restart into the new copy now?\n"
-+                "This copy stays untouched — delete the old folder whenever.",
-+                parent=self.centralWidget())
-+            ov.answered.connect(lambda ok, p=path: self._on_update_restart_choice(ok, p))
-+            self._centre_overlay(ov)
-+            self._update_overlay = ov
-+        except Exception:  # noqa: BLE001, S110, B110 — the window may already be gone (tests delete it)
-+            pass
-+
-+    def _on_update_restart_choice(self, accepted: bool, path: str) -> None:
-+        ov = getattr(self, "_update_overlay", None)
-+        try:
-+            if ov is not None:
-+                ov.hide()
-+                ov.deleteLater()
-+                self._update_overlay = None
-+            if accepted and path:
-+                self._restart_into(path)
-+            elif path:
-+                self._log.append_log(
-+                    f"SYS: New copy is waiting at {path} — press UPDATE ULTRON "
-+                    "again or open that folder's run.ps1 when ready.")
-+        except Exception:  # noqa: BLE001, S110, B110 — the window may already be gone (tests delete it)
-+            pass
-+
-+    def _restart_into(self, new_dir) -> None:
-+        """Restart into a freshly downloaded copy, mirroring `_restart_app`.
-+
-+        Same interpreter, new folder: the environment this session already runs
-+        on carries the dependencies, so the new copy starts without waiting for
-+        its own first-run install. If a future update adds a package, the log
-+        line below says to run the new folder's run.ps1 once.
-+        """
-+        new_dir = Path(str(new_dir))
-+        try:
-+            from PyQt6.QtCore import QProcess, QProcessEnvironment
-+            env = QProcessEnvironment.systemEnvironment()
-+            env.remove("QT_SCALE_FACTOR")   # same reason as _restart_app
-+            args = [str(new_dir / "main.py"), *sys.argv[1:]]
-+            ok, _pid = QProcess.startDetached(
-+                sys.executable, args, env, workingDirectory=str(new_dir))
-+        except Exception as exc:  # noqa: BLE001 — reported in the log with the manual fallback
-+            self._log.append_log(
-+                f"ERR: Could not restart into the new copy — {exc}. "
-+                f"Open {new_dir} and run run.ps1.")
-+            return
-+        if not ok:
-+            self._log.append_log(
-+                f"ERR: Could not restart into the new copy. "
-+                f"Open {new_dir} and run run.ps1.")
-+            return
-+        self._log.append_log(
-+            "SYS: Restarting into the updated copy… (if it complains about "
-+            "packages, close it and run the new folder's run.ps1 once)")
-+        self.close()
-+
-     def _preview_ui_color(self, hex_color: str):
-         """Live preview — paints the whole interface the new colour (does NOT write to config)."""
-         old = current_palette()
-@@ -7545,6 +7834,7 @@ class MainWindow(QMainWindow):
-         )
-         ov.show()
-         ov.raise_()
-+        polish_button_tips(ov)
- 
-     # ── Audio devices ────────────────────────────────────────────────────────
- 
-@@ -7808,7 +8098,7 @@ class MainWindow(QMainWindow):
-         )
-         ov.raise_()
- 
--    def _show_setup(self):
-+    def _show_setup(self, key_rejected: bool = False):
-         """Show the first-run setup panel, making sure there is only ever one.
- 
-         The invalid-key path calls `prompt_reconfig` each time, and each call used to build another
-@@ -7816,6 +8106,24 @@ class MainWindow(QMainWindow):
-         typed in it lost. An existing panel is reused, even before the window has been shown. The
-         panel is placed now and again on the next event-loop turn, when the window has a real size.
-         """
-+        # What is already saved, read fresh at every show: the panel is reused
-+        # across shows, and the config may have changed under it. Shown in the
-+        # panel so a reopen never looks wiped; `key_rejected` is the refusal
-+        # case, where the GEMINI LIVE box is named, marked and focused.
-+        saved_key = ""
-+        saved_providers = []
-+        try:
-+            from memory.config_manager import get_gemini_key, get_providers
-+            saved_key = get_gemini_key() or ""
-+            creds = get_providers().get("creds")
-+            if isinstance(creds, dict):
-+                saved_providers = [
-+                    {"id": pid, "values": dict(vals)}
-+                    for pid, vals in creds.items()
-+                    if isinstance(vals, dict) and vals
-+                ]
-+        except Exception:
-+            pass
-         # One panel, ever. The invalid-key path calls prompt_reconfig, and each
-         # call used to build another SetupOverlay on top of the last one: two
-         # identical panels, the older one still wired to the same handler, and
-@@ -7825,21 +8133,28 @@ class MainWindow(QMainWindow):
-             # A panel that exists is the panel to reuse — including before this
-             # window has been shown, where nothing reports itself visible yet.
-             if existing.isVisible() or not self.isVisible():
-+                existing.prefill(saved_key, saved_providers)
-                 self._place_overlay(existing, SetupOverlay._OW, SetupOverlay._OH)
-                 existing.show()
-                 existing.raise_()
-+                if key_rejected:
-+                    existing.mark_key_rejected()
-                 return
-             existing.deleteLater()
-             self._overlay = None
--        ov = SetupOverlay(self.centralWidget())
-+        ov = SetupOverlay(self.centralWidget(), saved_gemini_key=saved_key,
-+                          saved_providers=saved_providers)
-         ov.done.connect(self._on_setup_done)
-         ov.show()
-+        polish_button_tips(ov)
-         self._overlay = ov
-         # Place it now, and again on the next event-loop turn — by then the window
-         # has a real size even when this runs during construction.
-         self._place_overlay(ov, SetupOverlay._OW, SetupOverlay._OH)
-         QTimer.singleShot(0, lambda o=ov: self._place_overlay(
-             o, SetupOverlay._OW, SetupOverlay._OH))
-+        if key_rejected:
-+            ov.mark_key_rejected()
- 
-     def _on_health_result(self, text: str):
-         """Type a health-check report into the log, one predetermined line at a time."""
-@@ -8235,4 +8550,97 @@ class JarvisUI:
- 
-     @property
-     def assistant_name(self) -> str:
--        return self._win._assistant_name
-\ No newline at end of file
-+        return self._win._assistant_name
-+
-+
-+# ── Button help (tooltips) ───────────────────────────────────────────────────
-+#
-+# Hover text for the window's buttons, in plain words: what the button does and
-+# what it changes. The map is keyed on button text because most buttons never
-+# move; buttons whose text changes with state (wake word, push-to-talk, HUD
-+# style, the freeze-watch and morning-brief switches) set their own tooltip in
-+# their refresh method, in the same house style. Polish never overwrites a
-+# tooltip that is already there — a button that set its own wins, always.
-+
-+_UPDATE_TIP_DEFAULT = (
-+    "Check GitHub for a newer ULTRON. If there is one, download it to a fresh "
-+    "folder beside this copy, carry your keys and settings (config) over "
-+    "automatically, then offer to restart into it. This copy is never "
-+    "overwritten — delete the old folder whenever you're happy with the new one."
-+)
-+_UPDATE_TIP_READY = (
-+    "A newer ULTRON is on GitHub. Click to download it beside this copy "
-+    "(keys/settings carry over) and restart into it."
-+)
-+
-+_BUTTON_TIPS = {
-+    "CLOSE": "Close this panel.",
-+    "✕": "Close this panel.",
-+    "✕  CLOSE": "Close the camera preview.",
-+    "DISMISS  ✕": "Dismiss this notice.",
-+    "CANCEL": "Cancel — nothing is changed.",
-+    "▸  CONFIRM": "Yes — do it.",
-+    "▸": "Send the typed message.",
-+    "✋  INTERRUPT  [ESC]": "Stop whatever ULTRON is doing right now — speech, tasks, sounds (Esc).",
-+    "🎙  MICROPHONE ACTIVE": "Mute or unmute the microphone.",
-+    "🎙  MICROPHONE MUTED": "Mute or unmute the microphone.",
-+    "⊞  CREATE DESKTOP SHORTCUT": "Put a ULTRON shortcut on the desktop.",
-+    "◉  AUTO-START: OFF": "Start ULTRON automatically when the computer starts.",
-+    "◉  AUTO-START: ON": "Start ULTRON automatically when the computer starts.",
-+    "⚙  CUSTOMISE ASSISTANT": "Persona, your name, colours, theme and voice.",
-+    "🎧  AUDIO DEVICES": "Choose the microphone and speaker, and test them.",
-+    "🧠  MEMORY": "See and manage what ULTRON remembers.",
-+    "🧩  PLUGINS": "Turn plugins on/off and see which are broken.",
-+    "🛠  TOOLS": "Diagnostics and helpers, including the health check.",
-+    "⚙  PLUGIN SETTINGS": "Each plugin's own settings page.",
-+    "🔌  ENGINE && PROVIDERS": "The engine (Gemini Live or a provider pipeline), its keys and models.",
-+    "CUSTOM: SELECT WORKSPACE": "Choose the folder the custom workspace and skills use.",
-+    "CUSTOM: WORKSPACE SKILLS": "List the skills available in the selected workspace.",
-+    "CUSTOM: STATUS / EVIDENCE": "Show the workspace task's status and evidence.",
-+    "CUSTOM: INSIGHTS / NEXT STEPS": "Your saved insights, and suggested next steps.",
-+    "CUSTOM: STOP TASK": "Stop the currently running workspace task.",
-+    "⛶  FULLSCREEN  [F11]": "Toggle fullscreen (F11).",
-+    "⊞  Windows": "This assistant will run on Windows.",
-+    "  macOS": "This assistant will run on macOS.",
-+    "🐧  Linux": "This assistant will run on Linux.",
-+    "＋  ADD PROVIDER": "Add another provider row. Paste any API key and ULTRON detects which provider it belongs to.",
-+    "▸  INITIALISE SYSTEMS": "Save this setup (system, keys, providers) and start.",
-+    "⟲  RESTART TO APPLY": "Restart ULTRON so the new interface scale takes effect.",
-+    "DEFAULT": "Reset the interface colour to the classic cyan default.",
-+    "▸  APPLY CHANGES": "Save the name, persona, colour and voice changes.",
-+    "▸  RUN HEALTH CHECK": "Run the built-in diagnostics and print the report in the activity log.",
-+    "▸  APPLY": "Use the selected audio devices.",
-+    "▸  SAVE": "Save these settings.",
-+    "▸  SAVE  &&  APPLY": "Save the engine/provider settings and switch to them now.",
-+    "TEST": "Test this now and report what happened.",
-+    "↻ REFRESH": "Refresh this provider's model/voice list.",
-+    "⌄ MORE": "Show advanced settings for this provider.",
-+    "⌃ LESS": "Hide the advanced settings.",
-+    "TRANSLATE": "Send this clipboard text to the chat, translated into English.",
-+    "SUMMARISE": "Send this clipboard text to the chat for a summary.",
-+    "EXPLAIN": "Send this clipboard text to the chat for an explanation.",
-+    "FIX": "Send this clipboard text to the chat to fix its grammar and spelling.",
-+    "🔇  SOUND OFF": "Turn the video's sound on or off.",
-+    "🔊  SOUND ON": "Turn the video's sound on or off.",
-+}
-+
-+
-+def polish_button_tips(root) -> None:
-+    """Give every button under `root` its plain-words tooltip from _BUTTON_TIPS.
-+
-+    Buttons are matched on their current text, so a stateful button keeps the
-+    tooltip it was first polished with — which is the point: the tip explains
-+    the feature, and the features here set their own state-aware tips anyway.
-+    Never overwrites a tooltip that is already set, and never raises: help
-+    text must not be able to break a window opening.
-+    """
-+    try:
-+        buttons = root.findChildren(QPushButton)
-+    except Exception:  # noqa: BLE001, B110 — help text must never break a window opening
-+        return
-+    for btn in buttons:
-+        if btn.toolTip():
-+            continue
-+        tip = _BUTTON_TIPS.get(btn.text())
-+        if tip:
-+            btn.setToolTip(tip)
