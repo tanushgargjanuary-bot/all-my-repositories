@@ -203,4 +203,4 @@ MERGED — owner merged PR #117, Ultron-Jarvis `main` is `0a7498e`
 (integration + coherence + README, 50 files vs `1d49117`); **P1
 achieved**. A one-file UI-readability patch against the new main
 (dim-text contrast lift + base font 9→10pt) is in delivery as the
-newest draft. Re-measure before quoting this snapshot.
+newest draft (#118; all hosted checks green; awaiting the owner's merge click). Re-measure before quoting this snapshot.
