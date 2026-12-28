@@ -462,3 +462,14 @@ Verification (fresh clone of `1d49117` + delivered patch, lean
 replica): applies clean; `tests/test_readme.py` OK (11) and the
 other README-named suites pass together; `fast_verify` 12/12;
 proof gate exit 0. Status date on the page brought to today.
+
+**Closing evidence (PR #117).** Real bundle run `52255880404` PASS →
+draft **PR #117** (50 files vs `1d49117`). Watched to completion:
+fast offline gate PASS, linux PASS, windows PASS (9m49s), browsers
+PASS, reviewdog PASS, rust format PASS, rust clippy PASS — and
+**rust/test PASS** (flip #4 on identical Rust-free code: FAIL
+baseline main, PASS #114, FAIL #115, FAIL #116, PASS here). The only
+red is CodeFactor's same 44 minor style notices. Merging #117
+completes P1 with integration + coherence + README rounds included;
+drafts #113–#116 are superseded by it. Jarvis `main` remains
+`1d49117` until the owner's click.
