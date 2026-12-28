@@ -1,15 +1,11 @@
 # Ultron → Jarvis delivery: why the new work is not inside yet, and what "perfect" means here
 
-Status: **Iter 7 (2026-12-27) — owner asked for a deep coherence/cleanliness
-pass on Ultron-Jarvis, minimal code touches, sequenced after merging
-#115. The merge was re-attempted first and is still denied to this
-token (measured again: "Resource not accessible by integration";
-Jarvis `main` remains `1d49117`). The cleanup was therefore built on
-top of #115's branch content — the identical tree the merge would
-produce, plus the cleanup — and is delivered as ONE replacement
-draft (patch vs `1d49117`, 49 files). Merging that draft completes
-P1 exactly as merging #115 would have, with the cleanup included;
-drafts #113–#115 become closable. See Iter 7 below.**
+Status: **Iter 8 (2026-12-27) — README coherence round delivered on top of
+Iter 7 (50 files vs `1d49117`): the front page now matches the tree
+(Kokoro/Claude claims removed as unshipped, provider catalogue named
+accurately, testing commands run as written). P1 still completes at
+the owner's merge click in Ultron-Jarvis — the newest draft carries
+everything. See Iter 8 below.**
 
 ## Definitions
 
@@ -434,3 +430,35 @@ P1 completes when the owner merges #116 — the tree is byte-identical
 to the fresh-clone-verified tree, so provenance is measured at that
 click. Drafts #113–#115 are superseded by #116 and await the owner's
 close (this token cannot close them either).
+
+
+### Iter 8 — README made coherent with the code (owner request, same day)
+
+Owner asked for the merge link (given: draft PR #116's page) and for
+`README.md` to match the code. Audited every claim the guard test
+cannot judge (`tests/test_readme.py` already enforces paths, links,
+licence credit, badge truth and count-freedom — it passed before and
+after). Measured corrections, nothing invented:
+
+- **Kokoro TTS does not ship in this tree** (providers are Whisper
+  STT, Piper TTS, system TTS, ElevenLabs) — voice bullet corrected.
+- **Claude/Anthropic has no preset** (`key_detect` reports it
+  detected-but-unsupported; the catalogue in `providers/llm_openai.py`
+  is OpenAI-compatible + local servers). Diagram and key list now
+  say so accurately instead of promising Claude.
+- **Testing commands now run as written:** `pytest` → `unittest`
+  (the suite is unittest; pytest is not a declared dependency);
+  workers discover gained the `PYTHONPATH=python` it needs (failed
+  without it, passes with it — both measured); the "< 1 second"
+  fast-gate comment removed (the gate parses the whole tree).
+- Verified true and left alone: launchers (`run.ps1`/`run.bat`/
+  `run.sh`), all six HUD theme labels, `preview_plan`/`execute_plan`
+  operations, install anchor, Python badge range vs `launch_guard`.
+- No new capability claims added: `ultron_workers.inference` is
+  library code not yet wired into runtime decisions (checked), so
+  the front page does not advertise it.
+
+Verification (fresh clone of `1d49117` + delivered patch, lean
+replica): applies clean; `tests/test_readme.py` OK (11) and the
+other README-named suites pass together; `fast_verify` 12/12;
+proof gate exit 0. Status date on the page brought to today.

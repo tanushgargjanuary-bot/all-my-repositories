@@ -44,6 +44,11 @@
   drafts #113–#115 can then be closed. (My access still cannot press
   merge there — tried again today and GitHub refused — so the
   cleanup was built on top of #115's content instead.)
+- **The front page now matches the code (2026-12-27).** The Ultron
+  README claimed a voice engine and a provider this build does not
+  ship, and two of its copy-paste test commands failed as written.
+  All corrected and measured against the code; the newest delivery
+  draft carries the fix along with everything else.
 - **Merges are still gated, not free.** A merge only happens through
   `tools/promote.py`: the repo must be in `registry/policy/merge.json`, a lease
   must be held, and all checks must pass. That list is **empty by default**, so
