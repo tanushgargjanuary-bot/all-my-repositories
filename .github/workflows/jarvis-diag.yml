@@ -99,10 +99,10 @@ jobs:
         run: |
           set +e
           mkdir -p verification
-          python scripts/verify_all.py --report verification/capabilities.json > /tmp/native.log 2>&1
-          echo "native_exit=$?" >> /tmp/native.log
-          tail -30 /tmp/native.log >> /tmp/diag.log 2>/dev/null || true
-          wc -l /tmp/native.log
+          python scripts/verify_all.py --report verification/capabilities.json > $RUNNER_TEMP/native.log 2>&1
+          echo "native_exit=$?" >> $RUNNER_TEMP/native.log
+          tail -30 $RUNNER_TEMP/native.log >> $RUNNER_TEMP/diag.log 2>/dev/null || true
+          wc -l $RUNNER_TEMP/native.log
 
       - name: Suite, self-checks, migration and mutation gates (replica)
         working-directory: Ultron-Jarvis
@@ -113,35 +113,37 @@ jobs:
           set +e
           if [ "${{ inputs.mode }}" = "verify" ]; then
             if [ "${{ inputs.os }}" = "windows-latest" ]; then
-              python scripts/verify.py --test-shards 2 > /tmp/diag.log 2>&1
+              python scripts/verify.py --test-shards 2 > $RUNNER_TEMP/diag.log 2>&1
             else
-              python scripts/verify.py > /tmp/diag.log 2>&1
+              python scripts/verify.py > $RUNNER_TEMP/diag.log 2>&1
             fi
           else
-            python -m unittest discover -s tests > /tmp/diag.log 2>&1
+            python -m unittest discover -s tests > $RUNNER_TEMP/diag.log 2>&1
           fi
-          echo "exit=$?" >> /tmp/diag.log
+          echo "exit=$?" >> $RUNNER_TEMP/diag.log
           if [ "${{ inputs.os }}" = "ubuntu-latest" ]; then
             pkill -f "xvfb-run|Xvfb|pulseaudio" || true
           fi
-          echo "GITINFO::" >> /tmp/diag.log
-          git log --oneline -3 >> /tmp/diag.log 2>&1
-          git status --porcelain | head -20 >> /tmp/diag.log 2>&1
-          wc -l /tmp/diag.log
+          echo "GITINFO::" >> $RUNNER_TEMP/diag.log
+          git log --oneline -3 >> $RUNNER_TEMP/diag.log 2>&1
+          git status --porcelain | head -20 >> $RUNNER_TEMP/diag.log 2>&1
+          wc -l $RUNNER_TEMP/diag.log
 
       - name: Report failures as annotations
         shell: bash
         run: |
           python - <<'PY'
+          import os
           import pathlib, re
 
+          base = pathlib.Path(os.environ.get("RUNNER_TEMP", "/tmp"))
           lines = []
-          for candidate in ("/tmp/native.log", "/tmp/diag.log"):
+          for candidate in (base / "native.log", base / "diag.log"):
               try:
-                  lines += pathlib.Path(candidate).read_text(
+                  lines += candidate.read_text(
                       encoding="utf-8", errors="replace").splitlines()
               except OSError:
-                  pass
+                  lines.append(f"MISSING LOG {candidate}")
           hits = []
           for i, line in enumerate(lines):
               if (re.match(r"^(FAIL|ERROR): ", line) or line.startswith("FAILED:")
