@@ -1,0 +1,162 @@
+# TEMPORARY (blood prefetch sidecar build) — builds the experimental Blood
+# parallel-download helper in .blood-prefetch/ and publishes the binaries to
+# the blood-prefetch-bin branch. Not part of CI: dispatch manually.
+name: blood-prefetch-build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Clang and lld
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld
+          clang --version | head -1
+      - name: Install Blood v0.0.26 (sha256-verified)
+        run: |
+          set -euo pipefail
+          base=https://github.com/anomalyco/blood/releases/download/v0.0.26
+          curl -fsSL "$base/blood-0.0.26-linux-x86_64.tar.gz" -o blood.tar.gz
+          curl -fsSL "$base/SHA256SUMS.txt" -o SHA256SUMS.txt
+          grep '  blood-0.0.26-linux-x86_64.tar.gz$' SHA256SUMS.txt | sha256sum -c -
+          mkdir -p "$HOME/.blood-bin"
+          tar -xzf blood.tar.gz -C "$HOME/.blood-bin"
+          echo "$HOME/.blood-bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.blood-bin:$PATH"
+          blood --version
+      - name: Lock packages
+        working-directory: .blood-prefetch
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.blood-bin:$PATH"
+          blood pkg lock
+      - name: Test
+        working-directory: .blood-prefetch
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.blood-bin:$PATH"
+          blood test
+      - name: Build
+        working-directory: .blood-prefetch
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.blood-bin:$PATH"
+          blood build prefetch.main -o prefetch-linux-x86_64
+          ls -la prefetch-linux-x86_64
+      - name: Smoke test (real download over TLS)
+        working-directory: .blood-prefetch
+        run: |
+          set -euo pipefail
+          mkdir -p smoke-out
+          printf 'pyperclip-1.11.0-py3-none-any.whl\thttps://files.pythonhosted.org/packages/df/80/fc9d01d5ed37ba4c42ca2b55b4339ae6e200b456be3a1aaddf4a9fa99b8c/pyperclip-1.11.0-py3-none-any.whl\t299403e9ff44581cb9ba2ffeed69c7aa96a008622ad0c46cb575ca75b5b84273\n' > smoke-manifest.tsv
+          ./prefetch-linux-x86_64 smoke-manifest.tsv smoke-out 2
+          echo "299403e9ff44581cb9ba2ffeed69c7aa96a008622ad0c46cb575ca75b5b84273  smoke-out/pyperclip-1.11.0-py3-none-any.whl" | sha256sum -c -
+          echo SMOKE-OK
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prefetch-linux
+          path: .blood-prefetch/prefetch-linux-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prefetch-manifests
+          path: |
+            .blood-prefetch/package.blood
+            .blood-prefetch/package.lock
+
+  windows:
+    runs-on: windows-2025
+    shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood v0.0.26 (sha256-verified)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://github.com/anomalyco/blood/releases/download/v0.0.26'
+          Invoke-WebRequest "$base/blood-0.0.26-windows-x86_64.zip" -OutFile blood.zip
+          Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile SHA256SUMS.txt
+          $line = Select-String -Path SHA256SUMS.txt -Pattern 'blood-0\.0\.26-windows-x86_64\.zip$'
+          $expected = ($line.Line -split '\s+')[0]
+          $actual = (Get-FileHash blood.zip -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "sha256 mismatch: $actual != $expected" }
+          Expand-Archive blood.zip -DestinationPath "$env:USERPROFILE\.blood-bin" -Force
+          $exe = Get-ChildItem "$env:USERPROFILE\.blood-bin" -Recurse -Filter blood.exe | Select-Object -First 1
+          if (-not $exe) { throw 'blood.exe not found in archive' }
+          $env:PATH = "$($exe.DirectoryName);$env:PATH"
+          echo "$($exe.DirectoryName)" >> $env:GITHUB_PATH
+          blood --version
+      - name: Ensure Clang and lld-link
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (Test-Path 'C:\Program Files\LLVM\bin\clang.exe') {
+            $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
+            echo 'C:\Program Files\LLVM\bin' >> $env:GITHUB_PATH
+          }
+          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+            choco install llvm --no-progress -y | Out-String | Write-Host
+            $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
+            echo 'C:\Program Files\LLVM\bin' >> $env:GITHUB_PATH
+          }
+          clang --version | Select-Object -First 1
+          if (-not (Get-Command lld-link -ErrorAction SilentlyContinue)) { throw 'lld-link not found after LLVM setup' }
+      - name: Lock, test, build
+        working-directory: .blood-prefetch
+        run: |
+          $ErrorActionPreference = 'Stop'
+          blood pkg lock
+          blood test
+          blood build prefetch.main -o prefetch-windows-x86_64.exe
+          Get-ChildItem prefetch-windows-x86_64.exe | Select-Object Name, Length
+      - name: Smoke test (real download over TLS)
+        working-directory: .blood-prefetch
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force smoke-out | Out-Null
+          $row = "pyperclip-1.11.0-py3-none-any.whl`thttps://files.pythonhosted.org/packages/df/80/fc9d01d5ed37ba4c42ca2b55b4339ae6e200b456be3a1aaddf4a9fa99b8c/pyperclip-1.11.0-py3-none-any.whl`t299403e9ff44581cb9ba2ffeed69c7aa96a008622ad0c46cb575ca75b5b84273"
+          Set-Content -NoNewline smoke-manifest.tsv $row
+          & .\prefetch-windows-x86_64.exe smoke-manifest.tsv smoke-out 2
+          if ($LASTEXITCODE -ne 0) { throw "prefetch exited $LASTEXITCODE" }
+          $hash = (Get-FileHash smoke-out\pyperclip-1.11.0-py3-none-any.whl -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne '299403e9ff44581cb9ba2ffeed69c7aa96a008622ad0c46cb575ca75b5b84273') { throw "hash mismatch: $hash" }
+          Write-Host SMOKE-OK
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prefetch-windows
+          path: .blood-prefetch/prefetch-windows-x86_64.exe
+
+  publish:
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish binaries to blood-prefetch-bin branch
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/binart
+          cp artifacts/prefetch-linux/prefetch-linux-x86_64 /tmp/binart/
+          cp artifacts/prefetch-windows/prefetch-windows-x86_64.exe /tmp/binart/
+          cp artifacts/prefetch-manifests/package.blood /tmp/binart/ 2>/dev/null || true
+          cp artifacts/prefetch-manifests/package.lock /tmp/binart/ 2>/dev/null || true
+          cd /tmp/binart && sha256sum prefetch-linux-x86_64 prefetch-windows-x86_64.exe > SHA256SUMS.txt && ls -la
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan blood-prefetch-bin
+          git rm -rf . >/dev/null 2>&1 || true
+          find . -mindepth 1 -not -path './.git*' -exec rm -rf {} + 2>/dev/null || true
+          cp /tmp/binart/* .
+          git add -A
+          git commit -m "blood prefetch binaries (automated build, workflow run $GITHUB_RUN_ID)"
+          git push -f origin blood-prefetch-bin
+          echo PUBLISHED
