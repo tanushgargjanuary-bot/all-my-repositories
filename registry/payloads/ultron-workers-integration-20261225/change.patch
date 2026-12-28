@@ -1,280 +1,310 @@
-diff --git a/docs/MAP.md b/docs/MAP.md
-index 0d03d34..de5f01f 100644
---- a/docs/MAP.md
-+++ b/docs/MAP.md
-@@ -35,7 +35,7 @@ edit the module docstring instead and run it again.
- | `custom_gate.py` | 165 | Human-only, fail-closed action gate for both MARK voice engines. | test_architecture_boundaries, test_batch_gate, test_display_text, test_gate_holds_input, test_mark_integration, test_policy |
- | `digest.py` | 221 | core/digest.py — the daily digest: it tells you, and it does nothing else. | test_background_loops, test_crash, test_plugins_bundle, test_proof_gate, test_self_change, test_suite_assistant |
- | `display_text.py` | 93 | core/display_text.py — text that is shown to the owner for a decision, shown as it is. | test_display_text |
--| `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_hybrid_ipc, test_live_transport, test_workflow_hygiene |
-+| `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_hybrid_ipc, test_live_transport, test_setup_overlay_detect, test_workflow_hygiene |
- | `evolution_rubrics.py` | 99 | Dynamic rubric generation and multi-paradigm architecture tournament for Ultron. | test_evolution_rubrics |
- | `expression.py` | 293 | core/expression.py — what the face is feeling, as numbers. | test_expression, test_launchers, test_plugins_bundle, test_upstream_sync |
- | `failures.py` | 130 | Where a failure goes when nothing can be done about it. | test_background_loops, test_child_output, test_computer_capability, test_config_safety, test_crash, test_dispatch_smoke, test_file_controller_hardening, test_gemini_resilience, test_health_center, test_hybrid_ipc, test_installer, test_leaf_generations, test_memory_safety, test_native_watch, test_providers_panel_reports, test_self_change, test_suite_assistant, test_tool_contract, test_tool_gateway, test_triggers, test_tts_fallback, test_video_player, test_wake_word |
-@@ -269,7 +269,7 @@ edit the module docstring instead and run it again.
- | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
- | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+From b9da79d505a47828ac705840d9c80a490180fd99 Mon Sep 17 00:00:00 2001
+From: "Atlas (Arena agent)" <arena-agent@local>
+Date: Mon, 28 Dec 2026 18:40:22 +0000
+Subject: [PATCH] =?UTF-8?q?fix:=20support=20Google=20AQ.=20Auth=20keys=20?=
+ =?UTF-8?q?=E2=80=94=20detection,=20routing=20hints,=20secret=20scrubbers?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Google now issues AQ.-prefixed Auth keys (53 chars) instead of AIza
+Standard keys, and the detector only knew AIza, so a correct new key
+read as unknown: no routing from paste-any-key, no voice-brain hint.
+
+- key_detect: AQ. rule -> gemini/gemini_live (certain, full_len 53);
+  truncated AQ. pastes stay manual-slot as before.
+- _submit guard already passes gemini-recognised shapes, so AQ. keys
+  submit in the GEMINI LIVE box; wording drops AIza assumptions.
+- Paste-any-key hint gains soft logic: truncated recognised keys say
+  so instead of promising a Tab-apply routing will never do, and
+  unrecognized shapes point at the GEMINI LIVE box instead of silence.
+- Secret scrubbers (crash redact, reconnect credential, ship shapes,
+  deep_scan) learn the AQ. shape so new-format keys never leak into
+  logs or reports.
+---
+ core/crash.py                      |  1 +
+ core/reconnect_policy.py           |  2 +-
+ custom_jarvis/ship.py              |  1 +
+ main.py                            |  2 +-
+ providers/key_detect.py            |  2 ++
+ scripts/deep_scan.py               |  1 +
+ tests/test_api_key_detect.py       | 48 +++++++++++++++++++++++++++++-
+ tests/test_setup_overlay_detect.py | 40 +++++++++++++++++++++++++
+ ui.py                              | 22 ++++++++++----
+ 9 files changed, 110 insertions(+), 9 deletions(-)
+
+diff --git a/core/crash.py b/core/crash.py
+index 7db634c..9316e30 100644
+--- a/core/crash.py
++++ b/core/crash.py
+@@ -51,6 +51,7 @@ _SECRETS = (
+     re.compile(r"github_pat_[A-Za-z0-9_]{10,}"),
+     re.compile(r"ghp_[A-Za-z0-9]{10,}"),
+     re.compile(r"AIza[0-9A-Za-z_\-]{10,}"),
++    re.compile(r"AQ\.[A-Za-z0-9_\-]{10,}"),
+     re.compile(r"sk-[A-Za-z0-9_\-]{10,}"),
+     re.compile(r"(?i)(authorization\s*[:=]\s*bearer)(\s+)([A-Za-z0-9._~+/=-]+)"),
+     re.compile(r"(?i)(api[_-]?key|token|password|secret)([\"']?\s*[:=]\s*[\"']?)([^\s\"',}]{6,})"),
+diff --git a/core/reconnect_policy.py b/core/reconnect_policy.py
+index 1a48872..474e692 100644
+--- a/core/reconnect_policy.py
++++ b/core/reconnect_policy.py
+@@ -47,7 +47,7 @@ _SESSION_WORDS = ("resum", "handle", "session")
+ _FAILURE_WORDS = ("invalid", "expired", "not found", "not_found", "unknown",
+                   "no longer", "rejected", "closed")
  
--## `tests/` — 157 modules, 41,560 lines
-+## `tests/` — 157 modules, 41,622 lines
+-_CREDENTIAL = re.compile(r"(AIza[\w\-]{10,}|sk-[\w\-]{10,}|[A-Za-z0-9_\-]{32,})")
++_CREDENTIAL = re.compile(r"(AQ\.[\w\-]{10,}|AIza[\w\-]{10,}|sk-[\w\-]{10,}|[A-Za-z0-9_\-]{32,})")
  
- | Module | Lines | What it is | Test |
- |---|---|---|---|
-@@ -294,7 +294,7 @@ edit the module docstring instead and run it again.
- | `test_boot_guard.py` | 739 | A change Ultron made to its own code has to survive a start, or it is put back. | — |
- | `test_bootstrap.py` | 410 | tests/test_bootstrap.py — the double-click path. | test_bootstrap, test_suite_safety |
- | `test_branch_report.py` | 53 | Tests for the branch report: parsing, grouping, and the shallow-clone note. | — |
--| `test_bugfix_pass.py` | 693 | tests/test_bugfix_pass.py — defects found by reading the code, not by looking. | test_bugfix_pass |
-+| `test_bugfix_pass.py` | 717 | tests/test_bugfix_pass.py — defects found by reading the code, not by looking. | test_bugfix_pass |
- | `test_capability_guide.py` | 97 | Routing checks for the capability guide. | — |
- | `test_check_install.py` | 141 | tests/test_check_install.py — the check that says whether requirements.txt really installed. | test_check_install |
- | `test_child_output.py` | 230 | A background program's output is logged, not thrown away. | — |
-@@ -392,7 +392,7 @@ edit the module docstring instead and run it again.
- | `test_self_modify_gate.py` | 91 | `self_modify` and `system_prompt`: the two tools that change the assistant itself. | — |
- | `test_selfimprove.py` | 293 | tests/test_selfimprove.py — does the improvement loop only keep real gains? | test_selfimprove |
- | `test_session_memory_search.py` | 67 | Recall saved session summaries through the existing memory search path. | — |
--| `test_setup_overlay_detect.py` | 185 | Setup overlay: paste-any-key detection wiring (ui.SetupOverlay). | — |
-+| `test_setup_overlay_detect.py` | 223 | Setup overlay: paste-any-key detection wiring (ui.SetupOverlay). | — |
- | `test_shipping.py` | 539 | tests/test_shipping.py — shipping to GitHub and updating from it, for real. | test_shipping |
- | `test_sidecar.py` | 155 | tests/test_sidecar.py — the compiled part must never be a hard requirement. | test_sidecar |
- | `test_situation.py` | 210 | tests/test_situation.py - what the assistant knows about the machine. | test_situation |
+ BASE_DELAY = 3.0
+ MAX_DELAY = 30.0
+diff --git a/custom_jarvis/ship.py b/custom_jarvis/ship.py
+index 732e345..8bfe390 100644
+--- a/custom_jarvis/ship.py
++++ b/custom_jarvis/ship.py
+@@ -63,6 +63,7 @@ _TOKEN_SHAPES = (
+     re.compile(r"gh[pousr]_[A-Za-z0-9]{30,}"),
+     re.compile(r"sk-[A-Za-z0-9]{32,}"),
+     re.compile(r"AIza[A-Za-z0-9_\-]{30,}"),
++    re.compile(r"AQ\.[A-Za-z0-9_\-]{30,}"),
+ )
+ 
+ # Values that are obviously placeholders. A scanner that cries wolf on a test
 diff --git a/main.py b/main.py
-index 4324921..c2a8555 100644
+index c2a8555..87c3cf3 100644
 --- a/main.py
 +++ b/main.py
-@@ -10,6 +10,11 @@ imports sit after those early steps on purpose (see `ruff.toml`).
+@@ -3487,7 +3487,7 @@ class JarvisLive:
+                 # The message decides, never the number: see core/close_codes.py.
+                 if close_codes.kind(err_str) == "key":
+                     self.ui.write_log(
+-                        "ERR: the GEMINI LIVE key was refused — paste an AIza… key "
++                        "ERR: the GEMINI LIVE key was refused — paste a Google AI Studio key "
+                         "into the GEMINI LIVE box. Setup reopened; your saved "
+                         "setup is still filled in.")
+                     self.ui.set_state("SLEEPING")
+diff --git a/providers/key_detect.py b/providers/key_detect.py
+index 3b1477b..fa5ce42 100644
+--- a/providers/key_detect.py
++++ b/providers/key_detect.py
+@@ -131,6 +131,8 @@ def _found(provider_id: str, label: str, kind: str, confidence: str,
+ _PREFIX_RULES = (
+     (("AIza",), "gemini", "Google Gemini", "gemini_live",
+      "AIza prefix — Google API key", 8, 39),
++    (("AQ.",), "gemini", "Google Gemini", "gemini_live",
++     "AQ. prefix — Google Auth API key (new format)", 8, 53),
+     (("sk-ant-",), "anthropic", "Anthropic", "llm",
+      "sk-ant- prefix — Anthropic API key", 0, 40),
+     (("sk-or-v1-",), "openrouter", "OpenRouter", "llm",
+diff --git a/scripts/deep_scan.py b/scripts/deep_scan.py
+index 5ad9baf..aceb498 100644
+--- a/scripts/deep_scan.py
++++ b/scripts/deep_scan.py
+@@ -46,6 +46,7 @@ HIGH, MEDIUM, LOW = "high", "medium", "low"
+ SECRET_SHAPES = (
+     (re.compile(r"\bsk-[A-Za-z0-9]{20,}"), "an OpenAI-shaped secret"),
+     (re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"), "a Google API key"),
++    (re.compile(r"\bAQ\.[0-9A-Za-z_-]{30,}"), "a Google Auth API key"),
+     (re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{10,}"), "a Slack token"),
+     (re.compile(r"\bghp_[0-9A-Za-z]{30,}"), "a GitHub token"),
+     (re.compile(r"\bgithub_pat_[0-9A-Za-z_]{40,}"), "a fine-grained GitHub token"),
+diff --git a/tests/test_api_key_detect.py b/tests/test_api_key_detect.py
+index 3ef33d3..8b12b31 100644
+--- a/tests/test_api_key_detect.py
++++ b/tests/test_api_key_detect.py
+@@ -121,13 +121,33 @@ class TruncatedKeyTests(unittest.TestCase):
+         self.assertTrue(det.incomplete)
+         self.assertIn("truncated", det.reason)
  
- import platform as _platform
- import subprocess as _subprocess
-+import time as _time
++    def test_aq_auth_key_detected_as_gemini(self) -> None:
++        from providers.key_detect import application_plan
 +
-+# Startup timing: stamped before the heavy imports below, so the Activity
-+# Log can say where launch time goes (see _startup_mark).
-+_STARTED_AT = _time.perf_counter()
++        det = detect_api_key("AQ." + "A" * 50)   # 53 chars, new Google Auth format
++        self.assertEqual(det.provider_id, "gemini")
++        self.assertEqual(det.confidence, "certain")
++        self.assertEqual(det.kind, "gemini_live")
++        self.assertFalse(det.incomplete)
++        self.assertEqual(application_plan(det)["slot"], "gemini_api_key")
++
++    def test_truncated_aq_key_warns_and_stays_manual(self) -> None:
++        from providers.key_detect import application_plan
++
++        det = detect_api_key("AQ." + "A" * 20)   # e.g. the masked list display copied
++        self.assertEqual(det.provider_id, "gemini")
++        self.assertTrue(det.incomplete)
++        self.assertIn("truncated", det.reason)
++        self.assertEqual(application_plan(det)["slot"], "manual")
++
+     def test_short_groq_hf_and_anthropic_flagged(self) -> None:
+         self.assertTrue(detect_api_key("gsk_" + "a" * 10).incomplete)
+         self.assertTrue(detect_api_key("hf_" + "a" * 5).incomplete)
+         self.assertTrue(detect_api_key("sk-ant-" + "a" * 10).incomplete)
  
- # ── Nuclear: force CREATE_NO_WINDOW on EVERY subprocess call on Windows ───────
- # This patches Popen itself, so no per-file flag is needed anywhere.
-@@ -3151,6 +3156,7 @@ class JarvisLive:
-         self._hold(asyncio.create_task(self._process_watch_loop()), "process-watch")
-         self._hold(asyncio.create_task(self._start_freeze_watch()), "freeze-watch")
+     def test_full_length_keys_not_incomplete(self) -> None:
+-        for key in ("AIza" + "A" * 35, "gsk_" + "a" * 40, "hf_" + "a" * 34):
++        for key in ("AIza" + "A" * 35, "AQ." + "A" * 50, "gsk_" + "a" * 40,
++                    "hf_" + "a" * 34):
+             self.assertFalse(detect_api_key(key).incomplete, key[:6])
  
-+        _startup_pending = True   # first live connect gets a timing mark
-         while True:
-             try:
-                 self._ensure_executor()
-@@ -3238,6 +3244,9 @@ class JarvisLive:
-                     self._interrupted          = False
+     def test_too_short_to_recognise_stays_unknown(self) -> None:
+@@ -142,5 +162,31 @@ class TruncatedKeyTests(unittest.TestCase):
+         self.assertTrue(det.supported)
+         self.assertEqual(application_plan(det)["slot"], "manual")
  
-                     print("[JARVIS] Connected.")
-+                    if _startup_pending:
-+                        _startup_pending = False
-+                        _startup_mark(self.ui, "live connected")
-                     # A session that reached this point connected: the failure
-                     # streak starts again from zero, so the next drop is a
-                     # first drop (told to the user, backed off gently) rather
-@@ -3543,6 +3552,20 @@ def _boot_guard(step: str) -> None:
-         failures.note("main.boot_guard", error)
- 
- 
-+def _startup_mark(ui, label: str) -> None:
-+    """One Activity Log line: seconds from process start to `label`.
 +
-+    Diagnostic only — the next slow launch on the owner's machine says
-+    whether the time went to imports, the window, the key wait, or the
-+    Live connect, instead of guessing. Never allowed to break startup.
-+    """
-+    try:
-+        elapsed = time.perf_counter() - _STARTED_AT
-+        ui.write_log(f"SYS: startup — {label} in {elapsed:.1f}s")
-+    except Exception as exc:  # noqa: BLE001 — timing must never break a launch
-+        print(f"[startup] {label} (mark failed: {exc})")
++class AuthKeyScrubTests(unittest.TestCase):
++    """New-format AQ. keys are scrubbed like AIza keys wherever secrets are masked."""
 +
++    def test_crash_redact_covers_aq_keys(self):
++        from core.crash import redact
 +
- def main():
-     """Start the program: show the window, run the assistant on a background thread, and give the main
-     thread to Qt until the window closes.
-@@ -3552,13 +3575,16 @@ def main():
-     start that went like this (`core/boot_guard.py`).
-     """
-     ui = JarvisUI("face.png")
-+    _startup_mark(ui, "window shown")
-     # A change Ultron made to its own code is trusted once this start has lasted, or ended normally.
-     _boot_guard("arm")
- 
-     def runner():
-         try:
-             ui.wait_for_api_key()
-+            _startup_mark(ui, "key ready / setup done")
-             jarvis = JarvisLive(ui)
-+            _startup_mark(ui, "assistant built")
-             try:
-                 asyncio.run(jarvis.run())
-             except KeyboardInterrupt:
-diff --git a/tests/test_bugfix_pass.py b/tests/test_bugfix_pass.py
-index 8d43072..fc71283 100644
---- a/tests/test_bugfix_pass.py
-+++ b/tests/test_bugfix_pass.py
-@@ -463,6 +463,30 @@ class RestartTests(Sandboxed):
-         self.assertIn("run.ps1", log)
- 
- 
-+class StartupMarkTests(Sandboxed):
-+    """_startup_mark logs elapsed seconds and can never break a launch."""
++        key = "AQ." + "Ab3-" * 12
++        self.assertNotIn(key, redact(f"failed with {key}"))
 +
-+    def test_startup_mark_logs_elapsed_and_never_raises(self):
-+        import main as app_main
++    def test_reconnect_credential_scrub_covers_aq_keys(self):
++        from core.reconnect_policy import _CREDENTIAL
 +
-+        lines = []
++        key = "AQ." + "Ab3-" * 12
++        out = _CREDENTIAL.sub("[redacted]", f"APIError: key {key} refused")
++        self.assertNotIn(key, out)
 +
-+        class FakeUI:
-+            def write_log(self, text):
-+                lines.append(text)
++    def test_ship_and_scan_shapes_cover_aq_keys(self):
++        from custom_jarvis.ship import _TOKEN_SHAPES
++        from scripts.deep_scan import SECRET_SHAPES
 +
-+        app_main._startup_mark(FakeUI(), "window shown")
-+        self.assertEqual(len(lines), 1)
-+        self.assertTrue(lines[0].startswith("SYS: startup — window shown in "))
-+        self.assertTrue(lines[0].endswith("s"))
-+
-+        class BrokenUI:
-+            def write_log(self, text):
-+                raise RuntimeError("boom")
-+
-+        app_main._startup_mark(BrokenUI(), "window shown")  # must not raise
++        key = "AQ." + "aB3-" * 12
++        self.assertTrue(any(p.search(key) for p in _TOKEN_SHAPES))
++        self.assertTrue(any(p.search(key) for p, _label in SECRET_SHAPES))
 +
 +
- # ── the first-run screen ────────────────────────────────────────────────────
- 
- class SetupScreenTextTests(Sandboxed):
+ if __name__ == "__main__":
+     unittest.main()
 diff --git a/tests/test_setup_overlay_detect.py b/tests/test_setup_overlay_detect.py
-index 1d61937..fea37c5 100644
+index fea37c5..3240435 100644
 --- a/tests/test_setup_overlay_detect.py
 +++ b/tests/test_setup_overlay_detect.py
-@@ -181,5 +181,43 @@ class WrongSlotKeyTests(unittest.TestCase):
+@@ -181,6 +181,46 @@ class WrongSlotKeyTests(unittest.TestCase):
          self.assertEqual(self.emitted[0]["gemini_api_key"], "not-a-key-shape")
  
  
-+class KeyPreviewTests(unittest.TestCase):
-+    """Each key field shows first4…last4 + length (owner request), while
-+    the field itself keeps Password echo and its text is never altered."""
++class AqKeyTests(unittest.TestCase):
++    """New-format Google Auth keys (AQ.…): detected and routed like AIza
++    keys, never refused as another platform's, and a truncated paste warns
++    instead of routing."""
 +
 +    def setUp(self):
 +        self.ov = ui.SetupOverlay()
 +        self.ov.show()
 +        APP.processEvents()
++        self.emitted = []
++        self.ov.done.connect(self.emitted.append)
 +
 +    def tearDown(self):
 +        self.ov.close()
 +        self.ov.deleteLater()
 +
-+    def test_gemini_field_previews_first_and_last_four(self):
-+        key = "AIza" + "A" * 31 + "wxyz"   # 39 chars, like a real Gemini key
-+        self.ov._key_input.setText(key)
++    def test_aq_key_routes_from_paste_any_key_into_gemini_box(self):
++        key = "AQ." + "A" * 50
++        self.ov._any_key_input.setText(key)
 +        APP.processEvents()
-+        self.assertEqual(self.ov._key_preview.text(), "AIza…wxyz · 39 chars")
++        self.assertIn("Google Gemini", self.ov._any_hint.text())
++        self.ov._apply_any_key()
 +        self.assertEqual(self.ov._key_input.text(), key)
++        self.assertIn("voice brain set", self.ov._any_hint.text())
 +
-+    def test_short_key_shows_only_length(self):
-+        self.ov._prov_key_input.setText("gsk_short")
++    def test_aq_key_in_gemini_box_submits(self):
++        key = "AQ." + "B" * 50
++        self.ov._key_input.setText(key)
++        self.ov._submit()
++        self.assertEqual(len(self.emitted), 1)
++        self.assertEqual(self.emitted[0]["gemini_api_key"], key)
++
++    def test_truncated_aq_key_warns_and_does_not_route(self):
++        self.ov._any_key_input.setText("AQ." + "A" * 20)
 +        APP.processEvents()
-+        self.assertEqual(self.ov._prov_key_preview.text(), "•••• · 9 chars")
-+
-+    def test_empty_key_shows_nothing(self):
-+        self.ov._any_key_input.setText("x")
-+        self.ov._any_key_input.clear()
-+        APP.processEvents()
-+        self.assertEqual(self.ov._any_key_preview.text(), "")
-+
-+    def test_preview_text_helper_bounds(self):
-+        show = ui.SetupOverlay._key_preview_text
-+        self.assertEqual(show(""), "")
-+        self.assertEqual(show("12345678901"), "•••• · 11 chars")
-+        self.assertEqual(show("gsk_" + "z" * 40), "gsk_…zzzz · 44 chars")
++        self.assertIn("truncated", self.ov._any_hint.text())
++        self.ov._apply_any_key()
++        self.assertEqual(self.ov._key_input.text(), "")
 +
 +
- if __name__ == "__main__":
-     unittest.main()
+ class KeyPreviewTests(unittest.TestCase):
+     """Each key field shows first4…last4 + length (owner request), while
+     the field itself keeps Password echo and its text is never altered."""
 diff --git a/ui.py b/ui.py
-index da3411a..a62cb6c 100644
+index a62cb6c..cccabcc 100644
 --- a/ui.py
 +++ b/ui.py
-@@ -994,10 +994,13 @@ class SetupOverlay(QWidget):
-         self._any_key_input = _field("paste a Gemini / Groq / OpenAI / DeepSeek / … key")
-         self._any_key_input.setEchoMode(QLineEdit.EchoMode.Password)
-         self._any_key_input.textChanged.connect(self._on_any_key_hint)
-+        self._any_key_input.textChanged.connect(self._update_key_previews)
-         self._any_key_input.editingFinished.connect(self._apply_any_key)
-         layout.addWidget(self._any_key_input)
-         self._any_hint = _lbl("", 8, color=C.ACC2, align=Qt.AlignmentFlag.AlignLeft)
-         layout.addWidget(self._any_hint)
-+        self._any_key_preview = _lbl("", 8, color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft)
-+        layout.addWidget(self._any_key_preview)
- 
+@@ -1005,7 +1005,7 @@ class SetupOverlay(QWidget):
          # ── 1. the Live brain ────────────────────────────────────────────────
          layout.addWidget(_lbl("GEMINI LIVE  (voice, camera, the conversation)",
-@@ -1005,7 +1008,10 @@ class SetupOverlay(QWidget):
-         self._key_input = _field("AIza…   —  leave blank to use a provider below")
+                               8, color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft))
+-        self._key_input = _field("AIza…   —  leave blank to use a provider below")
++        self._key_input = _field("Google AI Studio key   —  leave blank to use a provider below")
          self._key_input.setEchoMode(QLineEdit.EchoMode.Password)
          self._key_input.textChanged.connect(self._on_key_edited)
-+        self._key_input.textChanged.connect(self._update_key_previews)
-         layout.addWidget(self._key_input)
-+        self._key_preview = _lbl("", 8, color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft)
-+        layout.addWidget(self._key_preview)
+         self._key_input.textChanged.connect(self._update_key_previews)
+@@ -1224,6 +1224,14 @@ class SetupOverlay(QWidget):
+             self._any_hint.setText(f"Looks like {det.label} — press Tab or Enter to set the voice brain.")
+         elif plan["slot"] == "provider":
+             self._any_hint.setText(f"Looks like {det.label} — press Tab or Enter to select that platform.")
++        elif det.incomplete:
++            # Recognised shape, implausible length: a truncated paste (e.g.
++            # the masked list display copied instead of the full key).
++            # Routing refuses to slot it (manual), so say that plainly
++            # instead of promising a Tab-apply that will not happen.
++            self._any_hint.setText(
++                f"That looks truncated ({len(_key)} chars) — copy the full key "
++                "again (Google AI Studio: open the key, then Copy key) and paste it whole.")
+         elif det.confidence == "ambiguous":
+             names = " or ".join(label for _pid, label, _kind in det.candidates)
+             self._any_hint.setText(f"That key shape matches {names} — pick the platform below.")
+@@ -1232,7 +1240,9 @@ class SetupOverlay(QWidget):
+         elif det.confidence != "unknown":
+             self._any_hint.setText(f"Looks like {det.label} — press Tab or Enter to apply.")
+         else:
+-            self._any_hint.setText("")
++            self._any_hint.setText(
++                "Key shape not recognized — if this is a Google AI Studio key, "
++                "paste it into the GEMINI LIVE box below.")
  
-         layout.addWidget(_sep())
-         # ── 2. any other provider ────────────────────────────────────────────
-@@ -1059,7 +1065,10 @@ class SetupOverlay(QWidget):
-         self._prov_key_input = _field("API key (not needed for a local server)")
-         self._prov_key_input.setEchoMode(QLineEdit.EchoMode.Password)
-         self._prov_key_input.textChanged.connect(self._on_prov_key_hint)
-+        self._prov_key_input.textChanged.connect(self._update_key_previews)
-         layout.addWidget(self._prov_key_input)
-+        self._prov_key_preview = _lbl("", 8, color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft)
-+        layout.addWidget(self._prov_key_preview)
- 
-         add_row = QHBoxLayout(); add_row.setSpacing(6)
-         add_btn = QPushButton("＋  ADD PROVIDER")
-@@ -1245,6 +1254,7 @@ class SetupOverlay(QWidget):
-         if plan["slot"] == "gemini_api_key":
-             self._key_input.setText(key)
-             self._any_hint.setText(f"✓ {det.label} detected — voice brain set (field 2 below).")
-+            self._update_key_previews()
-             return
-         index = self._combo_index_for(plan["provider_id"])
-         if index >= 0:
-@@ -1252,6 +1262,7 @@ class SetupOverlay(QWidget):
-         self._prov_key_input.setText(key)
-         self._any_hint.setText(
-             f"✓ Detected: {det.label} — platform set below. Type the model name, then ADD PROVIDER.")
-+        self._update_key_previews()
- 
-     def _on_prov_key_hint(self, _text: str):
-         """Hint only, never auto-switch: flag a key/platform mismatch live.
-@@ -1443,6 +1454,28 @@ class SetupOverlay(QWidget):
+     def _apply_any_key(self):
+         """editingFinished: move the key into its detected home and select it.
+@@ -1448,7 +1458,7 @@ class SetupOverlay(QWidget):
+         self._rejected_key = self._key_input.text().strip()
+         self._key_banner.setText(
+             "The GEMINI LIVE key was refused by Google. Paste a Google AI Studio "
+-            "key (starts with AIza…) into the GEMINI LIVE box — a Groq, OpenAI or "
++            "key (AIza… or AQ.… format) into the GEMINI LIVE box — a Groq, OpenAI or "
+             "DeepSeek key in a provider row cannot open the voice session.")
+         self._key_banner.setVisible(True)
          self._mark_key_bad(True)
-         self._key_input.setFocus()
- 
-+    @staticmethod
-+    def _key_preview_text(text) -> str:
-+        """What a key field may show about its contents: first/last 4 + length.
-+
-+        Enough to tell two keys apart and catch a truncated paste, never
-+        enough to reconstruct the key. Under 12 characters only the length
-+        shows — first+last would be most of a short secret. The field
-+        itself keeps Password echo; this label is the only cleartext.
-+        """
-+        key = str(text or "").strip()
-+        if not key:
-+            return ""
-+        if len(key) < 12:
-+            return f"•••• · {len(key)} chars"
-+        return f"{key[:4]}…{key[-4:]} · {len(key)} chars"
-+
-+    def _update_key_previews(self, *_a):
-+        for label, field in ((self._any_key_preview, self._any_key_input),
-+                             (self._key_preview, self._key_input),
-+                             (self._prov_key_preview, self._prov_key_input)):
-+            label.setText(self._key_preview_text(field.text()))
-+
-     def _on_key_edited(self, _text: str):
-         """Typing a replacement key ends the refused state: banner and red
-         border clear, and the unchanged-key guard in _submit no longer applies
+@@ -1517,7 +1527,7 @@ class SetupOverlay(QWidget):
+             # was stuck in, with no hint which box mattered.
+             self._error.setText(
+                 "That is the same key Google just refused — paste a different "
+-                "AIza… key into the GEMINI LIVE box.")
++                "Google AI Studio key into the GEMINI LIVE box.")
+             self._mark_key_bad(True)
+             self._key_input.setFocus()
+             return
+@@ -1527,7 +1537,7 @@ class SetupOverlay(QWidget):
+             # here is exactly how it ends up refused by Google in a loop.
+             # Detection is format-only and offline (providers.key_detect, the
+             # same one the paste-any-key field uses): a certain/likely
+-            # other-platform shape is refused by name; a real AIza key, or a
++            # other-platform shape is refused by name; a real Google key, or a
+             # shape nobody recognises, goes through and Google arbitrates.
+             try:
+                 from providers.key_detect import detect_api_key
+@@ -1539,7 +1549,7 @@ class SetupOverlay(QWidget):
+                     and det.confidence in ("certain", "likely"):
+                 self._error.setText(
+                     f"That looks like a {det.label} key — it belongs in a provider "
+-                    "row below, not the GEMINI LIVE box. Paste an AIza… Google AI "
++                    "row below, not the GEMINI LIVE box. Paste a Google AI "
+                     "Studio key here.")
+                 self._mark_key_bad(True)
+                 self._key_input.setFocus()
+-- 
+2.39.5
+
