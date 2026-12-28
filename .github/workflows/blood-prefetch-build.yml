@@ -224,6 +224,7 @@ jobs:
           cd /tmp/binart
           ls -la
           if [ -z "$(ls -A .)" ]; then echo "no artifacts reached publish" > README.txt; fi
+          cd "$GITHUB_WORKSPACE"
           (sha256sum prefetch-linux-x86_64 prefetch-windows-x86_64.exe > SHA256SUMS.txt) 2>/dev/null || true
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
