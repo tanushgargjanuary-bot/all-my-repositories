@@ -1,73 +1,280 @@
-diff --git a/ruff.toml b/ruff.toml
-index aea47b2..83ed0da 100644
---- a/ruff.toml
-+++ b/ruff.toml
-@@ -9,6 +9,12 @@
- # without leaving a file (see the comments in main.py). Moving those imports
- # would change startup behaviour, so this file is exempt from E402 instead of
- # pretending the imports can move to the top.
-+#
-+# ui.py is exempt for the mirror reason: QT_LOGGING_RULES must be set in the
-+# environment before Qt is imported (afterwards the ffmpeg banner leaks), and
-+# the Qt Multimedia names are defined lazily for startup speed. Its imports
-+# deliberately sit after those statements.
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 0d03d34..de5f01f 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -35,7 +35,7 @@ edit the module docstring instead and run it again.
+ | `custom_gate.py` | 165 | Human-only, fail-closed action gate for both MARK voice engines. | test_architecture_boundaries, test_batch_gate, test_display_text, test_gate_holds_input, test_mark_integration, test_policy |
+ | `digest.py` | 221 | core/digest.py — the daily digest: it tells you, and it does nothing else. | test_background_loops, test_crash, test_plugins_bundle, test_proof_gate, test_self_change, test_suite_assistant |
+ | `display_text.py` | 93 | core/display_text.py — text that is shown to the owner for a decision, shown as it is. | test_display_text |
+-| `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_hybrid_ipc, test_live_transport, test_workflow_hygiene |
++| `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_hybrid_ipc, test_live_transport, test_setup_overlay_detect, test_workflow_hygiene |
+ | `evolution_rubrics.py` | 99 | Dynamic rubric generation and multi-paradigm architecture tournament for Ultron. | test_evolution_rubrics |
+ | `expression.py` | 293 | core/expression.py — what the face is feeling, as numbers. | test_expression, test_launchers, test_plugins_bundle, test_upstream_sync |
+ | `failures.py` | 130 | Where a failure goes when nothing can be done about it. | test_background_loops, test_child_output, test_computer_capability, test_config_safety, test_crash, test_dispatch_smoke, test_file_controller_hardening, test_gemini_resilience, test_health_center, test_hybrid_ipc, test_installer, test_leaf_generations, test_memory_safety, test_native_watch, test_providers_panel_reports, test_self_change, test_suite_assistant, test_tool_contract, test_tool_gateway, test_triggers, test_tts_fallback, test_video_player, test_wake_word |
+@@ -269,7 +269,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
  
- [lint.per-file-ignores]
- "main.py" = ["E402"]
-+"ui.py" = ["E402"]
+-## `tests/` — 157 modules, 41,560 lines
++## `tests/` — 157 modules, 41,622 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -294,7 +294,7 @@ edit the module docstring instead and run it again.
+ | `test_boot_guard.py` | 739 | A change Ultron made to its own code has to survive a start, or it is put back. | — |
+ | `test_bootstrap.py` | 410 | tests/test_bootstrap.py — the double-click path. | test_bootstrap, test_suite_safety |
+ | `test_branch_report.py` | 53 | Tests for the branch report: parsing, grouping, and the shallow-clone note. | — |
+-| `test_bugfix_pass.py` | 693 | tests/test_bugfix_pass.py — defects found by reading the code, not by looking. | test_bugfix_pass |
++| `test_bugfix_pass.py` | 717 | tests/test_bugfix_pass.py — defects found by reading the code, not by looking. | test_bugfix_pass |
+ | `test_capability_guide.py` | 97 | Routing checks for the capability guide. | — |
+ | `test_check_install.py` | 141 | tests/test_check_install.py — the check that says whether requirements.txt really installed. | test_check_install |
+ | `test_child_output.py` | 230 | A background program's output is logged, not thrown away. | — |
+@@ -392,7 +392,7 @@ edit the module docstring instead and run it again.
+ | `test_self_modify_gate.py` | 91 | `self_modify` and `system_prompt`: the two tools that change the assistant itself. | — |
+ | `test_selfimprove.py` | 293 | tests/test_selfimprove.py — does the improvement loop only keep real gains? | test_selfimprove |
+ | `test_session_memory_search.py` | 67 | Recall saved session summaries through the existing memory search path. | — |
+-| `test_setup_overlay_detect.py` | 185 | Setup overlay: paste-any-key detection wiring (ui.SetupOverlay). | — |
++| `test_setup_overlay_detect.py` | 223 | Setup overlay: paste-any-key detection wiring (ui.SetupOverlay). | — |
+ | `test_shipping.py` | 539 | tests/test_shipping.py — shipping to GitHub and updating from it, for real. | test_shipping |
+ | `test_sidecar.py` | 155 | tests/test_sidecar.py — the compiled part must never be a hard requirement. | test_sidecar |
+ | `test_situation.py` | 210 | tests/test_situation.py - what the assistant knows about the machine. | test_situation |
+diff --git a/main.py b/main.py
+index 4324921..c2a8555 100644
+--- a/main.py
++++ b/main.py
+@@ -10,6 +10,11 @@ imports sit after those early steps on purpose (see `ruff.toml`).
+ 
+ import platform as _platform
+ import subprocess as _subprocess
++import time as _time
++
++# Startup timing: stamped before the heavy imports below, so the Activity
++# Log can say where launch time goes (see _startup_mark).
++_STARTED_AT = _time.perf_counter()
+ 
+ # ── Nuclear: force CREATE_NO_WINDOW on EVERY subprocess call on Windows ───────
+ # This patches Popen itself, so no per-file flag is needed anywhere.
+@@ -3151,6 +3156,7 @@ class JarvisLive:
+         self._hold(asyncio.create_task(self._process_watch_loop()), "process-watch")
+         self._hold(asyncio.create_task(self._start_freeze_watch()), "freeze-watch")
+ 
++        _startup_pending = True   # first live connect gets a timing mark
+         while True:
+             try:
+                 self._ensure_executor()
+@@ -3238,6 +3244,9 @@ class JarvisLive:
+                     self._interrupted          = False
+ 
+                     print("[JARVIS] Connected.")
++                    if _startup_pending:
++                        _startup_pending = False
++                        _startup_mark(self.ui, "live connected")
+                     # A session that reached this point connected: the failure
+                     # streak starts again from zero, so the next drop is a
+                     # first drop (told to the user, backed off gently) rather
+@@ -3543,6 +3552,20 @@ def _boot_guard(step: str) -> None:
+         failures.note("main.boot_guard", error)
+ 
+ 
++def _startup_mark(ui, label: str) -> None:
++    """One Activity Log line: seconds from process start to `label`.
++
++    Diagnostic only — the next slow launch on the owner's machine says
++    whether the time went to imports, the window, the key wait, or the
++    Live connect, instead of guessing. Never allowed to break startup.
++    """
++    try:
++        elapsed = time.perf_counter() - _STARTED_AT
++        ui.write_log(f"SYS: startup — {label} in {elapsed:.1f}s")
++    except Exception as exc:  # noqa: BLE001 — timing must never break a launch
++        print(f"[startup] {label} (mark failed: {exc})")
++
++
+ def main():
+     """Start the program: show the window, run the assistant on a background thread, and give the main
+     thread to Qt until the window closes.
+@@ -3552,13 +3575,16 @@ def main():
+     start that went like this (`core/boot_guard.py`).
+     """
+     ui = JarvisUI("face.png")
++    _startup_mark(ui, "window shown")
+     # A change Ultron made to its own code is trusted once this start has lasted, or ended normally.
+     _boot_guard("arm")
+ 
+     def runner():
+         try:
+             ui.wait_for_api_key()
++            _startup_mark(ui, "key ready / setup done")
+             jarvis = JarvisLive(ui)
++            _startup_mark(ui, "assistant built")
+             try:
+                 asyncio.run(jarvis.run())
+             except KeyboardInterrupt:
+diff --git a/tests/test_bugfix_pass.py b/tests/test_bugfix_pass.py
+index 8d43072..fc71283 100644
+--- a/tests/test_bugfix_pass.py
++++ b/tests/test_bugfix_pass.py
+@@ -463,6 +463,30 @@ class RestartTests(Sandboxed):
+         self.assertIn("run.ps1", log)
+ 
+ 
++class StartupMarkTests(Sandboxed):
++    """_startup_mark logs elapsed seconds and can never break a launch."""
++
++    def test_startup_mark_logs_elapsed_and_never_raises(self):
++        import main as app_main
++
++        lines = []
++
++        class FakeUI:
++            def write_log(self, text):
++                lines.append(text)
++
++        app_main._startup_mark(FakeUI(), "window shown")
++        self.assertEqual(len(lines), 1)
++        self.assertTrue(lines[0].startswith("SYS: startup — window shown in "))
++        self.assertTrue(lines[0].endswith("s"))
++
++        class BrokenUI:
++            def write_log(self, text):
++                raise RuntimeError("boom")
++
++        app_main._startup_mark(BrokenUI(), "window shown")  # must not raise
++
++
+ # ── the first-run screen ────────────────────────────────────────────────────
+ 
+ class SetupScreenTextTests(Sandboxed):
+diff --git a/tests/test_setup_overlay_detect.py b/tests/test_setup_overlay_detect.py
+index 1d61937..fea37c5 100644
+--- a/tests/test_setup_overlay_detect.py
++++ b/tests/test_setup_overlay_detect.py
+@@ -181,5 +181,43 @@ class WrongSlotKeyTests(unittest.TestCase):
+         self.assertEqual(self.emitted[0]["gemini_api_key"], "not-a-key-shape")
+ 
+ 
++class KeyPreviewTests(unittest.TestCase):
++    """Each key field shows first4…last4 + length (owner request), while
++    the field itself keeps Password echo and its text is never altered."""
++
++    def setUp(self):
++        self.ov = ui.SetupOverlay()
++        self.ov.show()
++        APP.processEvents()
++
++    def tearDown(self):
++        self.ov.close()
++        self.ov.deleteLater()
++
++    def test_gemini_field_previews_first_and_last_four(self):
++        key = "AIza" + "A" * 31 + "wxyz"   # 39 chars, like a real Gemini key
++        self.ov._key_input.setText(key)
++        APP.processEvents()
++        self.assertEqual(self.ov._key_preview.text(), "AIza…wxyz · 39 chars")
++        self.assertEqual(self.ov._key_input.text(), key)
++
++    def test_short_key_shows_only_length(self):
++        self.ov._prov_key_input.setText("gsk_short")
++        APP.processEvents()
++        self.assertEqual(self.ov._prov_key_preview.text(), "•••• · 9 chars")
++
++    def test_empty_key_shows_nothing(self):
++        self.ov._any_key_input.setText("x")
++        self.ov._any_key_input.clear()
++        APP.processEvents()
++        self.assertEqual(self.ov._any_key_preview.text(), "")
++
++    def test_preview_text_helper_bounds(self):
++        show = ui.SetupOverlay._key_preview_text
++        self.assertEqual(show(""), "")
++        self.assertEqual(show("12345678901"), "•••• · 11 chars")
++        self.assertEqual(show("gsk_" + "z" * 40), "gsk_…zzzz · 44 chars")
++
++
+ if __name__ == "__main__":
+     unittest.main()
 diff --git a/ui.py b/ui.py
-index a3716cb..da3411a 100644
+index da3411a..a62cb6c 100644
 --- a/ui.py
 +++ b/ui.py
-@@ -64,25 +64,6 @@ QAudioOutput = QMediaPlayer = QGraphicsVideoItem = None
- HAVE_VIDEO = False
- _VIDEO_TRIED = False
+@@ -994,10 +994,13 @@ class SetupOverlay(QWidget):
+         self._any_key_input = _field("paste a Gemini / Groq / OpenAI / DeepSeek / … key")
+         self._any_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+         self._any_key_input.textChanged.connect(self._on_any_key_hint)
++        self._any_key_input.textChanged.connect(self._update_key_previews)
+         self._any_key_input.editingFinished.connect(self._apply_any_key)
+         layout.addWidget(self._any_key_input)
+         self._any_hint = _lbl("", 8, color=C.ACC2, align=Qt.AlignmentFlag.AlignLeft)
+         layout.addWidget(self._any_hint)
++        self._any_key_preview = _lbl("", 8, color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft)
++        layout.addWidget(self._any_key_preview)
  
--
--def _ensure_video() -> bool:
--    """Import Qt Multimedia on first use. True when video can play."""
--    global QAudioOutput, QMediaPlayer, QGraphicsVideoItem, HAVE_VIDEO, _VIDEO_TRIED
--    if _VIDEO_TRIED:
--        return HAVE_VIDEO
--    _VIDEO_TRIED = True
--    try:
--        from PyQt6.QtMultimedia import QAudioOutput as _audio_output
--        from PyQt6.QtMultimedia import QMediaPlayer as _media_player
--        from PyQt6.QtMultimediaWidgets import QGraphicsVideoItem as _video_item
--
--        QAudioOutput, QMediaPlayer, QGraphicsVideoItem = (
--            _audio_output, _media_player, _video_item)
--        HAVE_VIDEO = True
--    except Exception as _e:  # noqa: BLE001 - reported, never fatal
--        print(f"[Video] playback unavailable ({_e}) — the HUD will not show video.")
--    return HAVE_VIDEO
--
- from PyQt6.QtWidgets import (
-     QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
-     QMainWindow, QPushButton, QScrollArea, QSizePolicy, QSplitter,
-@@ -134,6 +115,25 @@ _RIGHT_W = 340
- _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
+         # ── 1. the Live brain ────────────────────────────────────────────────
+         layout.addWidget(_lbl("GEMINI LIVE  (voice, camera, the conversation)",
+@@ -1005,7 +1008,10 @@ class SetupOverlay(QWidget):
+         self._key_input = _field("AIza…   —  leave blank to use a provider below")
+         self._key_input.setEchoMode(QLineEdit.EchoMode.Password)
+         self._key_input.textChanged.connect(self._on_key_edited)
++        self._key_input.textChanged.connect(self._update_key_previews)
+         layout.addWidget(self._key_input)
++        self._key_preview = _lbl("", 8, color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft)
++        layout.addWidget(self._key_preview)
  
+         layout.addWidget(_sep())
+         # ── 2. any other provider ────────────────────────────────────────────
+@@ -1059,7 +1065,10 @@ class SetupOverlay(QWidget):
+         self._prov_key_input = _field("API key (not needed for a local server)")
+         self._prov_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+         self._prov_key_input.textChanged.connect(self._on_prov_key_hint)
++        self._prov_key_input.textChanged.connect(self._update_key_previews)
+         layout.addWidget(self._prov_key_input)
++        self._prov_key_preview = _lbl("", 8, color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft)
++        layout.addWidget(self._prov_key_preview)
  
-+def _ensure_video() -> bool:
-+    """Import Qt Multimedia on first use. True when video can play."""
-+    global QAudioOutput, QMediaPlayer, QGraphicsVideoItem, HAVE_VIDEO, _VIDEO_TRIED
-+    if _VIDEO_TRIED:
-+        return HAVE_VIDEO
-+    _VIDEO_TRIED = True
-+    try:
-+        from PyQt6.QtMultimedia import QAudioOutput as _audio_output
-+        from PyQt6.QtMultimedia import QMediaPlayer as _media_player
-+        from PyQt6.QtMultimediaWidgets import QGraphicsVideoItem as _video_item
+         add_row = QHBoxLayout(); add_row.setSpacing(6)
+         add_btn = QPushButton("＋  ADD PROVIDER")
+@@ -1245,6 +1254,7 @@ class SetupOverlay(QWidget):
+         if plan["slot"] == "gemini_api_key":
+             self._key_input.setText(key)
+             self._any_hint.setText(f"✓ {det.label} detected — voice brain set (field 2 below).")
++            self._update_key_previews()
+             return
+         index = self._combo_index_for(plan["provider_id"])
+         if index >= 0:
+@@ -1252,6 +1262,7 @@ class SetupOverlay(QWidget):
+         self._prov_key_input.setText(key)
+         self._any_hint.setText(
+             f"✓ Detected: {det.label} — platform set below. Type the model name, then ADD PROVIDER.")
++        self._update_key_previews()
+ 
+     def _on_prov_key_hint(self, _text: str):
+         """Hint only, never auto-switch: flag a key/platform mismatch live.
+@@ -1443,6 +1454,28 @@ class SetupOverlay(QWidget):
+         self._mark_key_bad(True)
+         self._key_input.setFocus()
+ 
++    @staticmethod
++    def _key_preview_text(text) -> str:
++        """What a key field may show about its contents: first/last 4 + length.
 +
-+        QAudioOutput, QMediaPlayer, QGraphicsVideoItem = (
-+            _audio_output, _media_player, _video_item)
-+        HAVE_VIDEO = True
-+    except Exception as _e:  # noqa: BLE001 - reported, never fatal
-+        print(f"[Video] playback unavailable ({_e}) — the HUD will not show video.")
-+    return HAVE_VIDEO
++        Enough to tell two keys apart and catch a truncated paste, never
++        enough to reconstruct the key. Under 12 characters only the length
++        shows — first+last would be most of a short secret. The field
++        itself keeps Password echo; this label is the only cleartext.
++        """
++        key = str(text or "").strip()
++        if not key:
++            return ""
++        if len(key) < 12:
++            return f"•••• · {len(key)} chars"
++        return f"{key[:4]}…{key[-4:]} · {len(key)} chars"
 +
++    def _update_key_previews(self, *_a):
++        for label, field in ((self._any_key_preview, self._any_key_input),
++                             (self._key_preview, self._key_input),
++                             (self._prov_key_preview, self._prov_key_input)):
++            label.setText(self._key_preview_text(field.text()))
 +
- class C:
-     """The colours the whole window draws with, as class attributes.
- 
+     def _on_key_edited(self, _text: str):
+         """Typing a replacement key ends the refused state: banner and red
+         border clear, and the unchanged-key guard in _submit no longer applies
