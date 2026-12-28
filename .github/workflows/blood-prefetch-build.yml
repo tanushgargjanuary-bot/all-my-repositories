@@ -73,7 +73,9 @@ jobs:
 
   windows:
     runs-on: windows-2025
-    shell: pwsh
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
       - name: Install Blood v0.0.26 (sha256-verified)
