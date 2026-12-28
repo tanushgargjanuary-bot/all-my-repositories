@@ -16,15 +16,15 @@
   few fixable problems (a stale index page, a complexity limit, a
   timing issue in the learning ledger); every one was found, fixed,
   re-checked on a clean copy, and sent again. The newest draft
-  (**#115 in Ultron-Jarvis**) now passes every check the work itself
+  (**#117 in Ultron-Jarvis**) now passes every check the work itself
   can influence — both computer suites, the speed gate, everything.
-  **The owner's one remaining step is to open draft #115 in
+  **The owner's one remaining step is to open draft #117 in
   Ultron-Jarvis, mark it ready, and press merge** (older drafts
-  #113/#114 can simply be closed). Two checks will still show red
-  and neither is caused by this work: the Rust tests flip between
-  pass and fail on their own (pressing re-run on that check usually
-  settles it), and a style-grading bot wants changes the project
-  deliberately does not make. Full record:
+  #113–#116 can simply be closed). One check still shows red and
+  it is not caused by this work: a style-grading bot wants changes
+  the project deliberately does not make. (The Rust tests flip
+  between pass and fail on their own from round to round; they
+  passed this round.) Full record:
   `docs/ULTRON_JARVIS_DELIVERY.md`, Iters 5–6.
 - **How the delivery works is now written down for good (2026-12-27).**
   Everything learned the hard way — which robot may do what, the exact
@@ -38,10 +38,11 @@
   scan snapshot is regenerated, and historical prompts are filed
   away properly. One harmless sentence in a report template was
   corrected (it named a test file that no longer exists under that
-  name). Everything is gathered into draft **#116** in Ultron-Jarvis,
-  which passes all its real checks. Merging #116 is the step left —
+  name). Everything is gathered into the newest draft (**#117** in
+  Ultron-Jarvis), which passes all its real checks. Merging #117 is
+  the step left —
   it brings both the new Ultron work and the cleanup in one go, and
-  drafts #113–#115 can then be closed. (My access still cannot press
+  drafts #113–#116 can then be closed. (My access still cannot press
   merge there — tried again today and GitHub refused — so the
   cleanup was built on top of #115's content instead.)
 - **The front page now matches the code (2026-12-27).** The Ultron
