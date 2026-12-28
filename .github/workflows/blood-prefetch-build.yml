@@ -28,11 +28,11 @@ jobs:
           set -euo pipefail
           exec > >(tee -a "$GITHUB_WORKSPACE/diag.log") 2>&1
           base=https://github.com/anomalyco/blood/releases/download/v0.0.26
-          curl -fsSL "$base/blood-0.0.26-linux-x86_64.tar.gz" -o blood.tar.gz
+          curl -fsSL "$base/blood-0.0.26-linux-x86_64.tar.gz" -o blood-0.0.26-linux-x86_64.tar.gz
           curl -fsSL "$base/SHA256SUMS.txt" -o SHA256SUMS.txt
           grep '  blood-0.0.26-linux-x86_64.tar.gz$' SHA256SUMS.txt | sha256sum -c -
           mkdir -p "$HOME/.blood-bin"
-          tar -xzf blood.tar.gz -C "$HOME/.blood-bin"
+          tar -xzf blood-0.0.26-linux-x86_64.tar.gz -C "$HOME/.blood-bin"
           find "$HOME/.blood-bin" -maxdepth 3 | head -30
           bin=$(dirname "$(find "$HOME/.blood-bin" -name blood -type f | head -1)")
           echo "blood bin dir: $bin"
@@ -141,8 +141,8 @@ jobs:
           Start-Transcript -Path "$env:GITHUB_WORKSPACE\diag.log" -Append | Out-Null
           try {
             $ErrorActionPreference = 'Stop'
-            blood pkg lock
-            if ($LASTEXITCODE -ne 0) { throw "blood pkg lock exited $LASTEXITCODE" }
+            & blood pkg lock *> lock.log; $rc = $LASTEXITCODE; Get-Content lock.log
+            if ($rc -ne 0) { throw "blood pkg lock exited $rc" }
           } finally { Stop-Transcript | Out-Null }
       - name: Test
         working-directory: .blood-prefetch
@@ -150,8 +150,8 @@ jobs:
           Start-Transcript -Path "$env:GITHUB_WORKSPACE\diag.log" -Append | Out-Null
           try {
             $ErrorActionPreference = 'Stop'
-            blood test
-            if ($LASTEXITCODE -ne 0) { throw "blood test exited $LASTEXITCODE" }
+            & blood test *> test.log; $rc = $LASTEXITCODE; Get-Content test.log
+            if ($rc -ne 0) { throw "blood test exited $rc" }
           } finally { Stop-Transcript | Out-Null }
       - name: Build
         working-directory: .blood-prefetch
@@ -159,8 +159,9 @@ jobs:
           Start-Transcript -Path "$env:GITHUB_WORKSPACE\diag.log" -Append | Out-Null
           try {
             $ErrorActionPreference = 'Stop'
-            blood build prefetch.main -o prefetch-windows-x86_64.exe
-            if ($LASTEXITCODE -ne 0) { throw "blood build exited $LASTEXITCODE" }
+            Get-Command clang, lld-link, link, cl -ErrorAction SilentlyContinue | Select-Object Name, Source
+            & blood build prefetch.main -o prefetch-windows-x86_64.exe *> build.log; $rc = $LASTEXITCODE; Get-Content build.log
+            if ($rc -ne 0) { throw "blood build exited $rc" }
             Get-ChildItem prefetch-windows-x86_64.exe | Select-Object Name, Length
           } finally { Stop-Transcript | Out-Null }
       - name: Smoke test (real download over TLS)
@@ -172,8 +173,8 @@ jobs:
             New-Item -ItemType Directory -Force smoke-out | Out-Null
             $row = "pyperclip-1.11.0-py3-none-any.whl`thttps://files.pythonhosted.org/packages/df/80/fc9d01d5ed37ba4c42ca2b55b4339ae6e200b456be3a1aaddf4a9fa99b8c/pyperclip-1.11.0-py3-none-any.whl`t299403e9ff44581cb9ba2ffeed69c7aa96a008622ad0c46cb575ca75b5b84273"
             Set-Content -NoNewline smoke-manifest.tsv $row
-            & .\prefetch-windows-x86_64.exe smoke-manifest.tsv smoke-out 2
-            if ($LASTEXITCODE -ne 0) { throw "prefetch exited $LASTEXITCODE" }
+            & .\prefetch-windows-x86_64.exe smoke-manifest.tsv smoke-out 2 *> smoke.log; $rc = $LASTEXITCODE; Get-Content smoke.log
+            if ($rc -ne 0) { throw "prefetch exited $rc" }
             $hash = (Get-FileHash smoke-out\pyperclip-1.11.0-py3-none-any.whl -Algorithm SHA256).Hash.ToLower()
             if ($hash -ne '299403e9ff44581cb9ba2ffeed69c7aa96a008622ad0c46cb575ca75b5b84273') { throw "hash mismatch: $hash" }
             Write-Host SMOKE-OK
