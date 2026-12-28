@@ -1,620 +1,167 @@
+diff --git a/core/updater.py b/core/updater.py
+index d3b4fbe..b429b28 100644
+--- a/core/updater.py
++++ b/core/updater.py
+@@ -138,6 +138,44 @@ def carry_config(src_install, dst_install) -> bool:
+     return True
+ 
+ 
++_STAGED_RE = re.compile(r"^Ultron-Jarvis-\d{8}-\d{6}(-\d+)?$")
++
++
++def prune_staged(install_dir, keep, log=None):
++    """Remove older staged siblings, keeping the newest staged copy.
++
++    The steady state beside an install is two folders: the copy you are
++    running and the newest staged update (rollback is the running copy).
++    Only dated staged siblings (``Ultron-Jarvis-<stamp>``) are candidates:
++    a folder you unzipped yourself is never touched, and neither is this
++    install even when it is itself a staged copy a previous update made.
++    Best-effort — a folder that cannot be removed (in use, permissions)
++    is logged and left for the owner, never raised. Returns removed paths.
++    """
++    log = log or (lambda _msg: None)
++    install_dir = Path(install_dir).resolve()
++    keep = Path(keep).resolve()
++    removed = []
++    if not install_dir.parent.is_dir():
++        return removed
++    for sibling in sorted(install_dir.parent.iterdir()):
++        if not _STAGED_RE.match(sibling.name) or sibling.is_symlink() \
++                or not sibling.is_dir():
++            continue
++        if sibling.resolve() in (install_dir, keep):
++            continue
++        try:
++            shutil.rmtree(sibling)
++        except OSError as exc:
++            log(f"SYS: Older staged copy {sibling.name} could not be removed "
++                f"({exc}) — delete it by hand if you do not need it.")
++            continue
++        removed.append(sibling)
++        log(f"SYS: Removed older staged copy {sibling.name} "
++            "(kept the newest staged update beside this install).")
++    return removed
++
++
+ def _final_dir(parent: Path, stamp: str) -> Path:
+     candidate = parent / f"Ultron-Jarvis-{stamp}"
+     n = 2
+@@ -204,6 +242,8 @@ def prepare(install_dir, *, download: bool = True, log=None,
+ 
+     staged_path = str(state.get("staged_path") or "")
+     if state.get("staged_sha") == sha and staged_path and Path(staged_path).is_dir():
++        if download:
++            prune_staged(install_dir, staged_path, log=log)
+         return {"status": "staged", "path": staged_path, "sha": sha, "date": date, "detail": ""}
+     if state.get("sha") == sha:
+         return {"status": "current", "path": None, "sha": sha, "date": date, "detail": ""}
+@@ -218,5 +258,6 @@ def prepare(install_dir, *, download: bool = True, log=None,
+         return {"status": "failed", "path": None, "sha": sha, "date": date,
+                 "detail": f"download failed — {exc}"[:200]}
+     write_state(install_dir, staged_sha=sha, staged_path=str(path))
++    prune_staged(install_dir, path, log=log)
+     log(f"SYS: Update staged at {path}")
+     return {"status": "ready", "path": str(path), "sha": sha, "date": date, "detail": ""}
 diff --git a/docs/MAP.md b/docs/MAP.md
-index befe445..0aee769 100644
+index 0aee769..c0c77da 100644
 --- a/docs/MAP.md
 +++ b/docs/MAP.md
-@@ -138,7 +138,7 @@ edit the module docstring instead and run it again.
- | `self_healing.py` | 531 | Bounded, evidence-driven repair orchestration and explicit provider escalation. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
- | `selfupdate.py` | 250 | custom_jarvis/selfupdate.py — update from GitHub without losing the session. | test_shipping |
- | `service.py` | 812 | MARK-hosted service: deterministic skills and evidence-scoped repair. | test_autonomy_upgrades, test_decision_layers, test_gemini_api_version, test_hud_fixes, test_mark_integration, test_metacog_service, test_schedule_packs, test_shipping, test_suite_assistant |
--| `settings.py` | 17 | Isolated deterministic-engine defaults; MARK owns all provider configuration. | test_bugfix_pass, test_collect_install, test_config_safety, test_curriculum, test_file_controller_hardening, test_fuzzy, test_local_fallback, test_migrate_legacy, test_mute_state, test_persona_switch_settings, test_providers_panel_reports, test_providers_panel_threads, test_repair_judgment, test_routing_runtime, test_runtime_files_ignored, test_tool_usage_loop, test_triggers, test_ui_settings_writes, test_upstream_sync, test_verify_script |
-+| `settings.py` | 17 | Isolated deterministic-engine defaults; MARK owns all provider configuration. | test_collect_install, test_config_safety, test_curriculum, test_file_controller_hardening, test_fuzzy, test_local_fallback, test_migrate_legacy, test_mute_state, test_persona_switch_settings, test_providers_panel_reports, test_providers_panel_threads, test_repair_judgment, test_routing_runtime, test_runtime_files_ignored, test_tool_usage_loop, test_triggers, test_ui_settings_writes, test_upstream_sync, test_verify_script |
- | `ship.py` | 431 | custom_jarvis/ship.py — sending the work to GitHub without sending a secret. | test_installer, test_readme, test_runtime_files_ignored, test_shipping |
- | `ship_tools.py` | 146 | custom_jarvis/ship_tools.py — the four handles for shipping and updating. | test_shipping |
- | `shortlist.py` | 132 | BM25 ranking: pick the few stored rules that match what was just said. | test_decision_layers |
-@@ -231,7 +231,7 @@ edit the module docstring instead and run it again.
- | `config_manager.py` | 1,060 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_native_watch, test_persona_switch_settings, test_philosophy, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
- | `memory_manager.py` | 802 | The long-term memory: what the user has asked Ultron to remember. | test_atomic_file, test_edge_cases, test_memory_changes, test_memory_safety, test_proof_gate, test_runtime_files_ignored, test_session_memory_search, test_suite_assistant, test_suite_safety, test_unified_undo, test_verify_script |
+@@ -3,7 +3,7 @@
+ Generated by `python scripts/map.py --write`. Do not edit by hand;
+ edit the module docstring instead and run it again.
  
--## `scripts/` — 32 modules, 11,254 lines
-+## `scripts/` — 33 modules, 11,365 lines
+-## `core/` — 98 modules, 28,790 lines
++## `core/` — 98 modules, 28,831 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
-@@ -256,6 +256,7 @@ edit the module docstring instead and run it again.
- | `migrate_legacy.py` | 290 | scripts/migrate_legacy.py — carry a previous install's data into Ultron. | test_migrate_legacy |
- | `pr_readiness.py` | 256 | Audit one PR's promotion readiness; never merge or guess. | test_pr_readiness |
- | `proof_gate.py` | 3,038 | PROOF GATE — does the claim hold, end to end, on this machine? | test_ast_guardian_bypasses, test_background_loops, test_glossary, test_proof_gate, test_self_change, test_suite_safety, test_tool_usage_loop, test_ui_bridge, test_workflow_hygiene |
-+| `restart_handoff.py` | 111 | scripts/restart_handoff.py — the detached launcher behind an update restart. | test_bugfix_pass, test_updater |
- | `run_test_shard.py` | 79 | Run one deterministic, module-isolated shard of the unittest suite. | test_test_sharding |
- | `stress_custom.py` | 200 | Reproducible local repair stress checks; no real model/provider calls. | — |
- | `upstream_sync.py` | 982 | Compare upstream Mark with Ultron and say, in plain words, what moved and what needs a decision. | test_glossary, test_upstream_sync |
-@@ -268,7 +269,7 @@ edit the module docstring instead and run it again.
+@@ -98,7 +98,7 @@ edit the module docstring instead and run it again.
+ | `ui_windows.py` | 451 | core/ui_windows.py — the Windows side: UI Automation, without moving the mouse. | test_proof_gate, test_ui_bridge, test_ui_control_action |
+ | `undo.py` | 365 | core/undo.py — one shared undo stack for every action that changes state. | test_bugfix_pass, test_file_controller_hardening, test_file_processor_undo, test_mute_state, test_suite_providers, test_suite_safety, test_tool_contract, test_unified_undo |
+ | `undo_windows.py` | 429 | Windows handle-relative undo primitives. | test_unified_undo |
+-| `updater.py` | 222 | core/updater.py — check GitHub for a newer ULTRON, fetch it, stage it beside this install. | test_bugfix_pass, test_shipping, test_updater |
++| `updater.py` | 263 | core/updater.py — check GitHub for a newer ULTRON, fetch it, stage it beside this install. | test_bugfix_pass, test_shipping, test_updater |
+ | `usage_accounting.py` | 85 | Provider usage normalization without prompts, credentials or guessed units. | test_routing_runtime |
+ | `viseme.py` | 279 | Text → mouth shape, fused with the audio the avatar is actually speaking. | test_core_foundation |
+ | `voice_style.py` | 134 | core/voice_style.py — make written text survive being spoken. | test_suite_assistant |
+@@ -269,7 +269,7 @@ edit the module docstring instead and run it again.
  | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
  | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
  
--## `tests/` — 157 modules, 41,428 lines
-+## `tests/` — 157 modules, 41,472 lines
+-## `tests/` — 157 modules, 41,472 lines
++## `tests/` — 157 modules, 41,516 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
-@@ -293,7 +294,7 @@ edit the module docstring instead and run it again.
- | `test_boot_guard.py` | 739 | A change Ultron made to its own code has to survive a start, or it is put back. | — |
- | `test_bootstrap.py` | 410 | tests/test_bootstrap.py — the double-click path. | test_bootstrap, test_suite_safety |
- | `test_branch_report.py` | 53 | Tests for the branch report: parsing, grouping, and the shallow-clone note. | — |
--| `test_bugfix_pass.py` | 718 | tests/test_bugfix_pass.py — defects found by reading the code, not by looking. | test_bugfix_pass |
-+| `test_bugfix_pass.py` | 691 | tests/test_bugfix_pass.py — defects found by reading the code, not by looking. | test_bugfix_pass |
- | `test_capability_guide.py` | 97 | Routing checks for the capability guide. | — |
- | `test_check_install.py` | 141 | tests/test_check_install.py — the check that says whether requirements.txt really installed. | test_check_install |
- | `test_child_output.py` | 230 | A background program's output is logged, not thrown away. | — |
-@@ -419,7 +420,7 @@ edit the module docstring instead and run it again.
+@@ -420,7 +420,7 @@ edit the module docstring instead and run it again.
  | `test_ui_tree.py` | 297 | tests/test_ui_tree.py — the snapshot model, without an operating system. | test_ui_tree |
  | `test_unified_undo.py` | 632 | Tests for Issue #5: one unified `undo` command across all write tools and plugins. | — |
  | `test_update_releases.py` | 161 | Offline tests for release-manifest verification and local update-channel policy. | — |
--| `test_updater.py` | 165 | Offline tests for core/updater.py — GitHub is faked, the filesystem is real. | test_updater |
-+| `test_updater.py` | 236 | Offline tests for core/updater.py — GitHub is faked, the filesystem is real. | test_updater |
+-| `test_updater.py` | 236 | Offline tests for core/updater.py — GitHub is faked, the filesystem is real. | test_updater |
++| `test_updater.py` | 280 | Offline tests for core/updater.py — GitHub is faked, the filesystem is real. | test_updater |
  | `test_upstream_sync.py` | 1,659 | `scripts/upstream_sync.py`: it says truthfully what upstream Mark changed, and it changes nothing. | — |
  | `test_verify_atspi.py` | 59 | Privacy and availability tests for the read-only AT-SPI diagnostic. | — |
  | `test_verify_script.py` | 247 | `scripts/verify.py`: it catches what the suite leaves behind, and it does only its job. | — |
-diff --git a/scripts/restart_handoff.py b/scripts/restart_handoff.py
-new file mode 100644
-index 0000000..33bc593
---- /dev/null
-+++ b/scripts/restart_handoff.py
-@@ -0,0 +1,111 @@
-+"""scripts/restart_handoff.py — the detached launcher behind an update restart.
-+
-+Real installed apps (VS Code, Chrome) never restart themselves: a separate
-+updater process waits for the app to exit, swaps the files, and launches
-+the new build. Ultron ships as a portable ZIP, so there is no installer
-+service — this script is the portable equivalent of that separate process.
-+When CONFIRM is clicked, the old copy spawns this script from the NEW
-+folder (so it survives the old copy's exit), closes, and this script
-+starts the new copy's main.py with the same interpreter, the app's
-+arguments and the already-cleaned environment, writing one line to
-+logs/restart-handoff.log so a failed handoff is diagnosable afterwards
-+instead of silent.
-+
-+Usage:
-+    restart_handoff.py --cwd DIR --log PATH --exe EXE --main PATH
-+                       [--grace SECONDS] -- [app arguments...]
-+
-+Stdlib only, and deliberately free of app imports: it must work even when
-+the new copy's own code is exactly what is broken.
-+"""
-+
-+from __future__ import annotations
-+
-+import subprocess
-+import sys
-+import time
-+from datetime import datetime, timezone
-+from pathlib import Path
-+
-+
-+def detached_kwargs() -> dict:
-+    """Popen keyword arguments that detach the child from this process."""
-+    if sys.platform == "win32":
-+        return {"creationflags": subprocess.DETACHED_PROCESS
-+                | subprocess.CREATE_NEW_PROCESS_GROUP}
-+    return {"start_new_session": True}
-+
-+
-+def _stamp() -> str:
-+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-+
-+
-+def append_log(log_path, line: str) -> None:
-+    """Append one stamped line to the handoff log; report, never raise."""
-+    path = Path(log_path)
-+    try:
-+        path.parent.mkdir(parents=True, exist_ok=True)
-+        with path.open("a", encoding="utf-8") as fh:
-+            fh.write(f"{_stamp()} {line}\n")
-+    except OSError as exc:
-+        print(f"restart handoff: cannot write {path} ({exc})")
-+
-+
-+def launch(opts, app_args, popen=None, sleep=None):
-+    """Wait briefly for the old copy to close, launch the new one, log it.
-+
-+    `opts` carries exe/main/cwd/log/grace. Returns the child pid and
-+    re-raises whatever Popen raises (after logging), so failures are
-+    never silent.
-+    """
-+    popen = subprocess.Popen if popen is None else popen
-+    sleep = time.sleep if sleep is None else sleep
-+    cmd = [str(opts.get("exe") or sys.executable), str(opts["main"]),
-+           *[str(a) for a in app_args]]
-+    grace = float(opts.get("grace") or 0)
-+    if grace > 0:
-+        sleep(grace)
-+    try:
-+        proc = popen(cmd, cwd=str(opts.get("cwd") or "."), **detached_kwargs())
-+    except Exception as exc:  # noqa: BLE001 — logged below, then re-raised
-+        append_log(opts.get("log") or "restart-handoff.log",
-+                   f"FAILED to launch {cmd}: {exc}")
-+        raise
-+    append_log(opts.get("log") or "restart-handoff.log",
-+               f"launched pid={proc.pid} cmd={cmd} cwd={opts.get('cwd')}")
-+    return proc.pid
-+
-+
-+def parse(argv):
-+    """Split the handoff options from the app arguments after `--`."""
-+    argv = list(argv)
-+    if "--" in argv:
-+        cut = argv.index("--")
-+        app_args, argv = argv[cut + 1:], argv[:cut]
-+    else:
-+        app_args = []
-+    opts = {}
-+    i = 0
-+    while i < len(argv):
-+        if argv[i] in ("--cwd", "--log", "--exe", "--main", "--grace") \
-+                and i + 1 < len(argv):
-+            opts[argv[i][2:]] = argv[i + 1]
-+            i += 2
-+        else:
-+            i += 1
-+    return opts, app_args
-+
-+
-+def main(argv=None) -> int:
-+    opts, app_args = parse(sys.argv[1:] if argv is None else argv)
-+    try:
-+        pid = launch(opts, app_args)
-+    except (KeyError, OSError, ValueError) as exc:
-+        print(f"restart handoff failed: {exc}")
-+        return 1
-+    print(f"restart handoff: launched pid={pid}")
-+    return 0
-+
-+
-+if __name__ == "__main__":
-+    raise SystemExit(main())
-diff --git a/tests/test_bugfix_pass.py b/tests/test_bugfix_pass.py
-index 5144b02..195cf25 100644
---- a/tests/test_bugfix_pass.py
-+++ b/tests/test_bugfix_pass.py
-@@ -347,139 +347,112 @@ class OverlayGeometryTests(Sandboxed):
- # ── the relaunch ────────────────────────────────────────────────────────────
- 
- class RestartTests(Sandboxed):
--    def test_the_relaunch_does_not_inherit_the_old_scale_factor(self):
--        # _apply_ui_scale sets QT_SCALE_FACTOR in this process. A child that
--        # inherits it sees the variable already set and keeps the OLD scale, so
--        # "restart to apply" restarted to no effect at all.
--        import PyQt6.QtCore as QtCore
-+    """Relaunch goes through subprocess.Popen (stdlib), not QProcess.
- 
--        captured = {}
-+    The QProcess static startDetached has no environment slot in this
-+    PyQt6 build — real Qt refused the call outright on the owner's machine
-+    (twice), while fakes accepting that shape kept CI green. Popen's
-+    (argv, cwd=, env=) shape is identical everywhere, so these fakes patch
-+    subprocess.Popen and assert on exactly what would be spawned.
-+    """
- 
--        class FakeProcess:
--            # Instance API: real QProcess has no environment slot on the
--            # static startDetached — passing one there is refused outright
--            # (the updater crash this fake used to hide). Environment and
--            # working directory are instance settings instead.
--            def setProcessEnvironment(self, env):
--                captured["scale"] = env.value("QT_SCALE_FACTOR")
--                captured["has_env"] = True
-+    def _patch_popen(self, captured, error=None):
-+        from unittest import mock
- 
--            def setWorkingDirectory(self, directory):
--                captured["workingDirectory"] = directory
-+        def fake(argv, **kwargs):
-+            if error is not None:
-+                raise error
-+            captured["argv"] = list(argv)
-+            captured["kwargs"] = kwargs
-+            import types
-+            return types.SimpleNamespace(pid=4242)
- 
--            def startDetached(self, program, arguments=()):
--                captured["program"] = program
--                captured["arguments"] = list(arguments)
--                return True, 1234
-+        return mock.patch("subprocess.Popen", side_effect=fake)
- 
-+    def test_the_relaunch_does_not_inherit_the_old_scale_factor(self):
-+        # _apply_ui_scale sets QT_SCALE_FACTOR in this process. A child that
-+        # inherits it sees the variable already set and keeps the OLD scale, so
-+        # "restart to apply" restarted to no effect at all.
-+        captured = {}
-         os.environ["QT_SCALE_FACTOR"] = "1.40"
--        real = QtCore.QProcess
--        QtCore.QProcess = FakeProcess
-         try:
-             w = ui.MainWindow("face.png")
--            w._restart_app()
-+            with self._patch_popen(captured):
-+                w._restart_app()
-         finally:
--            QtCore.QProcess = real
-             os.environ.pop("QT_SCALE_FACTOR", None)
- 
--        self.assertIn("has_env", captured, "the child must get an explicit environment")
--        self.assertFalse(captured["scale"],
--                         "QT_SCALE_FACTOR must not be inherited by the relaunch")
--        self.assertEqual(captured["program"], sys.executable)
--        self.assertEqual(captured["arguments"][0], sys.argv[0])
-+        self.assertEqual(captured["argv"][0], sys.executable)
-+        self.assertEqual(captured["argv"][1], sys.argv[0])
-+        self.assertNotIn("QT_SCALE_FACTOR", captured["kwargs"].get("env") or {})
-+        self.assertEqual(captured["kwargs"].get("cwd"),
-+                         str(Path(sys.argv[0]).resolve().parent))
- 
-     def test_a_failed_relaunch_says_so_instead_of_closing_the_app(self):
--        import PyQt6.QtCore as QtCore
--
--        class BrokenProcess:
--            def setProcessEnvironment(self, _env):
--                pass
--
--            def setWorkingDirectory(self, _directory):
--                pass
--
--            def startDetached(self, *_a, **_k):
--                return False, 0
--
--        real = QtCore.QProcess
--        QtCore.QProcess = BrokenProcess
-         closed = []
--        try:
--            w = ui.MainWindow("face.png")
--            w.close = lambda: closed.append(True)
-+        w = ui.MainWindow("face.png")
-+        w.close = lambda: closed.append(True)
-+        with self._patch_popen({}, error=OSError("cannot spawn")):
-             w._restart_app()
--        finally:
--            QtCore.QProcess = real
-         self.assertEqual(closed, [], "a failed relaunch must not close the app")
-         APP.processEvents()          # append_log crosses threads through a signal
-         from tests.test_hud_fixes import type_all
-         self.assertIn("Could not restart", type_all(w._log))
- 
--    def test_restart_into_launches_the_new_copy_with_a_clean_env(self):
--        # The updater's handoff: same interpreter, the new folder's main.py,
--        # the new folder as working directory, and no inherited
--        # QT_SCALE_FACTOR. The static call this replaced passed the
--        # environment where the working directory belongs and real Qt
--        # refused it — the update downloaded fine but never restarted.
--        import PyQt6.QtCore as QtCore
--
--        captured = {}
--
--        class FakeProcess:
--            def setProcessEnvironment(self, env):
--                captured["scale"] = env.value("QT_SCALE_FACTOR")
--
--            def setWorkingDirectory(self, directory):
--                captured["workingDirectory"] = directory
--
--            def startDetached(self, program, arguments=()):
--                captured["program"] = program
--                captured["arguments"] = list(arguments)
--                return True, 4321
--
--        os.environ["QT_SCALE_FACTOR"] = "1.40"
--        real = QtCore.QProcess
--        QtCore.QProcess = FakeProcess
--        closed = []
--        try:
-+    def test_restart_into_delegates_to_the_new_copys_handoff(self):
-+        # The updater's handoff: a separate detached program (the new
-+        # copy's scripts/restart_handoff.py) does the launching, so this
-+        # window never execs its replacement itself — the portable-app
-+        # version of the separate updater process installed apps use.
-+        with tempfile.TemporaryDirectory() as td:
-+            new_dir = Path(td) / "newcopy"
-+            (new_dir / "scripts").mkdir(parents=True)
-+            (new_dir / "scripts" / "restart_handoff.py").write_text(
-+                "# stub\n", encoding="utf-8")
-+            captured = {}
-+            closed = []
-+            os.environ["QT_SCALE_FACTOR"] = "1.40"
-+            try:
-+                w = ui.MainWindow("face.png")
-+                w.close = lambda: closed.append(True)
-+                with self._patch_popen(captured):
-+                    w._restart_into(new_dir)
-+            finally:
-+                os.environ.pop("QT_SCALE_FACTOR", None)
-+
-+            argv = captured["argv"]
-+            self.assertEqual(argv[0], sys.executable)
-+            self.assertTrue(argv[1].endswith("restart_handoff.py"), argv)
-+            self.assertEqual(argv[argv.index("--main") + 1],
-+                             str(new_dir / "main.py"))
-+            self.assertEqual(argv[argv.index("--cwd") + 1], str(new_dir))
-+            self.assertEqual(argv[argv.index("--") + 1:], sys.argv[1:])
-+            self.assertEqual(captured["kwargs"].get("cwd"), str(new_dir))
-+            self.assertNotIn("QT_SCALE_FACTOR",
-+                             captured["kwargs"].get("env") or {})
-+            self.assertEqual(closed, [True])
-+
-+    def test_restart_into_without_a_handoff_script_launches_main(self):
-+        # A staged copy older than the handoff script: launch main.py
-+        # directly rather than failing on the missing helper.
-+        with tempfile.TemporaryDirectory() as td:
-+            new_dir = Path(td) / "newcopy"
-+            new_dir.mkdir()
-+            captured = {}
-+            closed = []
-             w = ui.MainWindow("face.png")
-             w.close = lambda: closed.append(True)
--            w._restart_into("some/new/folder")
--        finally:
--            QtCore.QProcess = real
--            os.environ.pop("QT_SCALE_FACTOR", None)
--
--        self.assertEqual(captured["program"], sys.executable)
--        launched = captured["arguments"][0].replace("\\", "/")
--        self.assertTrue(launched.endswith("some/new/folder/main.py"), launched)
--        self.assertEqual(captured["arguments"][1:], sys.argv[1:])
--        self.assertEqual(captured["workingDirectory"], str(Path("some/new/folder")))
--        self.assertFalse(captured["scale"],
--                         "QT_SCALE_FACTOR must not be inherited by the relaunch")
--        self.assertEqual(closed, [True])
-+            with self._patch_popen(captured):
-+                w._restart_into(new_dir)
-+            self.assertEqual(captured["argv"][1], str(new_dir / "main.py"))
-+            self.assertEqual(closed, [True])
- 
-     def test_a_failed_restart_into_says_so_with_the_manual_fallback(self):
--        import PyQt6.QtCore as QtCore
--
--        class BrokenProcess:
--            def setProcessEnvironment(self, _env):
--                pass
--
--            def setWorkingDirectory(self, _directory):
--                pass
--
--            def startDetached(self, *_a, **_k):
--                return False, 0
--
--        real = QtCore.QProcess
--        QtCore.QProcess = BrokenProcess
-         closed = []
--        try:
--            w = ui.MainWindow("face.png")
--            w.close = lambda: closed.append(True)
-+        w = ui.MainWindow("face.png")
-+        w.close = lambda: closed.append(True)
-+        with self._patch_popen({}, error=OSError("cannot spawn")):
-             w._restart_into("some/new/folder")
--        finally:
--            QtCore.QProcess = real
-         self.assertEqual(closed, [], "a failed relaunch must not close the app")
-         APP.processEvents()          # append_log crosses threads through a signal
-         from tests.test_hud_fixes import type_all
 diff --git a/tests/test_updater.py b/tests/test_updater.py
-index ac2abc1..0bd3a40 100644
+index 0bd3a40..f616a1f 100644
 --- a/tests/test_updater.py
 +++ b/tests/test_updater.py
-@@ -161,5 +161,76 @@ class TestShouldCheck(_Install):
+@@ -14,6 +14,7 @@ from core.updater import (
+     carry_config,
+     latest_remote,
+     prepare,
++    prune_staged,
+     read_state,
+     should_check,
+     stage_update,
+@@ -161,6 +162,49 @@ class TestShouldCheck(_Install):
          self.assertTrue(should_check(self.install, now=1000.0))
  
  
-+class TestRestartHandoff(unittest.TestCase):
-+    """scripts/restart_handoff.py — the detached launcher an update hands
-+    off to. Loaded by path: scripts/ is not a package from the app's side,
-+    and the handoff must stay importable with nothing but the stdlib."""
++class TestPruneStaged(_Install):
++    """Keep-two housekeeping: the running copy + the newest staged update."""
 +
-+    def _load(self):
-+        import importlib.util
++    def _dummy_staged(self, name):
++        path = self.root / name
++        (path / "config").mkdir(parents=True)
++        (path / "main.py").write_text("# old staged build\n", encoding="utf-8")
++        return path
 +
-+        path = Path(__file__).resolve().parents[1] / "scripts" / "restart_handoff.py"
-+        spec = importlib.util.spec_from_file_location("restart_handoff", path)
-+        module = importlib.util.module_from_spec(spec)
-+        spec.loader.exec_module(module)
-+        return module
++    def test_prepare_prunes_older_staged_but_keeps_manual_and_install(self):
++        manual = self._dummy_staged("Ultron-Jarvis-main")
++        older = self._dummy_staged("Ultron-Jarvis-20990101-000000")
++        res = prepare(self.install, fetch_json=lambda u: _remote_payload(),
++                      fetch_zip=_new_zip, now=100.0, stamp="20990102-000000")
++        self.assertEqual(res["status"], "ready")
++        self.assertTrue(Path(res["path"]).is_dir())
++        self.assertFalse(older.exists(), "older staged copy pruned")
++        self.assertTrue(manual.exists(),
++                        "a folder the owner unzipped is never touched")
++        self.assertTrue(self.install.is_dir())
 +
-+    def test_launch_spawns_detached_with_cwd_and_logs(self):
-+        import subprocess as sp
-+        import sys as _sys
++    def test_prune_never_removes_the_running_install(self):
++        # Running from a previously staged copy: it matches the staged
++        # pattern, but it is this install — `keep` protects the newest
++        # staged update, everything older than both goes.
++        running = self._dummy_staged("Ultron-Jarvis-20990101-000000")
++        older = self._dummy_staged("Ultron-Jarvis-20800101-000000")
++        newest = self._dummy_staged("Ultron-Jarvis-20990102-000000")
++        removed = prune_staged(running, newest)
++        self.assertTrue(running.exists())
++        self.assertTrue(newest.exists())
++        self.assertFalse(older.exists())
++        self.assertEqual([p.name for p in removed],
++                         ["Ultron-Jarvis-20800101-000000"])
 +
-+        handoff = self._load()
-+        captured = {}
-+
-+        def fake_popen(argv, **kwargs):
-+            captured["argv"] = list(argv)
-+            captured["kwargs"] = kwargs
-+            return type("P", (), {"pid": 777})()
-+
-+        slept = []
-+        with tempfile.TemporaryDirectory() as td:
-+            log = Path(td) / "logs" / "restart-handoff.log"
-+            pid = handoff.launch(
-+                {"exe": _sys.executable, "main": "new/main.py", "cwd": "new",
-+                 "log": str(log), "grace": "0.25"},
-+                ["--flag", "x"], popen=fake_popen, sleep=slept.append)
-+            self.assertEqual(pid, 777)
-+            self.assertIn("launched pid=777", log.read_text(encoding="utf-8"))
-+
-+        self.assertEqual(slept, [0.25])
-+        self.assertEqual(captured["argv"][0], _sys.executable)
-+        self.assertEqual(captured["argv"][1], "new/main.py")
-+        self.assertEqual(captured["argv"][2:], ["--flag", "x"])
-+        self.assertEqual(captured["kwargs"].get("cwd"), "new")
-+        if _sys.platform == "win32":
-+            self.assertTrue(captured["kwargs"].get("creationflags", 0)
-+                            & sp.DETACHED_PROCESS)
-+        else:
-+            self.assertTrue(captured["kwargs"].get("start_new_session"))
-+
-+    def test_launch_failure_is_logged_and_reraised(self):
-+        handoff = self._load()
-+
-+        def boom(argv, **kwargs):
-+            raise OSError("cannot spawn")
-+
-+        with tempfile.TemporaryDirectory() as td:
-+            log = Path(td) / "handoff.log"
-+            with self.assertRaises(OSError):
-+                handoff.launch({"main": "new/main.py", "cwd": "new",
-+                                "log": str(log)}, [], popen=boom,
-+                               sleep=lambda _s: None)
-+            self.assertIn("FAILED", log.read_text(encoding="utf-8"))
-+
-+    def test_parse_splits_options_from_app_args(self):
-+        handoff = self._load()
-+        opts, app_args = handoff.parse(
-+            ["--cwd", "new", "--main", "new/main.py", "--grace", "1.0",
-+             "--", "--flag", "x"])
-+        self.assertEqual(opts["cwd"], "new")
-+        self.assertEqual(opts["main"], "new/main.py")
-+        self.assertEqual(app_args, ["--flag", "x"])
++    def test_prune_ignores_non_staged_names(self):
++        other = self._dummy_staged("my-backup-folder")
++        keep = self._dummy_staged("Ultron-Jarvis-20990101-000000")
++        removed = prune_staged(self.install, keep)
++        self.assertTrue(other.exists())
++        self.assertEqual(removed, [])
 +
 +
- if __name__ == "__main__":
-     unittest.main()
-diff --git a/ui.py b/ui.py
-index c630235..f4fce7c 100644
---- a/ui.py
-+++ b/ui.py
-@@ -7587,6 +7587,30 @@ class MainWindow(QMainWindow):
-         polish_button_tips(ov)
-         self._customize_overlay = ov
- 
-+    def _spawn_detached(self, argv, cwd, env):
-+        """Start `argv` as a detached child and keep the handle.
-+
-+        A relaunched Ultron must outlive this process, so the child goes out
-+        detached (detached/new process group on Windows, own session
-+        elsewhere) with an explicit environment and working directory. This
-+        goes through stdlib subprocess, not QProcess: Qt's static
-+        startDetached has no environment slot in this PyQt6 build (the
-+        round-15 crash), and Popen's (argv, cwd=, env=) shape is the same on
-+        every platform. The handle is kept on self so the child's exit is
-+        never reported into a closing interpreter.
-+        """
-+        kwargs = {"env": env}
-+        if cwd:
-+            kwargs["cwd"] = str(cwd)
-+        if sys.platform == "win32":
-+            kwargs["creationflags"] = (
-+                subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
-+        else:
-+            kwargs["start_new_session"] = True
-+        proc = subprocess.Popen(argv, **kwargs)
-+        self._relaunched_proc = proc
-+        return proc
-+
-     def _restart_app(self):
-         """Relaunch so a new interface scale takes effect.
- 
-@@ -7595,35 +7619,23 @@ class MainWindow(QMainWindow):
-         starting it for the user is better than telling them to close the window
-         and double-click run.bat.
-         """
-+        env = dict(os.environ)
-+        # The relaunch inherits this process's environment, and _apply_ui_scale
-+        # set QT_SCALE_FACTOR in it at start-up. Without removing it the child
-+        # sees the variable already set, decides it is "too late or the user's
-+        # choice", keeps the OLD scale — and the button restarts the app to no
-+        # effect at all. Measured, not assumed: this is the whole feature.
-+        env.pop("QT_SCALE_FACTOR", None)
-         try:
--            from PyQt6.QtCore import QProcess, QProcessEnvironment
--            env = QProcessEnvironment.systemEnvironment()
--            # The relaunch inherits this process's environment, and _apply_ui_scale
--            # set QT_SCALE_FACTOR in it at start-up. Without removing it the child
--            # sees the variable already set, decides it is "too late or the user's
--            # choice", keeps the OLD scale — and the button restarts the app to no
--            # effect at all. Measured, not assumed: this is the whole feature.
--            env.remove("QT_SCALE_FACTOR")
--            # Instance API, not the static overload: this PyQt6 build's static
--            # startDetached takes (program, arguments, workingDirectory) —
--            # an environment passed positionally there is refused outright
--            # ("argument 3 has unexpected type 'QProcessEnvironment'"), which
--            # is what killed the updater's restart on a real machine. The
--            # instance form carries environment and working directory as
--            # settings, so both survive.
--            proc = QProcess()
--            proc.setProcessEnvironment(env)
--            try:
--                proc.setWorkingDirectory(str(Path(sys.argv[0]).resolve().parent))
--            except Exception as exc:
--                print(f"restart working directory unavailable ({exc})")
--            ok, _pid = proc.startDetached(sys.executable, sys.argv)
-+            cwd = str(Path(sys.argv[0]).resolve().parent)
-         except Exception as exc:
-+            print(f"restart working directory unavailable ({exc})")
-+            cwd = None
-+        try:
-+            self._spawn_detached([sys.executable, *sys.argv], cwd, env)
-+        except Exception as exc:  # noqa: BLE001 — reported in the log, window stays open
-             self._log.append_log(f"ERR: Could not restart — {exc}. Close and reopen.")
-             return
--        if not ok:
--            self._log.append_log("ERR: Could not restart — close it and open it again.")
--            return
-         self.close()
- 
-     # ── Updates (core/updater.py) ─────────────────────────────────────────
-@@ -7770,30 +7782,41 @@ class MainWindow(QMainWindow):
-         on carries the dependencies, so the new copy starts without waiting for
-         its own first-run install. If a future update adds a package, the log
-         line below says to run the new folder's run.ps1 once.
-+
-+        The launch itself is delegated to the new copy's
-+        scripts/restart_handoff.py — a tiny detached program whose only job
-+        is starting the new copy and logging the outcome. That is the
-+        portable-app version of how installed apps restart: a separate
-+        updater process does the launching, so this window never has to exec
-+        its replacement itself, and a failed handoff leaves a log line in
-+        the new folder instead of silence.
-         """
-         new_dir = Path(str(new_dir))
-+        env = dict(os.environ)
-+        env.pop("QT_SCALE_FACTOR", None)   # same reason as _restart_app
-+        handoff = new_dir / "scripts" / "restart_handoff.py"
-+        if handoff.is_file():
-+            argv = [sys.executable, str(handoff),
-+                    "--cwd", str(new_dir),
-+                    "--log", str(new_dir / "logs" / "restart-handoff.log"),
-+                    "--exe", sys.executable,
-+                    "--main", str(new_dir / "main.py"),
-+                    "--grace", "1.0",
-+                    "--", *sys.argv[1:]]
-+        else:
-+            # A staged copy without the handoff script: launch it directly.
-+            argv = [sys.executable, str(new_dir / "main.py"), *sys.argv[1:]]
-         try:
--            from PyQt6.QtCore import QProcess, QProcessEnvironment
--            env = QProcessEnvironment.systemEnvironment()
--            env.remove("QT_SCALE_FACTOR")   # same reason as _restart_app
--            args = [str(new_dir / "main.py"), *sys.argv[1:]]
--            proc = QProcess()
--            proc.setProcessEnvironment(env)
--            proc.setWorkingDirectory(str(new_dir))
--            ok, _pid = proc.startDetached(sys.executable, args)
-+            self._spawn_detached(argv, new_dir, env)
-         except Exception as exc:  # noqa: BLE001 — reported in the log with the manual fallback
-             self._log.append_log(
-                 f"ERR: Could not restart into the new copy — {exc}. "
-                 f"Open {new_dir} and run run.ps1.")
-             return
--        if not ok:
--            self._log.append_log(
--                f"ERR: Could not restart into the new copy. "
--                f"Open {new_dir} and run run.ps1.")
--            return
-         self._log.append_log(
--            "SYS: Restarting into the updated copy… (if it complains about "
--            "packages, close it and run the new folder's run.ps1 once)")
-+            "SYS: Restarting into the updated copy… (if nothing opens in a "
-+            "few seconds, open the new folder and run run.ps1; the handoff "
-+            "log is logs/restart-handoff.log there)")
-         self.close()
- 
-     def _preview_ui_color(self, hex_color: str):
+ class TestRestartHandoff(unittest.TestCase):
+     """scripts/restart_handoff.py — the detached launcher an update hands
+     off to. Loaded by path: scripts/ is not a package from the app's side,
