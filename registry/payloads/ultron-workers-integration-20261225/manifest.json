@@ -2,6 +2,6 @@
   "target_repo": "tanushgargjanuary-bot/Ultron-Jarvis",
   "base_sha": "f280f0bc4913972d2e70263d09125afec9d62e92",
   "branch_prefix": "feat/ultron-workers-integration",
-  "title": "fix: support Google AQ. Auth keys \u2014 detection, routing, scrubbers (+ fresh MAP)",
-  "body": "Google now issues AQ.-prefixed Auth keys (53 chars); the detector only knew AIza, so correct new keys showed as unknown and never routed. Adds the AQ. rule (gemini/gemini_live, truncated pastes still flagged), teaches the secret scrubbers the new shape, drops AIza wording, and the paste-any-key hint now warns on truncated keys and points unknown shapes at the GEMINI LIVE box instead of silence. Unknown shapes still pass through \u2014 Google arbitrates."
+  "title": "fix+feat: Google AQ. Auth keys + parallel first-launch prefetch (Blood helper)",
+  "body": "Two changes. (1) Google AQ. Auth keys: detector learns the new format, secret scrubbers mask it, AIza-only wording removed, paste-any-key hint warns on truncated keys. (2) Parallel prefetch: pip downloads one file at a time, so bootstrap now resolves requirements via pip's dry-run report and downloads the exact files a few at a time \u2014 by the experimental Blood helper in native/prefetch/ when its binary is present, else a stdlib thread pool \u2014 SHA-256-verifies every file against pip's hashes, then installs once from disk. Any failure falls back to the plain one-shot install. The Blood helper only transports bytes (its TLS is pre-alpha/unaudited); Python verification is the trust decision. ULTRON_PREFETCH=0 opts out. Supersedes the earlier AQ.-only draft, whose MAP.md was stale."
 }
