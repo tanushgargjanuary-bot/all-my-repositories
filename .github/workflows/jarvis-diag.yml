@@ -4,6 +4,7 @@ name: jarvis-diag
 # runner and report every failure as a workflow annotation, because runner
 # logs cannot be read from the sandbox that drives this. Manual dispatch
 # only; results are read back through the check-runs annotations API.
+# This replica mirrors Jarvis verify.yml's linux job step for step.
 
 on:
   workflow_dispatch:
@@ -26,26 +27,28 @@ permissions:
 
 jobs:
   diag:
-    name: jarvis diagnostic run
+    name: linux — suite and instruments (diagnostic replica)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
       QT_QPA_PLATFORM: offscreen
-      GH_PAT: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
     steps:
-      - name: Clone Jarvis at the requested ref
-        shell: bash
-        run: |
-          test -n "$GH_PAT" || { echo "::error::Missing secret ODP_PORTFOLIO_TOKEN."; exit 1; }
-          export GH_TOKEN="$GH_PAT"
-          git clone --quiet "https://github.com/tanushgargjanuary-bot/Ultron-Jarvis.git" jarvis
-          cd jarvis
-          git checkout --quiet "${{ inputs.ref }}"
-          git rev-parse HEAD
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tanushgargjanuary-bot/Ultron-Jarvis
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+          persist-credentials: false
+          path: jarvis
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            jarvis/.github/workflows/verify.yml
+            jarvis/requirements-dev.txt
+            jarvis/requirements.txt
 
       - name: Qt runtime libraries (full list from Jarvis verify.yml)
         run: |
@@ -67,7 +70,7 @@ jobs:
             "faster-whisper>=1.1,<2" \
             "$(grep -E '^ruff==' requirements-dev.txt)"
 
-      - name: Run
+      - name: Suite, self-checks, migration and mutation gates (replica)
         working-directory: jarvis
         shell: bash
         run: |
@@ -78,6 +81,10 @@ jobs:
             python -m unittest discover -s tests > /tmp/diag.log 2>&1
           fi
           echo "exit=$?" >> /tmp/diag.log
+          pkill -f "xvfb-run|Xvfb|pulseaudio" || true
+          echo "GITINFO::" >> /tmp/diag.log
+          git log --oneline -3 >> /tmp/diag.log 2>&1
+          git status --porcelain | head -20 >> /tmp/diag.log 2>&1
           wc -l /tmp/diag.log
 
       - name: Report failures as annotations
@@ -100,6 +107,12 @@ jobs:
                           if s and not s.startswith(("Traceback", "File ", "----")):
                               hits.append("  -> " + s[:220])
                               break
+          for i, line in enumerate(lines):
+              if line.startswith("GITINFO::"):
+                  for nxt in lines[i + 1:i + 24]:
+                      if nxt.strip():
+                          hits.append("GIT " + nxt.strip()[:200])
+                  break
           if not hits:
               tail = lines[-1][:220] if lines else "empty log"
               hits = ["no FAIL/ERROR/FAILED lines found; last line: " + tail]
