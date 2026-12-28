@@ -1,235 +1,106 @@
 diff --git a/docs/MAP.md b/docs/MAP.md
-index fcf1280..321dd0e 100644
+index 321dd0e..0b73b45 100644
 --- a/docs/MAP.md
 +++ b/docs/MAP.md
-@@ -212,7 +212,7 @@ edit the module docstring instead and run it again.
- | Module | Lines | What it is | Test |
- |---|---|---|---|
- | `audio.py` | 188 | Sample rates, formats and the conversions between them. | test_background_loops, test_evolution_rubrics, test_health_center, test_live_config, test_mute_state, test_native_build_check, test_native_claims, test_native_watch, test_piper_download, test_proof_gate, test_source_hygiene, test_suite_algorithms, test_suite_assistant, test_suite_providers, test_unified_undo, test_wake_word |
--| `base.py` | 362 | The contract every provider signs — and the only thing the rest of the app is | test_architecture_boundaries, test_autonomy_upgrades, test_collect_install, test_cost_accounting, test_crash, test_decision_layers, test_lint_ratchet, test_live_config, test_live_transport, test_local_detector, test_mark_integration, test_metacog_service, test_migrate_legacy, test_repair_judgment, test_routing_runtime, test_shipping, test_suite_algorithms, test_suite_assistant, test_upstream_sync |
-+| `base.py` | 362 | The contract every provider signs — and the only thing the rest of the app is | test_architecture_boundaries, test_autonomy_upgrades, test_bootstrap, test_collect_install, test_cost_accounting, test_crash, test_decision_layers, test_lint_ratchet, test_live_config, test_live_transport, test_local_detector, test_mark_integration, test_metacog_service, test_migrate_legacy, test_repair_judgment, test_routing_runtime, test_shipping, test_suite_algorithms, test_suite_assistant, test_upstream_sync |
- | `connections.py` | 197 | providers/connections.py — one connection, reused, instead of one per call. | test_suite_providers, test_upstream_sync |
- | `engine_pipeline.py` | 17 | Backward-compatible re-export shim for ``core.orchestrator``. | test_architecture_boundaries, test_audio_features, test_core_foundation, test_live_config, test_live_transport, test_routing_runtime, test_suite_assistant |
- | `key_detect.py` | 210 | Paste-any-key onboarding: recognise which platform an API key belongs to. | test_api_key_detect |
-@@ -231,7 +231,7 @@ edit the module docstring instead and run it again.
- | `config_manager.py` | 1,060 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_native_watch, test_persona_switch_settings, test_philosophy, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
- | `memory_manager.py` | 802 | The long-term memory: what the user has asked Ultron to remember. | test_atomic_file, test_edge_cases, test_memory_changes, test_memory_safety, test_proof_gate, test_runtime_files_ignored, test_session_memory_search, test_suite_assistant, test_suite_safety, test_unified_undo, test_verify_script |
- 
--## `scripts/` — 32 modules, 11,144 lines
-+## `scripts/` — 32 modules, 11,254 lines
- 
- | Module | Lines | What it is | Test |
- |---|---|---|---|
-@@ -240,7 +240,7 @@ edit the module docstring instead and run it again.
- | `bench_connection.py` | 183 | scripts/bench_connection.py — the cost of opening a connection per call. | — |
- | `bench_sidecar.py` | 161 | scripts/bench_sidecar.py — is the Go sidecar actually smaller and faster? | — |
- | `bench_startup.py` | 222 | scripts/bench_startup.py — what the launch actually costs, measured. | test_suite_providers |
--| `bootstrap.py` | 386 | Local setup for the Ultron launcher — everything lands inside .venv. | test_boot_guard, test_bootstrap, test_check_install, test_dependency_policy, test_launchers, test_linux_launcher |
-+| `bootstrap.py` | 496 | Local setup for the Ultron launcher — everything lands inside .venv. | test_boot_guard, test_bootstrap, test_check_install, test_dependency_policy, test_launchers, test_linux_launcher |
- | `branch_report.py` | 129 | Which branches exist, where each one points, and which names are the same commit. | test_branch_report |
- | `check_install.py` | 93 | Is everything in requirements.txt really installed in this environment? | test_check_install, test_dependency_policy |
- | `check_mutations.py` | 224 | Targeted seeded mutation checks; not a comprehensive mutation score. | — |
 @@ -268,7 +268,7 @@ edit the module docstring instead and run it again.
  | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
  | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
  
--## `tests/` — 157 modules, 41,269 lines
-+## `tests/` — 157 modules, 41,303 lines
+-## `tests/` — 157 modules, 41,303 lines
++## `tests/` — 157 modules, 41,343 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
-@@ -291,7 +291,7 @@ edit the module docstring instead and run it again.
- | `test_bandit_weighted.py` | 111 | Regression tests for fractional bandit evidence and decayed strategy replay. | — |
- | `test_batch_gate.py` | 40 | Tests for core/custom_gate.py dispatch_batch — preventing same-turn confirmation bypasses. | — |
- | `test_boot_guard.py` | 739 | A change Ultron made to its own code has to survive a start, or it is put back. | — |
--| `test_bootstrap.py` | 376 | tests/test_bootstrap.py — the double-click path. | test_bootstrap, test_suite_safety |
-+| `test_bootstrap.py` | 410 | tests/test_bootstrap.py — the double-click path. | test_bootstrap, test_suite_safety |
- | `test_branch_report.py` | 53 | Tests for the branch report: parsing, grouping, and the shallow-clone note. | — |
- | `test_bugfix_pass.py` | 633 | tests/test_bugfix_pass.py — defects found by reading the code, not by looking. | test_bugfix_pass |
- | `test_capability_guide.py` | 97 | Routing checks for the capability guide. | — |
-diff --git a/scripts/bootstrap.py b/scripts/bootstrap.py
-index ca842f6..ff6f97a 100644
---- a/scripts/bootstrap.py
-+++ b/scripts/bootstrap.py
-@@ -21,6 +21,14 @@ The outcome is cached in .venv/.ultron-ready, keyed by a hash of requirements.tx
- the Python version and this file's own version, so every later launch skips
- straight to the app. Nothing is installed outside .venv.
- 
-+A fresh folder — a ZIP extract, an updater-staged sibling — has no .venv, and
-+reinstalling into it is the multi-minute path. Before installing, bootstrap
-+looks for a sibling install on this machine whose marker matches this folder's
-+requirements hash exactly; if one is found, .venv is linked to it (junction on
-+Windows, symlink elsewhere) instead of rebuilt. The marker is the proof: it is
-+only written after a full install plus the app-start check passed. Any failure
-+in the linking falls through to the normal install, unchanged.
-+
- setup.py still exists and still does the same install for someone who wants to run
- it by hand; this file is the version that also logs, recovers per package and
- checks the result. Keep the two policies in step: a package added to
-@@ -33,6 +41,7 @@ import hashlib
- import importlib.util
- import os
- import re
-+import shutil
- import subprocess
- import sys
- from pathlib import Path
-@@ -302,6 +311,96 @@ def ready_marker(requirements: Path) -> str:
-     return digest.hexdigest()
+@@ -391,7 +391,7 @@ edit the module docstring instead and run it again.
+ | `test_self_modify_gate.py` | 91 | `self_modify` and `system_prompt`: the two tools that change the assistant itself. | — |
+ | `test_selfimprove.py` | 293 | tests/test_selfimprove.py — does the improvement loop only keep real gains? | test_selfimprove |
+ | `test_session_memory_search.py` | 67 | Recall saved session summaries through the existing memory search path. | — |
+-| `test_setup_overlay_detect.py` | 145 | Setup overlay: paste-any-key detection wiring (ui.SetupOverlay). | — |
++| `test_setup_overlay_detect.py` | 185 | Setup overlay: paste-any-key detection wiring (ui.SetupOverlay). | — |
+ | `test_shipping.py` | 539 | tests/test_shipping.py — shipping to GitHub and updating from it, for real. | test_shipping |
+ | `test_sidecar.py` | 155 | tests/test_sidecar.py — the compiled part must never be a hard requirement. | test_sidecar |
+ | `test_situation.py` | 210 | tests/test_situation.py - what the assistant knows about the machine. | test_situation |
+diff --git a/tests/test_setup_overlay_detect.py b/tests/test_setup_overlay_detect.py
+index ee45829..1d61937 100644
+--- a/tests/test_setup_overlay_detect.py
++++ b/tests/test_setup_overlay_detect.py
+@@ -141,5 +141,45 @@ class ReopenedSetupTests(unittest.TestCase):
+         self.assertIn("same key Google just refused", self.ov._error.text())
  
  
-+def _link_dir(target: Path, link: Path) -> None:
-+    """Create `link` as a directory link to `target` (a junction on Windows).
-+
-+    A junction needs no administrator rights and no developer-mode setting,
-+    unlike a symlink on Windows. Raises OSError when the link cannot be made.
-+    """
-+    if os.name == "nt":
-+        result = subprocess.run(
-+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
-+            check=False, capture_output=True, text=True,
-+            encoding="utf-8", errors="replace",
-+        )
-+        if result.returncode != 0:
-+            raise OSError(result.stderr.strip() or "mklink failed")
-+    else:
-+        os.symlink(target, link, target_is_directory=True)
-+
-+
-+def _remove_link(link: Path) -> None:
-+    """Remove a link this module made; a junction comes off with rmdir."""
-+    try:
-+        link.unlink()
-+    except OSError:
-+        link.rmdir()
-+
-+
-+def _adopt_sibling_venv(own: Path, root: Path, wanted: str) -> bool:
-+    """Point a just-created empty .venv at a sibling install's environment.
-+
-+    Every ZIP extract and every updater-staged sibling folder starts with no
-+    .venv, so the launchers build a fresh empty one and bootstrap would
-+    re-install everything — minutes, per update. A sibling folder whose
-+    .ultron-ready marker matches `wanted` (this folder's requirements hash
-+    under this Python) has already proven this exact set installed; linking
-+    to it makes the marker check pass through the link. The empty shell the
-+    launcher just made is shelved aside during linking and renamed back if
-+    no candidate links, so every failure path leaves the folder exactly as
-+    it was and the caller installs normally.
-+    """
-+    if not own.is_dir():
-+        return False
-+    candidates: list[tuple[float, Path]] = []
-+    for marker in root.parent.glob(f"*/.venv/{MARKER_NAME}"):
-+        try:
-+            stamp_text = marker.read_text(encoding="ascii").strip()
-+            stamp = marker.stat().st_mtime
-+        except OSError as exc:
-+            print(f"  (skipping unreadable sibling marker {marker}: {exc})", flush=True)
-+            continue
-+        if stamp_text != wanted:
-+            continue
-+        venv = marker.parent
-+        if venv.resolve() == own.resolve():
-+            continue
-+        candidates.append((stamp, venv))
-+    if not candidates:
-+        return False
-+    candidates.sort(key=lambda item: item[0], reverse=True)
-+
-+    shelved = own.with_name(own.name + ".ultron-empty")
-+    try:
-+        if shelved.exists():
-+            shutil.rmtree(shelved, ignore_errors=True)
-+        own.rename(shelved)
-+    except OSError:
-+        # Our own just-created venv cannot be moved (locked, exotic FS):
-+        # leave everything as found and let the normal install proceed.
-+        return False
-+    for _mtime, venv in candidates:
-+        try:
-+            _link_dir(venv, own)
-+            # Best-effort: on Windows the shelved shell holds this very
-+            # interpreter's stub, so it may refuse deletion until exit. A
-+            # leftover empty shell is harmless; the next launch shelves it
-+            # again only if it can.
-+            shutil.rmtree(shelved, ignore_errors=True)
-+            return True
-+        except OSError as exc:
-+            print(f"  (sibling venv link failed: {exc}; trying the next)", flush=True)
-+            try:
-+                _remove_link(own)
-+            except OSError as exc:
-+                print(f"  (could not clear the failed link: {exc})", flush=True)
-+    try:
-+        shelved.rename(own)
-+    except OSError as exc:
-+        print(f"  (could not restore the empty .venv shell: {exc})", flush=True)
-+    return False
-+
-+
- # ── entry point ──────────────────────────────────────────────────────────────
- 
- 
-@@ -356,6 +455,17 @@ def main(argv: list[str] | None = None) -> int:
-         except OSError:
-             pass
- 
-+    # No marker here (fresh folder) but a sibling install may already have
-+    # this exact environment proven. Only when our own venv plainly has no
-+    # packages yet — an interrupted install with packages present is repaired
-+    # by the normal path below, never papered over with a link.
-+    if not force and importlib.util.find_spec("PyQt6") is None:
-+        if _adopt_sibling_venv(Path(sys.prefix), ROOT, ready_marker(requirements)):
-+            print("\nReusing the Python environment from a sibling install "
-+                  "(same packages, already installed) — skipping the long install.\n",
-+                  flush=True)
-+            return 0
-+
-     LOG_PATH.write_text("", encoding="utf-8")
-     with LOG_PATH.open("a", encoding="utf-8") as log:
-         log.write(f"Ultron setup log — Python {sys.version.split()[0]} on "
-diff --git a/tests/test_bootstrap.py b/tests/test_bootstrap.py
-index 2e159d2..628832b 100644
---- a/tests/test_bootstrap.py
-+++ b/tests/test_bootstrap.py
-@@ -372,5 +372,39 @@ class SkipBrowsersTests(unittest.TestCase):
-             self.assertTrue(runner.called)
- 
- 
-+class SiblingVenvAdoptionTests(unittest.TestCase):
-+    """A fresh folder reuses a sibling install's proven .venv by link —
-+    instead of re-installing everything (the multi-minute path)."""
++class WrongSlotKeyTests(unittest.TestCase):
++    """A key shaped like another platform's, sitting in the GEMINI LIVE box,
++    is refused at submit by name — however correct or unexpired it is, it
++    cannot open the voice session, and saving it loops Google's refusal."""
 +
 +    def setUp(self):
-+        self._tmp = tempfile.TemporaryDirectory()
-+        self.addCleanup(self._tmp.cleanup)
-+        base = Path(self._tmp.name)
-+        self.root = base / "Ultron-Jarvis-new"
-+        self.own = self.root / ".venv"
-+        self.own.mkdir(parents=True)
-+        (self.own / "pyvenv.cfg").write_text("", encoding="utf-8")
-+        self.sibling = base / "Ultron-Jarvis-old" / ".venv"
-+        self.sibling.mkdir(parents=True)
++        self.ov = ui.SetupOverlay()
++        self.ov.show()
++        APP.processEvents()
++        self.emitted = []
++        self.ov.done.connect(self.emitted.append)
 +
-+    def test_matching_sibling_marker_is_adopted(self):
-+        (self.sibling / bootstrap.MARKER_NAME).write_text("hash123", encoding="ascii")
-+        self.assertTrue(bootstrap._adopt_sibling_venv(self.own, self.root, "hash123"))
-+        self.assertEqual(
-+            (self.own / bootstrap.MARKER_NAME).read_text(encoding="ascii").strip(),
-+            "hash123",
-+        )
++    def tearDown(self):
++        self.ov.close()
++        self.ov.deleteLater()
 +
-+    def test_mismatched_sibling_marker_is_not_adopted(self):
-+        (self.sibling / bootstrap.MARKER_NAME).write_text("other-hash", encoding="ascii")
-+        self.assertFalse(bootstrap._adopt_sibling_venv(self.own, self.root, "hash123"))
-+        self.assertTrue((self.own / "pyvenv.cfg").exists())
-+        self.assertFalse((self.own / bootstrap.MARKER_NAME).exists())
++    def test_groq_shaped_key_in_gemini_box_is_refused_by_name(self):
++        self.ov._key_input.setText("gsk_" + "z" * 40)
++        self.ov._submit()
++        self.assertEqual(self.emitted, [])
++        self.assertIn("Groq", self.ov._error.text())
++        self.assertIn("provider row", self.ov._error.text())
++        self.assertTrue(self.ov._key_bad)
 +
-+    def test_no_sibling_venv_leaves_own_untouched(self):
-+        self.assertFalse(bootstrap._adopt_sibling_venv(self.own, self.root, "hash123"))
-+        self.assertTrue((self.own / "pyvenv.cfg").exists())
++    def test_gemini_shaped_key_submits(self):
++        key = "AIza" + "A" * 35
++        self.ov._key_input.setText(key)
++        self.ov._submit()
++        self.assertEqual(len(self.emitted), 1)
++        self.assertEqual(self.emitted[0]["gemini_api_key"], key)
++
++    def test_unrecognised_shape_is_not_blocked_locally(self):
++        # Format detection must never false-block: an unrecognised shape goes
++        # through and Google arbitrates, exactly as before this guard.
++        self.ov._key_input.setText("not-a-key-shape")
++        self.ov._submit()
++        self.assertEqual(len(self.emitted), 1)
++        self.assertEqual(self.emitted[0]["gemini_api_key"], "not-a-key-shape")
 +
 +
  if __name__ == "__main__":
      unittest.main()
+diff --git a/ui.py b/ui.py
+index 1a4409f..d5aa606 100644
+--- a/ui.py
++++ b/ui.py
+@@ -1468,6 +1468,29 @@ class SetupOverlay(QWidget):
+             self._mark_key_bad(True)
+             self._key_input.setFocus()
+             return
++        if key:
++            # A key shaped like another platform's cannot open the voice
++            # session however correct or unexpired it is — saving a Groq key
++            # here is exactly how it ends up refused by Google in a loop.
++            # Detection is format-only and offline (providers.key_detect, the
++            # same one the paste-any-key field uses): a certain/likely
++            # other-platform shape is refused by name; a real AIza key, or a
++            # shape nobody recognises, goes through and Google arbitrates.
++            try:
++                from providers.key_detect import detect_api_key
++                det = detect_api_key(key)
++            except Exception as exc:  # noqa: BLE001 — detection must never break setup
++                print(f"key detection unavailable ({exc})")
++                det = None
++            if det is not None and det.provider_id and det.provider_id != "gemini" \
++                    and det.confidence in ("certain", "likely"):
++                self._error.setText(
++                    f"That looks like a {det.label} key — it belongs in a provider "
++                    "row below, not the GEMINI LIVE box. Paste an AIza… Google AI "
++                    "Studio key here.")
++                self._mark_key_bad(True)
++                self._key_input.setFocus()
++                return
+         if not key and not self._added:
+             self._error.setText("Paste an API key at the top, or add at least one provider below.")
+             self._mark_key_bad(True)
