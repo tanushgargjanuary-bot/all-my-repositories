@@ -104,6 +104,6 @@ priv fn run() needs { http.Client, std.sys.Fs, std.sys.Stdio, std.sys.Env } fail
 
 pub fn main() fails { http.ClientError, std.sys.IoError, std.Malformed, std.NotFound } {
     provide { http.Client.Host } {
-        run()
+        run()?
     }
 }
