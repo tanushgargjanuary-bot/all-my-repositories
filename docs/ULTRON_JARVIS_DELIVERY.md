@@ -516,3 +516,39 @@ Delivered as a one-file bundle against the new base; P1 for this
 round completes at the owner's merge click on its draft.
 
 **Draft #118 (2026-12-28).** Bundle run `52269787264` PASS (validate, apply, verify, propose) opened draft PR #118 — one file (`ui.py`), +33/−33 vs `0a7498e`. All hosted checks pass: fast offline gate, Linux and Windows suite-and-proof jobs, headless-browser proofs (both OSes), reviewdog/Ruff, and CodeFactor (green this round, unlike #117). The hosted proof steps therefore arbitrate on-screen clipping clean. Awaiting the owner's merge click; P1 for this round completes then. Drafts #113–#116 remain open and superseded (owner may close them in the UI at leisure).
+
+
+### Iter 10 — one-click update button + hover help everywhere (owner request)
+
+Owner asked for the ZIP-update dance to become one click in the UI,
+with the button explaining itself on hover — and the same hovering
+explanations for other buttons. Delivered as bundle round 7 against
+`0a7498e` (3 files, +660/-3):
+
+- **UPDATE ULTRON** (header): the hover text spells out the whole
+  flow. Click -> `core/updater.py` (new, stdlib-only): GitHub `main`
+  check -> ZIP to a fresh sibling folder -> `config/` carried over
+  -> ConfirmBanner -> restart into the new copy (mirrors the existing
+  `_restart_app` relaunch). The running copy is never overwritten.
+  A quiet auto-check runs 6s after launch, throttled to 6h via
+  `config/update_state.json` and silent when offline; the button
+  reads UPDATE READY when GitHub is ahead; a staged-but-not-restarted
+  copy is re-offered, not re-downloaded.
+- **Tooltips**: text-keyed map (`polish_button_tips`; never overwrites
+  an existing tip) at window build, the `_centre_overlay` funnel, and
+  the two hand-placed overlays; state-aware tips in the
+  wake/PTT/HUD/watch/brief refresh methods (house style);
+  per-instance tips for provider-remove, plugin toggles, plugin
+  actions, and the provider INSTALL button (new `_btn` tip parameter).
+  Left alone on purpose: canvas HUD controls (no Qt tooltips
+  possible), quiz answers, mode cards (text is the description).
+- **Merge independence**: `git apply --check` clean on fresh clones
+  of both `0a7498e` and #118's head — #118 and this round merge in
+  either order (anchors were kept clear of #118's lines by
+  construction and verified by test-apply, both ways).
+- Verified locally: 11 new offline updater tests (fake GitHub,
+  zip-slip refused, config carry, staged hit, throttle) + themes /
+  readme / doc-reference tests = 30 OK; `fast_verify` PASS 12/12;
+  `proof_gate` exit 0. The sandbox has no display libraries, so
+  hosted proof steps arbitrate on-screen behaviour. The draft PR
+  number is recorded in the follow-up records commit.

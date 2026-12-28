@@ -61,6 +61,14 @@
   afterwards: download the project ZIP again from GitHub's green
   Code button, extract to a new folder, copy your
   `config\api_keys.json` across, and run `run.ps1`.
+- **One-click update button + hover help.** The header now has an
+  UPDATE ULTRON button: hover it and it explains itself; click and it
+  checks GitHub, downloads a newer copy beside yours with your
+  keys/settings carried over, and offers to restart into it — your
+  current folder is never overwritten. Hovering the other buttons
+  explains them too. It's in the newest draft for your merge click
+  and doesn't clash with the readability one, so either merge order
+  works.
 - **Merges are still gated, not free.** A merge only happens through
   `tools/promote.py`: the repo must be in `registry/policy/merge.json`, a lease
   must be held, and all checks must pass. That list is **empty by default**, so
