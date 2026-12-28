@@ -1,285 +1,798 @@
+diff --git a/core/updater.py b/core/updater.py
+new file mode 100644
+index 0000000..d1a2943
+--- /dev/null
++++ b/core/updater.py
+@@ -0,0 +1,214 @@
++"""core/updater.py — check GitHub for a newer ULTRON, fetch it, stage it beside this install.
++
++WHY THIS EXISTS
++    ULTRON is run from a downloaded folder, so "update" used to mean: download the
++    ZIP again, extract it somewhere new, remember to copy config/api_keys.json
++    across by hand, and only then find out the keys were still missing. Every step
++    was a chance to lose the keys that make the app work at all. This module does
++    the mechanical parts itself and says what it did in the log:
++
++    1. Ask GitHub what `main` is now (one small JSON call).
++    2. If it is newer than the build recorded in this folder's
++       config/update_state.json, download the ZIP of `main`.
++    3. Extract it to a NEW sibling folder (Ultron-Jarvis-<stamp>) — never over
++       the running copy, whose files the OS has locked anyway.
++    4. Copy this install's config/ (keys and settings) into the new folder and
++       record the new build's SHA there, so the next check can tell.
++
++    The caller (the window) then offers to restart into the new copy. Nothing
++    here touches the network at import time, raises, or writes outside the
++    install's parent folder. The fetchers are injectable so the tests run offline.
++"""
++
++from __future__ import annotations
++
++import io
++import json
++import re
++import shutil
++import time
++import urllib.request
++import zipfile
++from pathlib import Path
++
++REPO = "tanushgargjanuary-bot/Ultron-Jarvis"
++API_LATEST = f"https://api.github.com/repos/{REPO}/commits/main"
++ZIP_URL = f"https://github.com/{REPO}/archive/refs/heads/main.zip"
++
++STATE_NAME = "update_state.json"
++CHECK_INTERVAL = 6 * 3600  # seconds between quiet launch-time checks
++
++_SHA = re.compile(r"[0-9a-f]{40}")
++_UA = {"User-Agent": "UltronJarvis-Updater",
++       "Accept": "application/vnd.github+json"}
++
++
++# ── remote ───────────────────────────────────────────────────────────────────
++
++def _fetch_json(url: str):
++    req = urllib.request.Request(url, headers=_UA)
++    with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310 — fixed GitHub URL
++        return json.loads(resp.read().decode("utf-8"))
++
++
++def _fetch_zip() -> bytes:
++    req = urllib.request.Request(ZIP_URL, headers=_UA)
++    with urllib.request.urlopen(req, timeout=180) as resp:  # noqa: S310 — fixed GitHub URL
++        return resp.read()
++
++
++def latest_remote(fetch_json=None) -> dict | None:
++    """{"sha": ..., "date": "YYYY-MM-DD"} for `main` on GitHub, or None if unreachable."""
++    try:
++        data = (fetch_json or _fetch_json)(API_LATEST)
++        sha = str((data or {}).get("sha") or "")
++        if not _SHA.fullmatch(sha):
++            return None
++        date = (((data.get("commit") or {}).get("committer") or {}).get("date") or "")[:10]
++        return {"sha": sha, "date": date}
++    except Exception:
++        return None
++
++
++# ── local state (config/update_state.json, beside the keys it protects) ─────
++
++def state_path(install_dir) -> Path:
++    return Path(install_dir) / "config" / STATE_NAME
++
++
++def read_state(install_dir) -> dict:
++    try:
++        data = json.loads(state_path(install_dir).read_text(encoding="utf-8"))
++        return data if isinstance(data, dict) else {}
++    except Exception:
++        return {}
++
++
++def write_state(install_dir, **fields) -> bool:
++    """Merge `fields` into the state file. Failures are silent — state is a hint, not data."""
++    try:
++        path = state_path(install_dir)
++        path.parent.mkdir(parents=True, exist_ok=True)
++        state = read_state(install_dir)
++        state.update(fields)
++        tmp = path.with_suffix(".json.tmp")
++        tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
++        tmp.replace(path)
++        return True
++    except Exception:
++        return False
++
++
++def should_check(install_dir, now=None, interval: float = CHECK_INTERVAL) -> bool:
++    """True when the last successful-or-failed check is older than `interval` (or never ran)."""
++    now = time.time() if now is None else float(now)
++    try:
++        return now - float(read_state(install_dir).get("checked_at")) >= interval
++    except Exception:
++        return True
++
++
++# ── staging ──────────────────────────────────────────────────────────────────
++
++def _safe_extract(zf: zipfile.ZipFile, dest: Path) -> None:
++    """Extract every member, refusing any path that would escape `dest` (zip-slip)."""
++    dest = Path(dest).resolve()
++    dest.mkdir(parents=True, exist_ok=True)
++    for member in zf.infolist():
++        target = (dest / member.filename).resolve()
++        if target != dest and dest not in target.parents:
++            raise ValueError(f"unsafe path in archive: {member.filename}")
++        zf.extract(member, dest)
++
++
++def carry_config(src_install, dst_install) -> bool:
++    """Copy this install's config/ tree (keys/settings) into the new folder. True if copied."""
++    src = Path(src_install) / "config"
++    if not src.is_dir():
++        return False
++    shutil.copytree(src, Path(dst_install) / "config", dirs_exist_ok=True)
++    return True
++
++
++def _final_dir(parent: Path, stamp: str) -> Path:
++    candidate = parent / f"Ultron-Jarvis-{stamp}"
++    n = 2
++    while candidate.exists():
++        candidate = parent / f"Ultron-Jarvis-{stamp}-{n}"
++        n += 1
++    return candidate
++
++
++def stage_update(install_dir, zip_bytes: bytes, remote_sha: str, *,
++                 now=None, stamp: str | None = None, log=None) -> Path:
++    """Extract `zip_bytes` to a fresh sibling folder and carry config over. Returns its path."""
++    log = log or (lambda _msg: None)
++    now = time.time() if now is None else float(now)
++    stamp = stamp or time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
++    parent = Path(install_dir).resolve().parent
++    final = _final_dir(parent, stamp)
++    staging = parent / f".ultron-staging-{stamp}"
++    try:
++        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
++            _safe_extract(zf, staging)
++        children = [p for p in staging.iterdir() if p.is_dir()]
++        inner = children[0] if len(children) == 1 and len(list(staging.iterdir())) == 1 else staging
++        if not ((inner / "main.py").exists() or (inner / "run.ps1").exists()):
++            raise ValueError("the downloaded archive has no ULTRON entry point (main.py/run.ps1)")
++        shutil.move(str(inner), str(final))
++        shutil.rmtree(staging, ignore_errors=True)
++    except Exception:
++        shutil.rmtree(staging, ignore_errors=True)
++        raise
++    if carry_config(install_dir, final):
++        log("SYS: Carried your config (keys/settings) into the new copy.")
++    write_state(final, sha=remote_sha, checked_at=now)
++    return final
++
++
++# ── the one entry point the window calls ─────────────────────────────────────
++
++def prepare(install_dir, *, download: bool = True, log=None,
++            fetch_json=None, fetch_zip=None, now=None, stamp: str | None = None) -> dict:
++    """Check GitHub; optionally download+stage a newer build beside this install.
++
++    Returns one of:
++      {"status": "current", ...}   this folder already is the latest build
++      {"status": "newer",   ...}   GitHub is newer (check_only, or unknown build here)
++      {"status": "staged",  ...}   a finished copy for this build already waits beside us
++      {"status": "ready",   ...}   just downloaded and staged ("path" says where)
++      {"status": "failed",  ...}   could not check/download ("detail" says why)
++    with "sha"/"date" describing the remote build. Never raises.
++    """
++    log = log or (lambda _msg: None)
++    install_dir = Path(install_dir)
++    now = time.time() if now is None else float(now)
++    remote = latest_remote(fetch_json=fetch_json)
++    if remote is None:
++        # Record the attempt so a launch-time check stays quiet for a while
++        # on a machine with no network, instead of failing loudly every start.
++        write_state(install_dir, checked_at=now)
++        return {"status": "failed", "path": None, "sha": None, "date": "",
++                "detail": "could not reach GitHub to check for updates"}
++    sha, date = remote["sha"], remote["date"]
++    state = read_state(install_dir)
++    write_state(install_dir, checked_at=now, latest_seen_sha=sha)
++
++    staged_path = str(state.get("staged_path") or "")
++    if state.get("staged_sha") == sha and staged_path and Path(staged_path).is_dir():
++        return {"status": "staged", "path": staged_path, "sha": sha, "date": date, "detail": ""}
++    if state.get("sha") == sha:
++        return {"status": "current", "path": None, "sha": sha, "date": date, "detail": ""}
++    if not download:
++        return {"status": "newer", "path": None, "sha": sha, "date": date, "detail": ""}
++
++    log("SYS: Downloading the latest ULTRON from GitHub…")
++    try:
++        blob = (fetch_zip or _fetch_zip)()
++        path = stage_update(install_dir, blob, sha, now=now, stamp=stamp, log=log)
++    except Exception as exc:
++        return {"status": "failed", "path": None, "sha": sha, "date": date,
++                "detail": f"download failed — {exc}"[:200]}
++    write_state(install_dir, staged_sha=sha, staged_path=str(path))
++    log(f"SYS: Update staged at {path}")
++    return {"status": "ready", "path": str(path), "sha": sha, "date": date, "detail": ""}
+diff --git a/tests/test_updater.py b/tests/test_updater.py
+new file mode 100644
+index 0000000..aa0586e
+--- /dev/null
++++ b/tests/test_updater.py
+@@ -0,0 +1,154 @@
++"""Offline tests for core/updater.py — GitHub is faked, the filesystem is real.
++
++Run:  python -m unittest tests.test_updater -v
++"""
++
++import io
++import json
++import tempfile
++import unittest
++import zipfile
++from pathlib import Path
++
++from core.updater import (carry_config, latest_remote, prepare, read_state,
++                          should_check, stage_update, write_state)
++
++SHA_A = "a" * 40
++SHA_B = "b" * 40
++STAMP = "20990101-000000"
++
++
++def _remote_payload(sha=SHA_B, date="2026-12-28T09:31:39Z"):
++    return {"sha": sha, "commit": {"committer": {"date": date}}}
++
++
++def _zip_bytes(files: dict[str, str]) -> bytes:
++    buf = io.BytesIO()
++    with zipfile.ZipFile(buf, "w") as zf:
++        for name, data in files.items():
++            zf.writestr(name, data)
++    return buf.getvalue()
++
++
++def _new_zip(keys='{"gemini_api_key": "placeholder"}'):
++    return _zip_bytes({
++        "Ultron-Jarvis-main/main.py": "# new build\n",
++        "Ultron-Jarvis-main/run.ps1": "# launcher\n",
++        "Ultron-Jarvis-main/config/api_keys.json": keys,
++    })
++
++
++class _Install(unittest.TestCase):
++    def setUp(self):
++        self._tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(self._tmp.cleanup)
++        self.root = Path(self._tmp.name)
++        self.install = self.root / "Ultron-Jarvis-inst"
++        (self.install / "config").mkdir(parents=True)
++        (self.install / "main.py").write_text("# installed build\n", encoding="utf-8")
++        (self.install / "config" / "api_keys.json").write_text(
++            '{"gemini_api_key": "REAL-KEY"}', encoding="utf-8")
++
++    def siblings(self):
++        return sorted(p.name for p in self.root.iterdir())
++
++
++class TestRemote(_Install):
++    def test_latest_remote_parses(self):
++        got = latest_remote(fetch_json=lambda url: _remote_payload())
++        self.assertEqual(got, {"sha": SHA_B, "date": "2026-12-28"})
++
++    def test_latest_remote_rejects_garbage(self):
++        self.assertIsNone(latest_remote(fetch_json=lambda url: {"sha": "nope"}))
++        self.assertIsNone(latest_remote(fetch_json=lambda url: (_ for _ in ()).throw(OSError("down"))))
++
++
++class TestPrepare(_Install):
++    def test_current_when_state_matches(self):
++        write_state(self.install, sha=SHA_B, checked_at=1.0)
++        called = []
++        res = prepare(self.install, fetch_json=lambda u: _remote_payload(),
++                      fetch_zip=lambda: called.append(1) or _new_zip(), now=100.0)
++        self.assertEqual(res["status"], "current")
++        self.assertEqual(called, [])  # never downloads when current
++        self.assertEqual(self.siblings(), ["Ultron-Jarvis-inst"])
++
++    def test_ready_stages_beside_and_carries_config(self):
++        res = prepare(self.install, fetch_json=lambda u: _remote_payload(),
++                      fetch_zip=_new_zip, now=100.0, stamp=STAMP)
++        self.assertEqual(res["status"], "ready")
++        new = Path(res["path"])
++        self.assertEqual(new.name, f"Ultron-Jarvis-{STAMP}")
++        self.assertEqual(new.parent, self.root)
++        self.assertTrue((new / "main.py").exists())
++        # The real keys came across; the archive's placeholder did not overwrite them.
++        keys = json.loads((new / "config" / "api_keys.json").read_text(encoding="utf-8"))
++        self.assertEqual(keys["gemini_api_key"], "REAL-KEY")
++        # The new copy knows its own build; the old copy is untouched.
++        self.assertEqual(read_state(new)["sha"], SHA_B)
++        self.assertIsNone(read_state(self.install).get("sha"))
++        self.assertEqual((self.install / "main.py").read_text(encoding="utf-8"), "# installed build\n")
++        # No staging litter left behind.
++        self.assertFalse(any(n.startswith(".ultron-staging") for n in self.siblings()))
++
++    def test_staged_hit_skips_redownload(self):
++        calls = []
++        def fetch_zip():
++            calls.append(1)
++            return _new_zip()
++        prepare(self.install, fetch_json=lambda u: _remote_payload(),
++                fetch_zip=fetch_zip, now=100.0, stamp=STAMP)
++        res = prepare(self.install, fetch_json=lambda u: _remote_payload(),
++                      fetch_zip=fetch_zip, now=200.0, stamp="20990101-010101")
++        self.assertEqual(res["status"], "staged")
++        self.assertEqual(len(calls), 1)  # downloaded once only
++
++    def test_check_only_reports_newer_without_downloading(self):
++        res = prepare(self.install, download=False,
++                      fetch_json=lambda u: _remote_payload(), now=100.0)
++        self.assertEqual(res["status"], "newer")
++        self.assertEqual(self.siblings(), ["Ultron-Jarvis-inst"])
++        # ...but the sighting is remembered, so the button can say UPDATE READY.
++        self.assertEqual(read_state(self.install)["latest_seen_sha"], SHA_B)
++
++    def test_unreachable_github_fails_quietly_and_throttles(self):
++        def boom(url):
++            raise OSError("no network")
++        res = prepare(self.install, fetch_json=boom, now=100.0)
++        self.assertEqual(res["status"], "failed")
++        self.assertTrue(res["detail"])
++        self.assertFalse(should_check(self.install, now=100.0 + 60))  # attempt recorded
++
++
++class TestStaging(_Install):
++    def test_zip_slip_is_refused_and_cleaned_up(self):
++        evil = _zip_bytes({"Ultron-Jarvis-main/main.py": "x\n", "../evil.txt": "boom\n"})
++        with self.assertRaises(ValueError):
++            stage_update(self.install, evil, SHA_B, stamp=STAMP)
++        self.assertFalse((self.root / "evil.txt").exists())
++        self.assertFalse(any(n.startswith(".ultron-staging") for n in self.siblings()))
++        self.assertEqual(self.siblings(), ["Ultron-Jarvis-inst"])
++
++    def test_archive_without_entry_point_is_refused(self):
++        junk = _zip_bytes({"Ultron-Jarvis-main/readme.txt": "hi\n"})
++        with self.assertRaises(ValueError):
++            stage_update(self.install, junk, SHA_B, stamp=STAMP)
++
++    def test_carry_config_without_config_is_harmless(self):
++        bare = self.root / "bare"
++        bare.mkdir()
++        self.assertFalse(carry_config(bare, self.install))
++
++
++class TestShouldCheck(_Install):
++    def test_fresh_stale_and_missing(self):
++        self.assertTrue(should_check(self.install, now=1000.0))  # never checked
++        write_state(self.install, checked_at=900.0)
++        self.assertFalse(should_check(self.install, now=1000.0, interval=3600))
++        self.assertTrue(should_check(self.install, now=1000.0 + 7200, interval=3600))
++        write_state(self.install, checked_at="not-a-number")
++        self.assertTrue(should_check(self.install, now=1000.0))
++
++
++if __name__ == "__main__":
++    unittest.main()
 diff --git a/ui.py b/ui.py
-index 4aed3cf..7051e1a 100644
+index 4aed3cf..f80c6ae 100644
 --- a/ui.py
 +++ b/ui.py
-@@ -129,7 +129,7 @@ class C:
-     BORDER_B  = "#1a5c7a"
-     BORDER_A  = "#0f4060"
-     PRI       = "#00d4ff"
--    PRI_DIM   = "#007a99"
-+    PRI_DIM   = "#0094b9"
-     PRI_GHO   = "#001f2e"
-     ACC       = "#ff6b00"
-     ACC2      = "#ffcc00"
-@@ -138,7 +138,7 @@ class C:
-     RED       = "#ff3355"
-     MUTED_C   = "#ff3366"
-     TEXT      = "#8ffcff"
--    TEXT_DIM  = "#3a8a9a"
-+    TEXT_DIM  = "#46a6b9"
-     TEXT_MED  = "#5ab8cc"
-     WHITE     = "#d8f8ff"
-     DARK      = "#000d14"
-@@ -354,11 +354,11 @@ class MetricBar(QWidget):
-             p.setBrush(QBrush(bar_col))
-             p.drawRoundedRect(QRectF(bar_x, bar_y, fill_w, bar_h), 2, 2)
+@@ -1332,6 +1332,7 @@ class SetupOverlay(QWidget):
+                 QPushButton:hover {{ color: {C.RED}; border-color: {C.RED}; }}
+             """)
+             kill.clicked.connect(lambda _, pid=row["id"]: self._remove_provider(pid))
++            kill.setToolTip("Remove this provider.")
+             box.addWidget(kill)
+             self._added_box.addWidget(line)
  
--        p.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-+        p.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-         p.setPen(QPen(qcol(C.TEXT_DIM), 1))
-         p.drawText(QRectF(8, 5, 50, 14), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self._label)
+@@ -2147,6 +2148,7 @@ class PluginManagerOverlay(QWidget):
+         row.addWidget(lbl, stretch=1)
  
--        p.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-+        p.setFont(QFont("Courier New", 10, QFont.Weight.Bold))
-         p.setPen(QPen(bar_col if self._text != "--" else qcol(C.TEXT_DIM), 1))
-         p.drawText(QRectF(0, 4, W - 6, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, self._text)
+         btn = QPushButton()
++        btn.setToolTip("Enable or disable this plugin.")
+         btn.setFixedSize(72, 24)
+         btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+         if not p["valid"]:
+@@ -3392,11 +3394,13 @@ class ProvidersOverlay(_HudOverlay):
+             f"QLineEdit:focus {{ border-color: {C.PRI_DIM}; }}")
+         return w
  
-@@ -381,7 +381,7 @@ class LogWidget(QTextEdit):
-         # without bound — keeps memory flat and every insert cheap. Oldest
-         # lines drop off the top automatically.
-         self.document().setMaximumBlockCount(600)
--        self.setFont(QFont("Courier New", 9))
-+        self.setFont(QFont("Courier New", 10))
-         self.setStyleSheet(f"""
-             QTextEdit {{
-                 background: {C.PANEL};
-@@ -728,12 +728,12 @@ class _DropCanvas(QWidget):
-         p.drawLine(QPointF(cx - 8, cy - 6), QPointF(cx, cy - 14))
-         p.drawLine(QPointF(cx + 8, cy - 6), QPointF(cx, cy - 14))
-         p.drawLine(QPointF(cx - 14, cy + 4), QPointF(cx + 14, cy + 4))
--        p.setFont(QFont("Courier New", 8))
-+        p.setFont(QFont("Courier New", 9))
-         p.setPen(QPen(qcol(C.PRI_DIM if not hover else C.TEXT), 1))
-         p.drawText(QRectF(0, cy + 8, W, 16), Qt.AlignmentFlag.AlignCenter,
-                    "Drop a file or folder  or  Click to Browse")
-         p.setFont(QFont("Courier New", 8))
--        p.setPen(QPen(qcol("#1a4a5a"), 1))
-+        p.setPen(QPen(qcol(C.TEXT_DIM), 1))
-         p.drawText(QRectF(0, cy + 24, W, 14), Qt.AlignmentFlag.AlignCenter,
-                    "Images · Video · Audio · PDF · Docs · Code · Project folders")
+-    def _btn(self, text: str, slot, colour: str = None) -> QPushButton:
++    def _btn(self, text: str, slot, colour: str = None, tip: str = None) -> QPushButton:
+         """Build a small outlined button in the panel's style that calls `slot` when clicked. `colour`
+         sets the text colour.
+         """
+         b = QPushButton(text)
++        if tip:
++            b.setToolTip(tip)
+         b.setFixedHeight(25)
+         b.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+         b.setCursor(Qt.CursorShape.PointingHandCursor)
+@@ -3753,7 +3757,8 @@ class ProvidersOverlay(_HudOverlay):
+                 lambda _=0, p=pid: self._toggle_more(p)))
+         if not decl.get("_available", True) and decl.get("install"):
+             brow.addWidget(self._btn(f"INSTALL {decl['install']}",
+-                                     lambda _=0, p=pid: self._install(p), C.ACC2))
++                                     lambda _=0, p=pid: self._install(p), C.ACC2,
++                                     tip="Install the package this provider needs."))
+         brow.addStretch(1)
+         holder = QWidget()
+         holder.setStyleSheet("background: transparent; border: none;")
+@@ -4429,6 +4434,7 @@ class PluginSettingsOverlay(QWidget):
+                 w.setFixedHeight(28)
+                 w.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+                 w.setCursor(Qt.CursorShape.PointingHandCursor)
++                w.setToolTip(f"{label}: on/off.")
+                 self._style_toggle(w)
+                 w.toggled.connect(lambda _=False, b=w: self._style_toggle(b))
+             else:  # text / password
+@@ -4450,6 +4456,7 @@ class PluginSettingsOverlay(QWidget):
+         if isinstance(action, dict) and callable(action.get("run")):
+             form.addSpacing(2)
+             ab = QPushButton(str(action.get("label") or "TEST"))
++            ab.setToolTip(str(action.get("description") or action.get("label") or "Run this test."))
+             ab.setFixedHeight(30)
+             ab.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
+             ab.setCursor(Qt.CursorShape.PointingHandCursor)
+@@ -4585,6 +4592,8 @@ class MainWindow(QMainWindow):
+     _quiz_sig       = pyqtSignal(str, object, object)  # (topic, questions, grader)
+     _quiz_hide_sig  = pyqtSignal()
+     _review_sig     = pyqtSignal(str, str, object, object)  # document review payload
++    _upd_progress_sig = pyqtSignal(str)      # update download progress (worker thread)
++    _upd_done_sig     = pyqtSignal(object)   # core.updater result dict (worker thread)
  
-@@ -743,7 +743,7 @@ class _DropCanvas(QWidget):
-         p.setFont(QFont("Courier New", 20))
-         p.setPen(QPen(qcol(C.PRI), 1))
-         p.drawText(QRectF(0, cy - 24, W, 32), Qt.AlignmentFlag.AlignCenter, "⬇")
--        p.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-+        p.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-         p.setPen(QPen(qcol(C.PRI), 1))
-         p.drawText(QRectF(0, cy + 12, W, 16), Qt.AlignmentFlag.AlignCenter, "Release to load")
+     def __init__(self, face_path: str):
+         super().__init__()
+@@ -4930,6 +4939,13 @@ class MainWindow(QMainWindow):
+         sc_auto.activated.connect(self._scale_auto)
+         sc_restart = QShortcut(QKeySequence("Ctrl+Shift+R"), self)
+         sc_restart.activated.connect(self._restart_app)
++        # Hover help for every button, and a quiet update check a few
++        # seconds in (throttled inside core.updater; see there).
++        polish_button_tips(self)
++        self._upd_progress_sig.connect(self._on_upd_progress)
++        self._upd_done_sig.connect(self._on_upd_done)
++        self._refresh_update_btn()
++        QTimer.singleShot(6000, self._maybe_auto_check_updates)
  
-@@ -774,7 +774,7 @@ class _DropCanvas(QWidget):
-         tx = block_x + block_w + 6
-         tw = W - tx - 38
- 
--        p.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-+        p.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-         p.setPen(QPen(qcol(C.WHITE), 1))
-         name = path.name if len(path.name) <= 34 else path.name[:31] + "..."
-         p.drawText(QRectF(tx, H * 0.18, tw, 16),
-@@ -787,13 +787,13 @@ class _DropCanvas(QWidget):
-                    f"{ext_str}  ·  {size_str}")
- 
-         p.setFont(QFont("Courier New", 8))
--        p.setPen(QPen(qcol("#1e5c6a"), 1))
-+        p.setPen(QPen(qcol(C.TEXT_DIM), 1))
-         par = str(path.parent)
-         if len(par) > 42: par = "…" + par[-41:]
-         p.drawText(QRectF(tx, H * 0.18 + 34, tw, 12),
-                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, par)
- 
--        p.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-+        p.setFont(QFont("Courier New", 10, QFont.Weight.Bold))
-         p.setPen(QPen(qcol(C.RED, 180), 1))
-         p.drawText(QRectF(W - 34, 0, 28, H), Qt.AlignmentFlag.AlignCenter, "✕")
- 
-@@ -831,13 +831,13 @@ class _CameraPreview(QWidget):
- 
-         hdr = QHBoxLayout()
-         title = QLabel("◈  VISUAL INPUT")
--        title.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-+        title.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-         title.setStyleSheet(f"color: {C.PRI}; background: transparent;")
-         hdr.addWidget(title)
-         hdr.addStretch()
-         close_btn = QPushButton("✕")
-         close_btn.setFixedSize(16, 16)
--        close_btn.setFont(QFont("Courier New", 8))
-+        close_btn.setFont(QFont("Courier New", 9))
-         close_btn.setStyleSheet(
-             f"color: {C.TEXT_DIM}; background: transparent; border: none;"
-         )
-@@ -920,7 +920,7 @@ class SetupOverlay(QWidget):
-         layout.setContentsMargins(26, 18, 26, 18)
-         layout.setSpacing(6)
- 
--        def _lbl(txt, font_size=9, bold=False, color=C.PRI,
-+        def _lbl(txt, font_size=10, bold=False, color=C.PRI,
-                  align=Qt.AlignmentFlag.AlignCenter):
-             w = QLabel(txt)
-             w.setAlignment(align)
-@@ -991,7 +991,7 @@ class SetupOverlay(QWidget):
- 
-         self._catalog = self._load_catalog()
-         self._svc_combo = QComboBox()
--        self._svc_combo.setFont(QFont("Courier New", 9))
-+        self._svc_combo.setFont(QFont("Courier New", 10))
-         self._svc_combo.setFixedHeight(28)
-         # Styled explicitly: an unstyled combo comes out light grey in the middle
-         # of a dark HUD, which reads as somebody else's dialog.
-@@ -1036,7 +1036,7 @@ class SetupOverlay(QWidget):
-         add_row = QHBoxLayout(); add_row.setSpacing(6)
-         add_btn = QPushButton("＋  ADD PROVIDER")
-         add_btn.setFixedHeight(28)
--        add_btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-+        add_btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-         add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-         add_btn.setStyleSheet(_pri_btn_qss())
-         add_btn.clicked.connect(self._add_provider)
-@@ -1059,7 +1059,7 @@ class SetupOverlay(QWidget):
-         self._os_btns: dict[str, QPushButton] = {}
-         for key, label in [("windows", "⊞  Windows"), ("mac", "  macOS"), ("linux", "🐧  Linux")]:
-             btn = QPushButton(label)
--            btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-+            btn.setFont(QFont("Courier New", 10, QFont.Weight.Bold))
-             btn.setFixedHeight(30)
-             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-             btn.clicked.connect(lambda _, k=key: self._sel_os_btn(k))
-@@ -1318,13 +1318,13 @@ class SetupOverlay(QWidget):
-             box.setContentsMargins(0, 0, 0, 0)
-             box.setSpacing(6)
-             name = QLabel(f"  ✓  {row['label']}  ·  {row['model']}")
--            name.setFont(QFont("Courier New", 8))
-+            name.setFont(QFont("Courier New", 9))
-             name.setStyleSheet(f"color: {C.GREEN}; background: transparent;")
-             box.addWidget(name)
-             box.addStretch()
-             kill = QPushButton("✕")
-             kill.setFixedSize(20, 18)
--            kill.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-+            kill.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-             kill.setCursor(Qt.CursorShape.PointingHandCursor)
-             kill.setStyleSheet(f"""
-                 QPushButton {{ background: transparent; color: {C.TEXT_DIM};
-@@ -1577,7 +1577,7 @@ class CustomizeOverlay(QWidget):
-             b = QPushButton(_v)
-             b.setCheckable(True)
-             b.setFixedHeight(28)
--            b.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-+            b.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-             b.setCursor(Qt.CursorShape.PointingHandCursor)
-             b.clicked.connect(lambda _=False, name=_v: self._on_voice_pick(name))
-             self._voice_btns[_v] = b
-@@ -1635,7 +1635,7 @@ class CustomizeOverlay(QWidget):
-             b = QPushButton(f"{_pct}%")
-             b.setCheckable(True)
-             b.setFixedHeight(26)
--            b.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-+            b.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-             b.setCursor(Qt.CursorShape.PointingHandCursor)
-             b.clicked.connect(lambda _=False, val=_v: self._on_scale_pick(val))
-             self._scale_btns[_v] = b
-@@ -1645,7 +1645,7 @@ class CustomizeOverlay(QWidget):
-         restart_row = QHBoxLayout(); restart_row.setSpacing(6)
-         self._restart_btn = QPushButton("⟲  RESTART TO APPLY")
-         self._restart_btn.setFixedHeight(26)
--        self._restart_btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-+        self._restart_btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-         self._restart_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-         self._restart_btn.setStyleSheet(f"""
-             QPushButton {{
-@@ -1660,7 +1660,7 @@ class CustomizeOverlay(QWidget):
-         self._auto_btn = QPushButton("AUTO")
-         self._auto_btn.setFixedSize(52, 26)
-         self._auto_btn.setToolTip("Let the screen decide (Ctrl+0)")
--        self._auto_btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-+        self._auto_btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-         self._auto_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-         self._auto_btn.setCheckable(True)
-         self._auto_btn.setStyleSheet(f"""
-@@ -1712,7 +1712,7 @@ class CustomizeOverlay(QWidget):
-         clr_hdr.addStretch()
-         df_btn = QPushButton("DEFAULT")
-         df_btn.setFixedSize(64, 20)
--        df_btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-+        df_btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-         df_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-         df_btn.setStyleSheet(_ghost_btn_qss())
-         df_btn.clicked.connect(lambda: self._choose_theme("classic_cyan"))
-@@ -1743,7 +1743,7 @@ class CustomizeOverlay(QWidget):
- 
-         save_btn = QPushButton("▸  APPLY CHANGES")
-         save_btn.setFixedHeight(34)
--        save_btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
-+        save_btn.setFont(QFont("Courier New", 10, QFont.Weight.Bold))
-         save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-         save_btn.setStyleSheet(_pri_btn_qss())
-         save_btn.clicked.connect(self._save)
-@@ -1751,7 +1751,7 @@ class CustomizeOverlay(QWidget):
- 
-         cancel_btn = QPushButton("CANCEL")
-         cancel_btn.setFixedHeight(34)
--        cancel_btn.setFont(QFont("Courier New", 9))
-+        cancel_btn.setFont(QFont("Courier New", 10))
-         cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-         cancel_btn.setStyleSheet(_ghost_btn_qss())
-         cancel_btn.clicked.connect(self._cancel)
-@@ -1964,12 +1964,12 @@ class ToolsOverlay(QWidget):
-         lay.addWidget(header)
- 
-         self._count = QLabel("reading the tool list…")
--        self._count.setFont(QFont("Courier New", 8))
-+        self._count.setFont(QFont("Courier New", 9))
-         self._count.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-         lay.addWidget(self._count)
- 
-         self._tabs = QTabWidget()
--        self._tabs.setFont(QFont("Courier New", 8))
-+        self._tabs.setFont(QFont("Courier New", 9))
-         self._tabs.setStyleSheet(f"""
-             QTabWidget::pane {{ border: 1px solid {C.BORDER}; }}
-             QTabBar::tab {{
-@@ -1982,7 +1982,7 @@ class ToolsOverlay(QWidget):
- 
-         health_btn = QPushButton("▸  RUN HEALTH CHECK")
-         health_btn.setFixedHeight(30)
--        health_btn.setFont(QFont("Courier New", 9))
-+        health_btn.setFont(QFont("Courier New", 10))
-         health_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-         health_btn.setStyleSheet(f"""
-             QPushButton {{
-@@ -1998,7 +1998,7 @@ class ToolsOverlay(QWidget):
- 
-         close_btn = QPushButton("CLOSE")
-         close_btn.setFixedHeight(30)
--        close_btn.setFont(QFont("Courier New", 9))
-+        close_btn.setFont(QFont("Courier New", 10))
-         close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-         close_btn.setStyleSheet(f"""
-             QPushButton {{
-@@ -2072,7 +2072,7 @@ class ToolsOverlay(QWidget):
-         for entry in entries:
-             row = QLabel(entry.line())
-             row.setWordWrap(True)
--            row.setFont(QFont("Courier New", 8))
-+            row.setFont(QFont("Courier New", 9))
-             colour = C.TEXT_MED if entry.available else C.TEXT_DIM
-             if entry.kind == "bridge":
-                 colour = C.PRI if entry.available else C.TEXT_DIM
-@@ -2113,7 +2113,7 @@ class PluginManagerOverlay(QWidget):
- 
-         if not plugins:
-             empty = QLabel("No plugins found in /plugins.")
--            empty.setFont(QFont("Courier New", 8))
-+            empty.setFont(QFont("Courier New", 9))
-             empty.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-             lay.addWidget(empty)
- 
-@@ -2123,7 +2123,7 @@ class PluginManagerOverlay(QWidget):
+     def _scale_step(self, direction: int):
+         """Change the saved interface scale by one 5% step, and say so."""
+@@ -5730,6 +5746,15 @@ class MainWindow(QMainWindow):
+         self._persona_btn.clicked.connect(self._open_persona_menu)
          lay.addSpacing(4)
-         close_btn = QPushButton("CLOSE")
-         close_btn.setFixedHeight(30)
--        close_btn.setFont(QFont("Courier New", 9))
-+        close_btn.setFont(QFont("Courier New", 10))
-         close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-         close_btn.setStyleSheet(_ghost_btn_qss())
-         close_btn.clicked.connect(self.hide)
+         lay.addWidget(self._persona_btn)
++        lay.addSpacing(4)
++        self._update_btn = QPushButton("UPDATE ULTRON")
++        self._update_btn.setFixedHeight(26)
++        self._update_btn.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
++        self._update_btn.setCursor(Qt.CursorShape.PointingHandCursor)
++        self._update_btn.setToolTip(_UPDATE_TIP_DEFAULT)
++        self._update_btn.setStyleSheet(self._drawer_btn.styleSheet())
++        self._update_btn.clicked.connect(self._on_update_clicked)
++        lay.addWidget(self._update_btn)
+         lay.addStretch()
+ 
+         mid = QVBoxLayout(); mid.setSpacing(1)
+@@ -7188,6 +7213,15 @@ class MainWindow(QMainWindow):
+         if not hasattr(self, '_wake_btn'):
+             return
+         st = self._wake_state()
++        self._wake_btn.setToolTip(
++            "Say the wake word to talk hands-free. Not downloaded yet — "
++            "clicking downloads the wake-word model (one-time)."
++            if not st["ready"] else
++            "Wake word on — say the wake word and ULTRON starts listening."
++            if st["enabled"] else
++            "Wake word off — click to turn hands-free listening on.")
++        self._wake_sleep_btn.setToolTip(
++            "Sleep or wake ULTRON right now, without saying the wake word.")
+         _on = f"""
+             QPushButton {{ background: #001a08; color: {C.GREEN};
+                 border: 1px solid {C.GREEN_D}; border-radius: 3px;
+@@ -7402,11 +7436,14 @@ class MainWindow(QMainWindow):
+         helper is running right now: the program may be missing, and `_toggle_watch` says so."""
+         if hasattr(self, '_watch_btn'):
+             _style_toggle_btn(self._watch_btn, "◈  FREEZE WATCH", enabled)
++            self._watch_btn.setToolTip(
++                "Freeze watch — notices if ULTRON freezes. Takes effect next launch.")
+ 
+     def _update_brief_btn(self, enabled: bool):
+         """Draw the morning-brief button as ON (green) or OFF (dim)."""
+         if hasattr(self, '_brief_btn'):
+             _style_toggle_btn(self._brief_btn, "☀  MORNING BRIEF", enabled)
++            self._brief_btn.setToolTip("Turn the morning briefing on or off.")
+ 
+     # ── Customization ────────────────────────────────────────────────────────────
+ 
+@@ -7441,6 +7478,7 @@ class MainWindow(QMainWindow):
+         ov.saved.connect(self._apply_name_update)
+         ov.restart_requested.connect(self._restart_app)
+         ov.show()
++        polish_button_tips(ov)
+         self._customize_overlay = ov
+ 
+     def _restart_app(self):
+@@ -7474,6 +7512,161 @@ class MainWindow(QMainWindow):
+             return
+         self.close()
+ 
++    # ── Updates (core/updater.py) ─────────────────────────────────────────
++    # The worker thread only computes and emits signals (the house rule for
++    # threads here); this window does the logging, the asking and the restart.
++
++    def _refresh_update_btn(self, result=None) -> None:
++        """Paint the header update button for the state we know: ready or not."""
++        btn = getattr(self, "_update_btn", None)
++        if btn is None:
++            return
++        ready = bool(result and result.get("status") in ("ready", "staged"))
++        if not ready:
++            try:
++                from core.updater import read_state
++                st = read_state(BASE_DIR)
++                ready = bool(st.get("latest_seen_sha") and st.get("sha")
++                             and st.get("latest_seen_sha") != st.get("sha"))
++            except Exception:
++                ready = False
++        if ready:
++            btn.setText("UPDATE READY")
++            btn.setToolTip(_UPDATE_TIP_READY)
++        else:
++            btn.setText("UPDATE ULTRON")
++            btn.setToolTip(_UPDATE_TIP_DEFAULT)
++
++    def _start_update_worker(self, check_only: bool) -> None:
++        thread = getattr(self, "_upd_thread", None)
++        if thread is not None and thread.is_alive():
++            self._log.append_log("SYS: Already checking for updates…")
++            return
++        btn = getattr(self, "_update_btn", None)
++        if btn is not None:
++            btn.setEnabled(False)
++            btn.setText("CHECKING…")
++        thread = threading.Thread(
++            target=self._upd_worker, args=(bool(check_only),), daemon=True)
++        self._upd_thread = thread
++        thread.start()
++
++    def _upd_worker(self, check_only: bool) -> None:
++        """Worker thread: run core.updater, report back only through signals."""
++        try:
++            from core.updater import prepare
++            result = prepare(
++                BASE_DIR, download=not check_only,
++                log=lambda msg: self._upd_progress_sig.emit(str(msg)))
++        except Exception as exc:  # prepare promises never to raise; belt and braces
++            result = {"status": "failed", "detail": str(exc)}
++        if not isinstance(result, dict):
++            result = {"status": "failed", "detail": "update check returned nothing"}
++        result["check_only"] = bool(check_only)
++        self._upd_done_sig.emit(result)
++
++    def _maybe_auto_check_updates(self) -> None:
++        """Quiet launch-time check, throttled inside core.updater (6 hours)."""
++        try:
++            from core.updater import should_check
++            if should_check(BASE_DIR):
++                self._start_update_worker(check_only=True)
++        except Exception:
++            pass
++
++    def _on_update_clicked(self) -> None:
++        self._start_update_worker(check_only=False)
++
++    def _on_upd_progress(self, msg: str) -> None:
++        self._log.append_log(msg)
++        if "ownload" in msg:
++            btn = getattr(self, "_update_btn", None)
++            if btn is not None:
++                btn.setText("DOWNLOADING…")
++
++    def _on_upd_done(self, result) -> None:
++        result = result if isinstance(result, dict) else {}
++        btn = getattr(self, "_update_btn", None)
++        if btn is not None:
++            btn.setEnabled(True)
++        status = str(result.get("status") or "failed")
++        if status == "failed":
++            # A background check that found no network is not news; a manual
++            # click that failed is, so say so only then.
++            if not result.get("check_only"):
++                detail = str(result.get("detail") or "unknown error")
++                self._log.append_log(f"ERR: Update check failed — {detail}")
++            self._refresh_update_btn()
++            return
++        if status == "current":
++            when = str(result.get("date") or "just now")
++            self._log.append_log(f"SYS: ULTRON is up to date (checked {when}).")
++            self._refresh_update_btn()
++            return
++        if status == "newer":
++            self._log.append_log(
++                "SYS: A newer ULTRON is on GitHub — press UPDATE ULTRON "
++                "(top-right) to download it beside this copy and restart into it.")
++            self._refresh_update_btn(result)
++            return
++        # ready / staged: a finished copy is waiting beside this one.
++        path = str(result.get("path") or "")
++        self._log.append_log(f"SYS: Update downloaded to {path}")
++        self._refresh_update_btn(result)
++        ov = ConfirmBanner(
++            "Update downloaded",
++            f"New copy:\n{path}\n\nYour keys and settings (config) were "
++            "copied over automatically. Restart into the new copy now?\n"
++            "This copy stays untouched — delete the old folder whenever.",
++            parent=self.centralWidget())
++        ov.answered.connect(lambda ok, p=path: self._on_update_restart_choice(ok, p))
++        self._centre_overlay(ov)
++        self._update_overlay = ov
++
++    def _on_update_restart_choice(self, accepted: bool, path: str) -> None:
++        ov = getattr(self, "_update_overlay", None)
++        if ov is not None:
++            ov.hide()
++            ov.deleteLater()
++            self._update_overlay = None
++        if accepted and path:
++            self._restart_into(path)
++        elif path:
++            self._log.append_log(
++                f"SYS: New copy is waiting at {path} — press UPDATE ULTRON "
++                "again or open that folder's run.ps1 when ready.")
++
++    def _restart_into(self, new_dir) -> None:
++        """Restart into a freshly downloaded copy, mirroring `_restart_app`.
++
++        Same interpreter, new folder: the environment this session already runs
++        on carries the dependencies, so the new copy starts without waiting for
++        its own first-run install. If a future update adds a package, the log
++        line below says to run the new folder's run.ps1 once.
++        """
++        new_dir = Path(str(new_dir))
++        try:
++            from PyQt6.QtCore import QProcess, QProcessEnvironment
++            env = QProcessEnvironment.systemEnvironment()
++            env.remove("QT_SCALE_FACTOR")   # same reason as _restart_app
++            args = [str(new_dir / "main.py"), *sys.argv[1:]]
++            ok, _pid = QProcess.startDetached(
++                sys.executable, args, env, workingDirectory=str(new_dir))
++        except Exception as exc:
++            self._log.append_log(
++                f"ERR: Could not restart into the new copy — {exc}. "
++                f"Open {new_dir} and run run.ps1.")
++            return
++        if not ok:
++            self._log.append_log(
++                f"ERR: Could not restart into the new copy. "
++                f"Open {new_dir} and run run.ps1.")
++            return
++        self._log.append_log(
++            "SYS: Restarting into the updated copy… (if it complains about "
++            "packages, close it and run the new folder's run.ps1 once)")
++        self.close()
++
+     def _preview_ui_color(self, hex_color: str):
+         """Live preview — paints the whole interface the new colour (does NOT write to config)."""
+         old = current_palette()
+@@ -7545,6 +7738,7 @@ class MainWindow(QMainWindow):
+         )
+         ov.show()
+         ov.raise_()
++        polish_button_tips(ov)
+ 
+     # ── Audio devices ────────────────────────────────────────────────────────
+ 
+@@ -7834,6 +8028,7 @@ class MainWindow(QMainWindow):
+         ov = SetupOverlay(self.centralWidget())
+         ov.done.connect(self._on_setup_done)
+         ov.show()
++        polish_button_tips(ov)
+         self._overlay = ov
+         # Place it now, and again on the next event-loop turn — by then the window
+         # has a real size even when this runs during construction.
+@@ -8235,4 +8430,98 @@ class JarvisUI:
+ 
+     @property
+     def assistant_name(self) -> str:
+-        return self._win._assistant_name
+\ No newline at end of file
++        return self._win._assistant_name
++
++
++# ── Button help (tooltips) ───────────────────────────────────────────────────
++#
++# Hover text for the window's buttons, in plain words: what the button does and
++# what it changes. The map is keyed on button text because most buttons never
++# move; buttons whose text changes with state (wake word, push-to-talk, HUD
++# style, the freeze-watch and morning-brief switches) set their own tooltip in
++# their refresh method, in the same house style. Polish never overwrites a
++# tooltip that is already there — a button that set its own wins, always.
++
++_UPDATE_TIP_DEFAULT = (
++    "Check GitHub for a newer ULTRON. If there is one, download it to a fresh "
++    "folder beside this copy, carry your keys and settings (config) over "
++    "automatically, then offer to restart into it. This copy is never "
++    "overwritten — delete the old folder whenever you're happy with the new one."
++)
++_UPDATE_TIP_READY = (
++    "A newer ULTRON is on GitHub. Click to download it beside this copy "
++    "(keys/settings carry over) and restart into it."
++)
++
++_BUTTON_TIPS = {
++    "CLOSE": "Close this panel.",
++    "✕": "Close this panel.",
++    "✕  CLOSE": "Close the camera preview.",
++    "DISMISS  ✕": "Dismiss this notice.",
++    "CANCEL": "Cancel — nothing is changed.",
++    "▸  CONFIRM": "Yes — do it.",
++    "▸": "Send the typed message.",
++    "✋  INTERRUPT  [ESC]": "Stop whatever ULTRON is doing right now — speech, tasks, sounds (Esc).",
++    "🎙  MICROPHONE ACTIVE": "Mute or unmute the microphone.",
++    "🎙  MICROPHONE MUTED": "Mute or unmute the microphone.",
++    "⊞  CREATE DESKTOP SHORTCUT": "Put a ULTRON shortcut on the desktop.",
++    "◉  AUTO-START: OFF": "Start ULTRON automatically when the computer starts.",
++    "◉  AUTO-START: ON": "Start ULTRON automatically when the computer starts.",
++    "⚙  CUSTOMISE ASSISTANT": "Persona, your name, colours, theme and voice.",
++    "🎧  AUDIO DEVICES": "Choose the microphone and speaker, and test them.",
++    "🧠  MEMORY": "See and manage what ULTRON remembers.",
++    "🧩  PLUGINS": "Turn plugins on/off and see which are broken.",
++    "🛠  TOOLS": "Diagnostics and helpers, including the health check.",
++    "⚙  PLUGIN SETTINGS": "Each plugin's own settings page.",
++    "🔌  ENGINE && PROVIDERS": "The engine (Gemini Live or a provider pipeline), its keys and models.",
++    "CUSTOM: SELECT WORKSPACE": "Choose the folder the custom workspace and skills use.",
++    "CUSTOM: WORKSPACE SKILLS": "List the skills available in the selected workspace.",
++    "CUSTOM: STATUS / EVIDENCE": "Show the workspace task's status and evidence.",
++    "CUSTOM: INSIGHTS / NEXT STEPS": "Your saved insights, and suggested next steps.",
++    "CUSTOM: STOP TASK": "Stop the currently running workspace task.",
++    "⛶  FULLSCREEN  [F11]": "Toggle fullscreen (F11).",
++    "⊞  Windows": "This assistant will run on Windows.",
++    "  macOS": "This assistant will run on macOS.",
++    "🐧  Linux": "This assistant will run on Linux.",
++    "＋  ADD PROVIDER": "Add another provider row. Paste any API key and ULTRON detects which provider it belongs to.",
++    "▸  INITIALISE SYSTEMS": "Save this setup (system, keys, providers) and start.",
++    "⟲  RESTART TO APPLY": "Restart ULTRON so the new interface scale takes effect.",
++    "DEFAULT": "Reset the interface colour to the classic cyan default.",
++    "▸  APPLY CHANGES": "Save the name, persona, colour and voice changes.",
++    "▸  RUN HEALTH CHECK": "Run the built-in diagnostics and print the report in the activity log.",
++    "▸  APPLY": "Use the selected audio devices.",
++    "▸  SAVE": "Save these settings.",
++    "▸  SAVE  &&  APPLY": "Save the engine/provider settings and switch to them now.",
++    "TEST": "Test this now and report what happened.",
++    "↻ REFRESH": "Refresh this provider's model/voice list.",
++    "⌄ MORE": "Show advanced settings for this provider.",
++    "⌃ LESS": "Hide the advanced settings.",
++    "TRANSLATE": "Send this clipboard text to the chat, translated into English.",
++    "SUMMARISE": "Send this clipboard text to the chat for a summary.",
++    "EXPLAIN": "Send this clipboard text to the chat for an explanation.",
++    "FIX": "Send this clipboard text to the chat to fix its grammar and spelling.",
++    "🔇  SOUND OFF": "Turn the video's sound on or off.",
++    "🔊  SOUND ON": "Turn the video's sound on or off.",
++}
++
++
++def polish_button_tips(root) -> None:
++    """Give every button under `root` its plain-words tooltip from _BUTTON_TIPS.
++
++    Buttons are matched on their current text, so a stateful button keeps the
++    tooltip it was first polished with — which is the point: the tip explains
++    the feature, and the features here set their own state-aware tips anyway.
++    Never overwrites a tooltip that is already set, and never raises: help
++    text must not be able to break a window opening.
++    """
++    try:
++        buttons = root.findChildren(QPushButton)
++    except Exception:
++        return
++    for btn in buttons:
++        if btn.toolTip():
++            continue
++        tip = _BUTTON_TIPS.get(btn.text())
++        if tip:
++            btn.setToolTip(tip)
++
