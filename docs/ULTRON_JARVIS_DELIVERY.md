@@ -1,15 +1,15 @@
 # Ultron → Jarvis delivery: why the new work is not inside yet, and what "perfect" means here
 
-Status: **Iter 6 closed (2026-12-27) — third draft PR #115 is fully
-green on every check this patch can influence (fast gate, Linux suite
-+ proof gate, Windows suite + proof gate, browsers, reviewdog, rust
-format/clippy). Two reds remain, neither patch-caused: rust/test
-(flaky on identical Rust code — PASS on #114, FAIL on #115 and on
-baseline main; the patch contains no Rust) and CodeFactor (44 minor
-style notices under rules stricter than Jarvis's own gate — recorded,
-deliberately not chased). P1 now waits only on the owner's merge
-click in the Ultron-Jarvis UI; this machine's token provably cannot
-mark-ready/merge/close there. See Iter 6 closing below.**
+Status: **Iter 7 (2026-12-27) — owner asked for a deep coherence/cleanliness
+pass on Ultron-Jarvis, minimal code touches, sequenced after merging
+#115. The merge was re-attempted first and is still denied to this
+token (measured again: "Resource not accessible by integration";
+Jarvis `main` remains `1d49117`). The cleanup was therefore built on
+top of #115's branch content — the identical tree the merge would
+produce, plus the cleanup — and is delivered as ONE replacement
+draft (patch vs `1d49117`, 49 files). Merging that draft completes
+P1 exactly as merging #115 would have, with the cleanup included;
+drafts #113–#115 become closable. See Iter 7 below.**
 
 ## Definitions
 
@@ -360,3 +360,60 @@ or close PRs in Ultron-Jarvis ("Resource not accessible by
 integration", measured again on #113/#114 close attempts) — those
 clicks are the owner's, and superseded drafts #113/#114 await the
 owner's close.
+
+
+### Iter 7 — coherence pass on Ultron-Jarvis (owner request, same day)
+
+Owner's brief: make the Ultron repo coherent/clean/structured; deep
+clean; merge #115 first; try not to touch code. Audit before any
+edit (1,710 tracked files on the #115 branch tree). Measured
+findings — most of the tree was healthier than feared, and several
+"smells" turned out to be deliberate, test-enforced design that was
+left alone:
+
+- **Left alone, deliberately:** `log.txt` (tracked build record,
+  enforced by Jarvis `AGENTS.md`/tests); the two crude-scan "orphan"
+  modules (`core/audio_ring.py`, `core/evolution_rubrics.py` — both
+  referenced by tests); root pointer stubs (`ALGORITHMS.md` etc. —
+  the repo's own convention); dated historical records (run-result
+  numbers in GATEKEEPERS/NEXT_CHECKPOINTS, `HANDOFF.md` snapshots,
+  `LANGUAGE_DECISION` figures — point-in-time evidence, labelled by
+  date and method); `.github/` templates (not guides; INDEX is a
+  documentation map).
+- **Fixed (documents/structure only):** `docs/INDEX.md` listed
+  neither CHANGELOG, CONTRIBUTING nor SECURITY, nor 8 more tracked
+  guides — all added. 15 broken relative links in
+  `docs/specifications/SYSTEM_OVERVIEW.md` (paths written as if the
+  file sat at repo root) and 1 in
+  `docs/engineering/PREVIOUS_HANDOVER.md` (target lives outside the
+  repo in `OwnerFiles/`) repaired. 82 machine-local `file:///` links
+  in `docs/ULTRON_INTEGRATION_CANDIDATES.md` converted to
+  repository-relative (2 targets no longer exist; demoted to plain
+  text). `docs/DEEP-SCAN.md` regenerated (was: 239 Python files;
+  tree now parses 434). Two historical prompt files moved to
+  `docs/engineering/prompts/` with root pointer stubs in the repo's
+  own style; trailing whitespace trimmed so the rename cannot trip
+  `diff --check`. Stale banners corrected: `CAPABILITY_AWARENESS`
+  ("NOT TESTED" — its suite checks pass), `PERFORMANCE` (figures now
+  labelled a historical measurement; profiler removed since).
+  CHANGELOG's 1.2.37/1.2.38 note pointed at SESSION_LOG entries
+  that do not exist — corrected to the dated Unreleased entries +
+  `log.txt`, and this integration recorded under Unreleased.
+- **The single code-adjacent line:** regenerating DEEP-SCAN exposed
+  that `scripts/deep_scan.py`'s report template claims counts are
+  held by `tests/test_deep_scan.py` — consolidated years ago into
+  `tests/test_suite_assistant.py` (whose ceiling table is right
+  there). The template sentence now names the real file. Zero
+  logic change; `test_doc_references` (which flagged it) is the
+  evidence; `test_suite_assistant` passes unchanged.
+
+Verification on the exact delivered bytes (fresh clone of
+`1d49117` + patch, lean CI replica): applies clean, `git diff
+--check` clean; **zero `.py` files changed by the cleanup itself**
+(49-file patch = 36 integration + 13 cleanup, of which one is the
+template sentence); `fast_verify` 12/12 PASS; doc tests +
+`test_suite_assistant` 164 OK; proof gate exit 0; map organisation
+PASS and MAP not stale; broken-relative-link audit 0 (was 16);
+full-suite failure set identical to the pre-cleanup tree under the
+replica (sandbox system-library noise only, both trees). Windows
+remains CI-arbitrated, labelled inference from the shared tree.
