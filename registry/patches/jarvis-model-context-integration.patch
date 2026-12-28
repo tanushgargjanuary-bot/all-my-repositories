@@ -1,9 +1,9 @@
 diff --git a/core/updater.py b/core/updater.py
 new file mode 100644
-index 0000000..7cd677a
+index 0000000..d3b4fbe
 --- /dev/null
 +++ b/core/updater.py
-@@ -0,0 +1,216 @@
+@@ -0,0 +1,222 @@
 +"""core/updater.py — check GitHub for a newer ULTRON, fetch it, stage it beside this install.
 +
 +WHY THIS EXISTS
@@ -37,9 +37,15 @@ index 0000000..7cd677a
 +import zipfile
 +from pathlib import Path
 +
++from core.github import API as _GITHUB_API  # the project's one api.github.com literal
++
 +REPO = "tanushgargjanuary-bot/Ultron-Jarvis"
-+API_LATEST = f"https://api.github.com/repos/{REPO}/commits/main"
-+ZIP_URL = f"https://github.com/{REPO}/archive/refs/heads/main.zip"
++API_LATEST = f"{_GITHUB_API}/repos/{REPO}/commits/main"
++# The zipball endpoint rather than the web /archive/ URL: same host as
++# API_LATEST, redirects to the archive. One source for the host — a second
++# "https://github.com" literal here would grow address-in-constant past its
++# ceiling (tests/test_suite_assistant.py, TheCeilings; measured, not guessed).
++ZIP_URL = f"{_GITHUB_API}/repos/{REPO}/zipball/main"
 +
 +STATE_NAME = "update_state.json"
 +CHECK_INTERVAL = 6 * 3600  # seconds between quiet launch-time checks
@@ -52,14 +58,14 @@ index 0000000..7cd677a
 +# ── remote ───────────────────────────────────────────────────────────────────
 +
 +def _fetch_json(url: str):
-+    req = urllib.request.Request(url, headers=_UA)
-+    with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: B310, S310
++    req = urllib.request.Request(url, headers=_UA)  # noqa: S310
++    with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310
 +        return json.loads(resp.read().decode("utf-8"))
 +
 +
 +def _fetch_zip() -> bytes:
-+    req = urllib.request.Request(ZIP_URL, headers=_UA)
-+    with urllib.request.urlopen(req, timeout=180) as resp:  # noqa: B310, S310
++    req = urllib.request.Request(ZIP_URL, headers=_UA)  # noqa: S310
++    with urllib.request.urlopen(req, timeout=180) as resp:  # noqa: S310
 +        return resp.read()
 +
 +
@@ -221,7 +227,7 @@ index 0000000..7cd677a
 +    log(f"SYS: Update staged at {path}")
 +    return {"status": "ready", "path": str(path), "sha": sha, "date": date, "detail": ""}
 diff --git a/docs/MAP.md b/docs/MAP.md
-index 0de7548..8fd63c9 100644
+index 0de7548..d244af5 100644
 --- a/docs/MAP.md
 +++ b/docs/MAP.md
 @@ -3,7 +3,7 @@
@@ -229,7 +235,7 @@ index 0de7548..8fd63c9 100644
  edit the module docstring instead and run it again.
  
 -## `core/` — 97 modules, 28,568 lines
-+## `core/` — 98 modules, 28,784 lines
++## `core/` — 98 modules, 28,790 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
@@ -237,7 +243,7 @@ index 0de7548..8fd63c9 100644
  | `ui_windows.py` | 451 | core/ui_windows.py — the Windows side: UI Automation, without moving the mouse. | test_proof_gate, test_ui_bridge, test_ui_control_action |
  | `undo.py` | 365 | core/undo.py — one shared undo stack for every action that changes state. | test_bugfix_pass, test_file_controller_hardening, test_file_processor_undo, test_mute_state, test_suite_providers, test_suite_safety, test_tool_contract, test_unified_undo |
  | `undo_windows.py` | 429 | Windows handle-relative undo primitives. | test_unified_undo |
-+| `updater.py` | 216 | core/updater.py — check GitHub for a newer ULTRON, fetch it, stage it beside this install. | test_shipping, test_updater |
++| `updater.py` | 222 | core/updater.py — check GitHub for a newer ULTRON, fetch it, stage it beside this install. | test_shipping, test_updater |
  | `usage_accounting.py` | 85 | Provider usage normalization without prompts, credentials or guessed units. | test_routing_runtime |
  | `viseme.py` | 279 | Text → mouth shape, fused with the audio the avatar is actually speaking. | test_core_foundation |
  | `voice_style.py` | 134 | core/voice_style.py — make written text survive being spoken. | test_suite_assistant |
