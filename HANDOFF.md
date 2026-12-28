@@ -26,6 +26,11 @@
   settles it), and a style-grading bot wants changes the project
   deliberately does not make. Full record:
   `docs/ULTRON_JARVIS_DELIVERY.md`, Iters 5–6.
+- **How the delivery works is now written down for good (2026-12-27).**
+  Everything learned the hard way — which robot may do what, the exact
+  order of steps, the traps in the other project's checks — lives in
+  `docs/REPO_WORKING_MODEL.md`, linked from the agent instructions, so
+  no future session has to rediscover it by trial and error.
 - **Merges are still gated, not free.** A merge only happens through
   `tools/promote.py`: the repo must be in `registry/policy/merge.json`, a lease
   must be held, and all checks must pass. That list is **empty by default**, so

@@ -48,6 +48,7 @@ Before any repository change, read:
 - `docs/AGENT_READINESS.md`
 - `docs/NEXT_AGENT_PROMPT.md`
 - `docs/AGENT_OPERATING_PROTOCOL.md`
+- `docs/REPO_WORKING_MODEL.md` — how work actually moves through this Hub: the delivery mechanism into sibling repositories, the two credential planes, target-CI anatomy, and measured traps. Read it before any delivery, CI diagnosis, or "just push it" impulse.
 - `docs/AI_HANDOFF.md`
 - `docs/PRODUCT_SPEC.md`
 - `docs/IMPLEMENTATION_AUDIT.md`
@@ -71,6 +72,24 @@ Read relevant phase, integration, data-model and testing documents for the task.
 - Keep stable context, chronological history and active task state separate.
 - Record failed approaches, blockers and unknowns. Do not invent missing context.
 - Update persistent state before handing work to another agent.
+
+
+## How work reaches sibling repositories (delivery)
+
+This Hub is the delivery channel into sibling repos (owner-designed).
+The measured rules — full text in `docs/REPO_WORKING_MODEL.md`:
+
+- The Arena sandbox token **cannot** push, PR, mark-ready, merge or
+  close in Ultron-Jarvis. Do not retry those routes; they are measured
+  denied. The Hub's GitHub Actions (`bundle-delivery.yml`, secret
+  `ODP_PORTFOLIO_TOKEN` in env `fleet`) **can** branch + draft-PR
+  there, and never merges.
+- Sequence: commit on the arena branch → PR → merge to Hub `main` →
+  dispatch. The workflow reads the bundle from `main`.
+- The final mark-ready + merge click in the target repo is the
+  owner's. Plan for it; never claim delivery complete without it.
+- Perfection for a delivery is P1–P6 with the fresh-clone veto
+  (`docs/ULTRON_JARVIS_DELIVERY.md`). No evidence, no claim.
 
 ## Central hub mission
 
