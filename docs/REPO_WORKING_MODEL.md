@@ -198,8 +198,9 @@ Do not assume the target's `requirements.txt` is what CI installs.
   model is worse than none, because it gets believed.
 
 ---
-*Current snapshot (2026-12-27): draft PR #115 in Ultron-Jarvis is
+*Current snapshot (2026-12-27, Iter 7): draft PR #116 in Ultron-Jarvis
+(the integration plus the coherence pass, 49 files vs `1d49117`) is
 green on every patch-caused check and awaits the owner's merge
-click; drafts #113/#114 are superseded and await the owner's close;
-Jarvis `main` is still at the bundle base `1d49117` until that click.
-Re-measure before quoting this snapshot.*
+click; drafts #113–#115 are superseded by #116 and await the
+owner's close; Jarvis `main` is still at the bundle base `1d49117`
+until that click. Re-measure before quoting this snapshot.*
