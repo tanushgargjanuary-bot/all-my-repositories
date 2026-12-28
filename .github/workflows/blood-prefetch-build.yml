@@ -172,7 +172,7 @@ jobs:
             $ErrorActionPreference = 'Stop'
             New-Item -ItemType Directory -Force smoke-out | Out-Null
             $row = "pyperclip-1.11.0-py3-none-any.whl`thttps://files.pythonhosted.org/packages/df/80/fc9d01d5ed37ba4c42ca2b55b4339ae6e200b456be3a1aaddf4a9fa99b8c/pyperclip-1.11.0-py3-none-any.whl`t299403e9ff44581cb9ba2ffeed69c7aa96a008622ad0c46cb575ca75b5b84273"
-            Set-Content -NoNewline smoke-manifest.tsv $row
+            [System.IO.File]::WriteAllText("$PWD\smoke-manifest.tsv", $row)
             & .\prefetch-windows-x86_64.exe smoke-manifest.tsv smoke-out 2 *> smoke.log; $rc = $LASTEXITCODE; Get-Content smoke.log
             if ($rc -ne 0) { throw "prefetch exited $rc" }
             $hash = (Get-FileHash smoke-out\pyperclip-1.11.0-py3-none-any.whl -Algorithm SHA256).Hash.ToLower()
