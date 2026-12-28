@@ -225,10 +225,15 @@ jobs:
           ls -la
           if [ -z "$(ls -A .)" ]; then echo "no artifacts reached publish" > README.txt; fi
           cd "$GITHUB_WORKSPACE"
-          (sha256sum prefetch-linux-x86_64 prefetch-windows-x86_64.exe > SHA256SUMS.txt) 2>/dev/null || true
+          (cd /tmp/binart && sha256sum prefetch-linux-x86_64 prefetch-windows-x86_64.exe > SHA256SUMS.txt) 2>/dev/null || true
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout --orphan blood-prefetch-bin
+          if git ls-remote --exit-code --heads origin blood-prefetch-bin >/dev/null 2>&1; then
+            git fetch origin blood-prefetch-bin:blood-prefetch-bin
+            git checkout blood-prefetch-bin
+          else
+            git checkout --orphan blood-prefetch-bin
+          fi
           git rm -rf . >/dev/null 2>&1 || true
           find . -mindepth 1 -not -path './.git*' -exec rm -rf {} + 2>/dev/null || true
           cp /tmp/binart/* .
@@ -236,7 +241,7 @@ jobs:
           git add -A
           git commit -m "blood prefetch build outputs (workflow run $GITHUB_RUN_ID)"
           echo "::warning::PUB: pushing"
-          rc=0; git push -f origin blood-prefetch-bin >push.log 2>&1 || rc=$?
+          rc=0; git push origin blood-prefetch-bin >push.log 2>&1 || rc=$?
           cat push.log
           if [ "$rc" -ne 0 ]; then echo "::error::PUB push rc=$rc :: $(tail -c 400 push.log | tr '\n' ' ')"; exit 1; fi
           echo PUBLISHED
