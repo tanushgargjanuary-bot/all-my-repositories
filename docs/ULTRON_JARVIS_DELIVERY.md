@@ -417,3 +417,20 @@ PASS and MAP not stale; broken-relative-link audit 0 (was 16);
 full-suite failure set identical to the pre-cleanup tree under the
 replica (sandbox system-library noise only, both trees). Windows
 remains CI-arbitrated, labelled inference from the shared tree.
+
+**Closing evidence (PR #116).** The owner said "merge it first" —
+re-attempted immediately and again denied to this token (ready and
+merge both: "Resource not accessible by integration"; Jarvis `main`
+verified still `1d49117`). Real bundle run `52253646312` PASS (59s)
+→ draft **PR #116** (patch vs `1d49117`: 49 files, +4,717/−494 =
+the 36-file integration plus the 13-file coherence pass). Watched
+to completion: fast offline gate PASS, linux suite + proof PASS,
+windows PASS (9m20s), browsers PASS, reviewdog PASS, rust
+format/clippy PASS. Remaining reds unchanged and not patch-caused:
+`rust / test` FAIL (third flip on identical Rust-free code: FAIL on
+baseline main, PASS on #114, FAIL on #115, FAIL here) and CodeFactor
+FAIL with the same 44 minor notices as #115 (cleanup added none).
+P1 completes when the owner merges #116 — the tree is byte-identical
+to the fresh-clone-verified tree, so provenance is measured at that
+click. Drafts #113–#115 are superseded by #116 and await the owner's
+close (this token cannot close them either).

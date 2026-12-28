@@ -31,6 +31,19 @@
   order of steps, the traps in the other project's checks — lives in
   `docs/REPO_WORKING_MODEL.md`, linked from the agent instructions, so
   no future session has to rediscover it by trial and error.
+- **Ultron-Jarvis cleaned up and gathered into one draft (2026-12-27).**
+  You asked for the Ultron repo coherent and clean, almost no code
+  touched. Its document map now lists every guide, all broken links
+  are repaired, machine-local links are proper paths, the outdated
+  scan snapshot is regenerated, and historical prompts are filed
+  away properly. One harmless sentence in a report template was
+  corrected (it named a test file that no longer exists under that
+  name). Everything is gathered into draft **#116** in Ultron-Jarvis,
+  which passes all its real checks. Merging #116 is the step left —
+  it brings both the new Ultron work and the cleanup in one go, and
+  drafts #113–#115 can then be closed. (My access still cannot press
+  merge there — tried again today and GitHub refused — so the
+  cleanup was built on top of #115's content instead.)
 - **Merges are still gated, not free.** A merge only happens through
   `tools/promote.py`: the repo must be in `registry/policy/merge.json`, a lease
   must be held, and all checks must pass. That list is **empty by default**, so
