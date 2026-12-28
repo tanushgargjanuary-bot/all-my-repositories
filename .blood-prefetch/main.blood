@@ -93,7 +93,7 @@ priv fn run() needs { http.Client, std.sys.Fs, std.sys.Stdio, std.sys.Env } fail
                     }
                     let path: str = std.path.join(args[1], file.clone())
                     let size: u64 = resp.body.len()
-                    std.sys.Fs.write(path, move resp.body)?
+                    std.sys.Fs.write(path, resp.body)?
                     std.sys.Stdio.eprintln("prefetch: $file ($size bytes)")
                 },
             }
