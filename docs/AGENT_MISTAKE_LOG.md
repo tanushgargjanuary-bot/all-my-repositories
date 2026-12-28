@@ -205,6 +205,59 @@ proven by `test_requirements_pins`, which installs it into a clean venv.
 
 ---
 
+## 2026-12-27 — A green checkmark that checked nothing
+
+**What happened.** Draft PR #114's fast gate failed on a stale
+`docs/MAP.md` — the very problem Iter 5 claimed to have fixed. The
+fix had regenerated the map, then run `python scripts/map.py
+--check`, which printed the whole map and exited 0; that was recorded
+as "MAP_OK" and shipped. In fact `--check` checks nothing (it is not
+a flag `map.py` implements as a check at all), and the shipped map
+was stale by 3 lines because it had been regenerated *before* the
+key-detector refactor changed the file it counts. Jarvis CI's real
+check is regenerate-then-`git diff --quiet`, which was never run.
+
+**Cost.** One full delivery round — regeneration, two PRs, a
+dispatch, and a long CI watch — plus a false "fixed" claim that
+stood in the delivery record until Iter 6 corrected it.
+
+### Root cause
+The flag's *name* was trusted instead of its semantics: nobody read
+what `map.py --check` does, or asked whether it could ever exit
+nonzero. Verification was performed with a different method than the
+gate itself uses, so a green result carried no information. The
+second error compounded the first: a generated file was regenerated
+before the edits feeding it were finished. The decision not taken
+was the cheap one — run the gate's exact two commands locally and
+watch the diff come back empty.
+
+### The general failure class
+> **Certifying a guess with a look-alike check**
+A verification whose mechanism you cannot describe is theatre: a
+`--check` that prints, a dry-run that skips the risky half, a green
+badge from a different SHA, a test that passes because the code path
+was never reached. It shows up wherever a command *sounds* like the
+gate. The tell is always the same: the "evidence" would also have
+been green if the thing were broken.
+
+### Rules adopted
+1. Before citing any command as evidence, reproduce the gate's exact
+   invocation and confirm it can fail — read the source or observe a
+   nonzero exit. If you cannot make it fail, you do not have a check.
+2. Regenerate generated files **last**, after every edit that feeds
+   them, and prove freshness with the consumer's own test
+   (regenerate → diff must be quiet).
+3. A pass whose mechanism you cannot describe gets written as
+   "unverified", never as PASS.
+
+### Mechanically checked
+Not checkable in this repo — the semantics live in Jarvis's
+`map.py`. Recorded instead in `docs/REPO_WORKING_MODEL.md` §5
+(trap 1), with the correct two-command check, linked from
+`AGENTS.md` required reading.
+
+---
+
 ## Adding an entry
 
 Copy this skeleton:
