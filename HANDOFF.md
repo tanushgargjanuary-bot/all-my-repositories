@@ -50,6 +50,17 @@
   ship, and two of its copy-paste test commands failed as written.
   All corrected and measured against the code; the newest delivery
   draft carries the fix along with everything else.
+- **Ultron-Jarvis delivery merged; UI text brightened (2026-12-28).**
+  You merged draft #117 — the new Ultron work, the cleanup and the
+  README fix are now part of Ultron-Jarvis itself. And the dim,
+  hard-to-read small text is lifted: the faint labels measured with
+  a proper contrast formula and brightened (they now pass
+  comfortably in every colour theme at once), with the base text
+  size bumped from 9pt to 10pt. The change is one file and is in
+  the newest draft for your merge click. To update your copy
+  afterwards: download the project ZIP again from GitHub's green
+  Code button, extract to a new folder, copy your
+  `config\api_keys.json` across, and run `run.ps1`.
 - **Merges are still gated, not free.** A merge only happens through
   `tools/promote.py`: the repo must be in `registry/policy/merge.json`, a lease
   must be held, and all checks must pass. That list is **empty by default**, so

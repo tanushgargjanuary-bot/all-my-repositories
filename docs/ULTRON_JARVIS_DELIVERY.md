@@ -1,11 +1,12 @@
 # Ultron → Jarvis delivery: why the new work is not inside yet, and what "perfect" means here
 
-Status: **Iter 8 (2026-12-27) — README coherence round delivered on top of
-Iter 7 (50 files vs `1d49117`): the front page now matches the tree
-(Kokoro/Claude claims removed as unshipped, provider catalogue named
-accurately, testing commands run as written). P1 still completes at
-the owner's merge click in Ultron-Jarvis — the newest draft carries
-everything. See Iter 8 below.**
+Status: **Iter 9 (2026-12-28) — P1 ACHIEVED for the integration delivery:
+the owner merged draft PR #117 (`0a7498e` on Ultron-Jarvis `main`;
+integration + coherence pass + README coherence, 50 files vs
+`1d49117`). A UI-readability round (owner-selected from measured
+options) is delivered on top of the new main as a one-file patch
+(`ui.py`): dim-text contrast lifted 4.94:1→6.94:1 and 3.97:1→5.55:1,
+base font 9pt→10pt. See Iter 9 below.**
 
 ## Definitions
 
@@ -473,3 +474,43 @@ red is CodeFactor's same 44 minor style notices. Merging #117
 completes P1 with integration + coherence + README rounds included;
 drafts #113–#116 are superseded by it. Jarvis `main` remains
 `1d49117` until the owner's click.
+
+
+### Iter 9 — owner merged #117 (P1 achieved); UI readability round
+
+**P1 verdict.** Owner merged PR #117 on 2026-12-28 (squash,
+`0a7498e15d76f6bc1daac9e4ef6a31126feb5c2b` on `main`). The final
+delivery therefore landed exactly as defined: `main` contains the
+50-file delta vs `1d49117`, proven by fresh-clone apply + CI green
+(fast gate, Linux, Windows, browsers, reviewdog, rust
+format/clippy/test; CodeFactor style notices only). Drafts
+#113–#116 were superseded by #117. P2–P4 were measured pre-merge on
+the identical tree and in CI; P5 held (exact delta); P6 is this
+record. The integration delivery loop (Iters 5–8) is closed.
+
+**Readability round (same day, owner-reported from the live app).**
+With the app running, the owner pasted a Groq key and watched the
+setup flow detect and slot it — but reported the small dim text
+hard to read from across the room. Measured from the code (WCAG
+contrast vs PANEL `#010d14`): TEXT 16.40:1, TEXT_MED 8.57:1,
+TEXT_DIM 4.94:1, PRI_DIM 3.97:1 (the fail), in 8–9pt Courier New.
+Themes preserve default saturation/value and shift only hue
+(`apply_ui_accent`), so lifting the two default dim colours lifts
+every theme at once. Owner picked the combo option (brighten +
+slightly larger base text) over brighten-only, sizes-only, and a
+contrast-mode toggle. Change (`ui.py` only, 33 lines): TEXT_DIM
+`#3a8a9a`→`#46a6b9` (6.94:1), PRI_DIM `#007a99`→`#0094b9` (5.55:1),
+hierarchy below TEXT_MED preserved; two hardcoded one-off dim
+colours (`#1a4a5a`, `#1e5c6a`) now read `C.TEXT_DIM`; app base
+font 9→10pt, setup label helper default 9→10, and 28 widget /
+reading-label sites bumped one step (tight painted rects and HUD
+canvas untouched; an initial blanket +1pt across all 111 Courier
+sites was narrowed before shipping — scope discipline, same rule
+as the measurement). Theme preset identities unchanged, so
+`test_themes`/`test_readme` stay green. Verified on a fresh clone
+of new `main` (0a7498e) + patch: applies clean, fast_verify 12/12,
+themes/readme/doc tests OK, proof gate exit 0 locally with totals
+unchanged (24 PROVEN / 13 PARTIAL — the sandbox has no display
+libraries, so hosted proof steps arbitrate on-screen clipping).
+Delivered as a one-file bundle against the new base; P1 for this
+round completes at the owner's merge click on its draft.
