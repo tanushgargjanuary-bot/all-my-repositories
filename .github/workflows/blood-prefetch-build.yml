@@ -212,7 +212,6 @@ jobs:
       - name: Publish binaries and diagnostics to blood-prefetch-bin branch
         run: |
           set -euo pipefail
-          exec > >(tee -a publish-diag.log) 2>&1
           echo "::warning::PUB: start"
           mkdir -p /tmp/binart
           find artifacts -type f | sort || true
@@ -237,5 +236,7 @@ jobs:
           git add -A
           git commit -m "blood prefetch build outputs (workflow run $GITHUB_RUN_ID)"
           echo "::warning::PUB: pushing"
-          git push -f origin blood-prefetch-bin || { echo "::error::PUB: push failed"; exit 1; }
+          rc=0; git push -f origin blood-prefetch-bin >push.log 2>&1 || rc=$?
+          cat push.log
+          if [ "$rc" -ne 0 ]; then echo "::error::PUB push rc=$rc :: $(tail -c 400 push.log | tr '\n' ' ')"; exit 1; fi
           echo PUBLISHED
