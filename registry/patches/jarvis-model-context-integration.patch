@@ -1,277 +1,54 @@
-diff --git a/docs/MAP.md b/docs/MAP.md
-index c0c77da..0d03d34 100644
---- a/docs/MAP.md
-+++ b/docs/MAP.md
-@@ -231,7 +231,7 @@ edit the module docstring instead and run it again.
- | `config_manager.py` | 1,060 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_native_watch, test_persona_switch_settings, test_philosophy, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
- | `memory_manager.py` | 802 | The long-term memory: what the user has asked Ultron to remember. | test_atomic_file, test_edge_cases, test_memory_changes, test_memory_safety, test_proof_gate, test_runtime_files_ignored, test_session_memory_search, test_suite_assistant, test_suite_safety, test_unified_undo, test_verify_script |
+diff --git a/ruff.toml b/ruff.toml
+index aea47b2..83ed0da 100644
+--- a/ruff.toml
++++ b/ruff.toml
+@@ -9,6 +9,12 @@
+ # without leaving a file (see the comments in main.py). Moving those imports
+ # would change startup behaviour, so this file is exempt from E402 instead of
+ # pretending the imports can move to the top.
++#
++# ui.py is exempt for the mirror reason: QT_LOGGING_RULES must be set in the
++# environment before Qt is imported (afterwards the ffmpeg banner leaks), and
++# the Qt Multimedia names are defined lazily for startup speed. Its imports
++# deliberately sit after those statements.
  
--## `scripts/` — 33 modules, 11,365 lines
-+## `scripts/` — 33 modules, 11,446 lines
- 
- | Module | Lines | What it is | Test |
- |---|---|---|---|
-@@ -256,7 +256,7 @@ edit the module docstring instead and run it again.
- | `migrate_legacy.py` | 290 | scripts/migrate_legacy.py — carry a previous install's data into Ultron. | test_migrate_legacy |
- | `pr_readiness.py` | 256 | Audit one PR's promotion readiness; never merge or guess. | test_pr_readiness |
- | `proof_gate.py` | 3,038 | PROOF GATE — does the claim hold, end to end, on this machine? | test_ast_guardian_bypasses, test_background_loops, test_glossary, test_proof_gate, test_self_change, test_suite_safety, test_tool_usage_loop, test_ui_bridge, test_workflow_hygiene |
--| `restart_handoff.py` | 111 | scripts/restart_handoff.py — the detached launcher behind an update restart. | test_bugfix_pass, test_updater |
-+| `restart_handoff.py` | 192 | scripts/restart_handoff.py — the detached launcher behind an update restart. | test_bugfix_pass, test_updater |
- | `run_test_shard.py` | 79 | Run one deterministic, module-isolated shard of the unittest suite. | test_test_sharding |
- | `stress_custom.py` | 200 | Reproducible local repair stress checks; no real model/provider calls. | — |
- | `upstream_sync.py` | 982 | Compare upstream Mark with Ultron and say, in plain words, what moved and what needs a decision. | test_glossary, test_upstream_sync |
-@@ -269,7 +269,7 @@ edit the module docstring instead and run it again.
- | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
- | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
- 
--## `tests/` — 157 modules, 41,516 lines
-+## `tests/` — 157 modules, 41,560 lines
- 
- | Module | Lines | What it is | Test |
- |---|---|---|---|
-@@ -294,7 +294,7 @@ edit the module docstring instead and run it again.
- | `test_boot_guard.py` | 739 | A change Ultron made to its own code has to survive a start, or it is put back. | — |
- | `test_bootstrap.py` | 410 | tests/test_bootstrap.py — the double-click path. | test_bootstrap, test_suite_safety |
- | `test_branch_report.py` | 53 | Tests for the branch report: parsing, grouping, and the shallow-clone note. | — |
--| `test_bugfix_pass.py` | 691 | tests/test_bugfix_pass.py — defects found by reading the code, not by looking. | test_bugfix_pass |
-+| `test_bugfix_pass.py` | 693 | tests/test_bugfix_pass.py — defects found by reading the code, not by looking. | test_bugfix_pass |
- | `test_capability_guide.py` | 97 | Routing checks for the capability guide. | — |
- | `test_check_install.py` | 141 | tests/test_check_install.py — the check that says whether requirements.txt really installed. | test_check_install |
- | `test_child_output.py` | 230 | A background program's output is logged, not thrown away. | — |
-@@ -420,7 +420,7 @@ edit the module docstring instead and run it again.
- | `test_ui_tree.py` | 297 | tests/test_ui_tree.py — the snapshot model, without an operating system. | test_ui_tree |
- | `test_unified_undo.py` | 632 | Tests for Issue #5: one unified `undo` command across all write tools and plugins. | — |
- | `test_update_releases.py` | 161 | Offline tests for release-manifest verification and local update-channel policy. | — |
--| `test_updater.py` | 280 | Offline tests for core/updater.py — GitHub is faked, the filesystem is real. | test_updater |
-+| `test_updater.py` | 322 | Offline tests for core/updater.py — GitHub is faked, the filesystem is real. | test_updater |
- | `test_upstream_sync.py` | 1,659 | `scripts/upstream_sync.py`: it says truthfully what upstream Mark changed, and it changes nothing. | — |
- | `test_verify_atspi.py` | 59 | Privacy and availability tests for the read-only AT-SPI diagnostic. | — |
- | `test_verify_script.py` | 247 | `scripts/verify.py`: it catches what the suite leaves behind, and it does only its job. | — |
-diff --git a/scripts/restart_handoff.py b/scripts/restart_handoff.py
-index 33bc593..94d6b7e 100644
---- a/scripts/restart_handoff.py
-+++ b/scripts/restart_handoff.py
-@@ -13,6 +13,7 @@ instead of silent.
- 
- Usage:
-     restart_handoff.py --cwd DIR --log PATH --exe EXE --main PATH
-+                       [--wait-pid PID --wait-timeout SECONDS]
-                        [--grace SECONDS] -- [app arguments...]
- 
- Stdlib only, and deliberately free of app imports: it must work even when
-@@ -21,6 +22,7 @@ the new copy's own code is exactly what is broken.
- 
- from __future__ import annotations
- 
-+import os
- import subprocess
- import sys
- import time
-@@ -51,7 +53,87 @@ def append_log(log_path, line: str) -> None:
-         print(f"restart handoff: cannot write {path} ({exc})")
- 
- 
--def launch(opts, app_args, popen=None, sleep=None):
-+def pid_alive(pid) -> bool:
-+    """True while `pid` exists (a zombie on POSIX still counts as alive)."""
-+    if pid <= 0:
-+        return False
-+    if sys.platform == "win32":
-+        import ctypes
-+
-+        kernel32 = ctypes.windll.kernel32
-+        handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
-+        if not handle:
-+            return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED: it exists
-+        try:
-+            code = ctypes.c_ulong(0)
-+            if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
-+                return code.value == 259  # STILL_ACTIVE
-+            return False
-+        finally:
-+            kernel32.CloseHandle(handle)
-+    try:
-+        os.kill(pid, 0)
-+    except ProcessLookupError:
-+        return False
-+    except PermissionError:
-+        return True
-+    except OSError:
-+        return False
-+    return True
-+
-+
-+def wait_for_exit(pid, timeout=3.0, poll=0.02, alive=None, sleep=None,
-+                  monotonic=None) -> bool:
-+    """Poll until `pid` is gone or `timeout` passes. True when it exited.
-+
-+    Replaces a fixed grace sleep: the new copy launches the moment the old
-+    one is actually gone (typically a few hundred ms) instead of after a
-+    blind second — and still launches after the timeout, because the new
-+    folder is a sibling and nothing needs the old process's files freed.
-+    """
-+    alive = pid_alive if alive is None else alive
-+    sleep = time.sleep if sleep is None else sleep
-+    monotonic = time.monotonic if monotonic is None else monotonic
-+    deadline = monotonic() + max(0.0, float(timeout))
-+    while alive(pid):
-+        if monotonic() >= deadline:
-+            return False
-+        sleep(poll)
-+    return True
-+
-+
-+def _wait_for_old_copy(opts, sleep, alive, monotonic) -> None:
-+    """Wait (briefly) for the old copy to exit before launching the new one.
-+
-+    With --wait-pid: poll its exit (timeout-capped) and log which happened.
-+    Without: the legacy fixed --grace sleep. Either way this returns and
-+    the launch proceeds — the new folder is a sibling, nothing is locked
-+    by the old process.
-+    """
-+    try:
-+        wait_pid = int(opts.get("wait_pid") or 0)
-+    except (TypeError, ValueError):
-+        wait_pid = 0
-+    if wait_pid <= 0:
-+        grace = float(opts.get("grace") or 0)
-+        if grace > 0:
-+            sleep(grace)
-+        return
-+    try:
-+        timeout = float(opts.get("wait_timeout") or 3.0)
-+    except (TypeError, ValueError):
-+        timeout = 3.0
-+    if wait_for_exit(wait_pid, timeout=timeout, alive=alive,
-+                     sleep=sleep, monotonic=monotonic):
-+        append_log(opts.get("log") or "restart-handoff.log",
-+                   f"old copy pid={wait_pid} exited; launching")
-+    else:
-+        append_log(opts.get("log") or "restart-handoff.log",
-+                   f"old copy pid={wait_pid} still running after "
-+                   f"{timeout:.1f}s; launching anyway")
-+
-+
-+def launch(opts, app_args, popen=None, sleep=None, alive=None, monotonic=None):
-     """Wait briefly for the old copy to close, launch the new one, log it.
- 
-     `opts` carries exe/main/cwd/log/grace. Returns the child pid and
-@@ -62,9 +144,7 @@ def launch(opts, app_args, popen=None, sleep=None):
-     sleep = time.sleep if sleep is None else sleep
-     cmd = [str(opts.get("exe") or sys.executable), str(opts["main"]),
-            *[str(a) for a in app_args]]
--    grace = float(opts.get("grace") or 0)
--    if grace > 0:
--        sleep(grace)
-+    _wait_for_old_copy(opts, sleep, alive, monotonic)
-     try:
-         proc = popen(cmd, cwd=str(opts.get("cwd") or "."), **detached_kwargs())
-     except Exception as exc:  # noqa: BLE001 — logged below, then re-raised
-@@ -87,7 +167,8 @@ def parse(argv):
-     opts = {}
-     i = 0
-     while i < len(argv):
--        if argv[i] in ("--cwd", "--log", "--exe", "--main", "--grace") \
-+        if argv[i] in ("--cwd", "--log", "--exe", "--main", "--grace",
-+                    "--wait-pid", "--wait-timeout") \
-                 and i + 1 < len(argv):
-             opts[argv[i][2:]] = argv[i + 1]
-             i += 2
-diff --git a/tests/test_bugfix_pass.py b/tests/test_bugfix_pass.py
-index 195cf25..8d43072 100644
---- a/tests/test_bugfix_pass.py
-+++ b/tests/test_bugfix_pass.py
-@@ -422,7 +422,9 @@ class RestartTests(Sandboxed):
- 
-             argv = captured["argv"]
-             self.assertEqual(argv[0], sys.executable)
--            self.assertTrue(argv[1].endswith("restart_handoff.py"), argv)
-+            self.assertEqual(argv[1], "-S")  # handoff skips site initialisation
-+            self.assertTrue(argv[2].endswith("restart_handoff.py"), argv)
-+            self.assertEqual(argv[argv.index("--wait-pid") + 1], str(os.getpid()))
-             self.assertEqual(argv[argv.index("--main") + 1],
-                              str(new_dir / "main.py"))
-             self.assertEqual(argv[argv.index("--cwd") + 1], str(new_dir))
-diff --git a/tests/test_updater.py b/tests/test_updater.py
-index f616a1f..c9a259b 100644
---- a/tests/test_updater.py
-+++ b/tests/test_updater.py
-@@ -266,6 +266,48 @@ class TestRestartHandoff(unittest.TestCase):
-                                sleep=lambda _s: None)
-             self.assertIn("FAILED", log.read_text(encoding="utf-8"))
- 
-+    def test_wait_for_exit_polls_until_the_pid_is_gone(self):
-+        handoff = self._load()
-+        answers = iter([True, True, False])
-+        slept = []
-+        gone = handoff.wait_for_exit(4242, timeout=5.0, poll=0.02,
-+                                     alive=lambda _pid: next(answers),
-+                                     sleep=slept.append,
-+                                     monotonic=lambda: 0.0)
-+        self.assertTrue(gone)
-+        self.assertEqual(slept, [0.02, 0.02])
-+
-+    def test_wait_for_exit_times_out_while_pid_lives(self):
-+        handoff = self._load()
-+        clock = [0.0]
-+        gone = handoff.wait_for_exit(
-+            4242, timeout=0.05, poll=0.02, alive=lambda _pid: True,
-+            sleep=lambda s: clock.__setitem__(0, clock[0] + s),
-+            monotonic=lambda: clock[0])
-+        self.assertFalse(gone)
-+
-+    def test_launch_waits_for_old_pid_then_launches_and_logs(self):
-+        handoff = self._load()
-+        captured = {}
-+
-+        def fake_popen(argv, **kwargs):
-+            captured["argv"] = list(argv)
-+            return type("P", (), {"pid": 31337})()
-+
-+        answers = iter([True, False])
-+        with tempfile.TemporaryDirectory() as td:
-+            log = Path(td) / "handoff.log"
-+            pid = handoff.launch(
-+                {"main": "new/main.py", "cwd": "new", "log": str(log),
-+                 "wait_pid": "4242", "wait_timeout": "3.0"},
-+                [], popen=fake_popen, sleep=lambda _s: None,
-+                alive=lambda _pid: next(answers), monotonic=lambda: 0.0)
-+            self.assertEqual(pid, 31337)
-+            text = log.read_text(encoding="utf-8")
-+            self.assertIn("pid=4242 exited", text)
-+            self.assertIn("launched pid=31337", text)
-+        self.assertEqual(captured["argv"][1], "new/main.py")
-+
-     def test_parse_splits_options_from_app_args(self):
-         handoff = self._load()
-         opts, app_args = handoff.parse(
+ [lint.per-file-ignores]
+ "main.py" = ["E402"]
++"ui.py" = ["E402"]
 diff --git a/ui.py b/ui.py
-index f4fce7c..a3716cb 100644
+index a3716cb..da3411a 100644
 --- a/ui.py
 +++ b/ui.py
-@@ -54,14 +54,34 @@ from PyQt6.QtGui import (
- # but the multimedia plugins are a separate piece of the Qt install and can be
- # absent on a stripped-down system, so a failure here disables one feature
- # rather than stopping JARVIS from starting.
--try:
--    from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
--    from PyQt6.QtMultimediaWidgets import QGraphicsVideoItem
--    HAVE_VIDEO = True
--except Exception as _e:            # noqa: BLE001 - reported, never fatal
--    QAudioOutput = QMediaPlayer = QGraphicsVideoItem = None
--    HAVE_VIDEO = False
--    print(f"[Video] playback unavailable ({_e}) — the HUD will not show video.")
-+# Qt Multimedia loads lazily, on the first video (_ensure_video below):
-+# its import and plugin load are a measurable slice of cold-start time,
-+# and most launches never play a video. Until then HAVE_VIDEO is False
-+# and the player names are None — the same state the old try/except
-+# produced on a Qt build without multimedia, which every video method
-+# already handles.
-+QAudioOutput = QMediaPlayer = QGraphicsVideoItem = None
-+HAVE_VIDEO = False
-+_VIDEO_TRIED = False
-+
-+
+@@ -64,25 +64,6 @@ QAudioOutput = QMediaPlayer = QGraphicsVideoItem = None
+ HAVE_VIDEO = False
+ _VIDEO_TRIED = False
+ 
+-
+-def _ensure_video() -> bool:
+-    """Import Qt Multimedia on first use. True when video can play."""
+-    global QAudioOutput, QMediaPlayer, QGraphicsVideoItem, HAVE_VIDEO, _VIDEO_TRIED
+-    if _VIDEO_TRIED:
+-        return HAVE_VIDEO
+-    _VIDEO_TRIED = True
+-    try:
+-        from PyQt6.QtMultimedia import QAudioOutput as _audio_output
+-        from PyQt6.QtMultimedia import QMediaPlayer as _media_player
+-        from PyQt6.QtMultimediaWidgets import QGraphicsVideoItem as _video_item
+-
+-        QAudioOutput, QMediaPlayer, QGraphicsVideoItem = (
+-            _audio_output, _media_player, _video_item)
+-        HAVE_VIDEO = True
+-    except Exception as _e:  # noqa: BLE001 - reported, never fatal
+-        print(f"[Video] playback unavailable ({_e}) — the HUD will not show video.")
+-    return HAVE_VIDEO
+-
+ from PyQt6.QtWidgets import (
+     QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
+     QMainWindow, QPushButton, QScrollArea, QSizePolicy, QSplitter,
+@@ -134,6 +115,25 @@ _RIGHT_W = 340
+ _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
+ 
+ 
 +def _ensure_video() -> bool:
 +    """Import Qt Multimedia on first use. True when video can play."""
 +    global QAudioOutput, QMediaPlayer, QGraphicsVideoItem, HAVE_VIDEO, _VIDEO_TRIED
@@ -289,202 +66,8 @@ index f4fce7c..a3716cb 100644
 +    except Exception as _e:  # noqa: BLE001 - reported, never fatal
 +        print(f"[Video] playback unavailable ({_e}) — the HUD will not show video.")
 +    return HAVE_VIDEO
++
++
+ class C:
+     """The colours the whole window draws with, as class attributes.
  
- from PyQt6.QtWidgets import (
-     QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
-@@ -4863,72 +4883,20 @@ class MainWindow(QMainWindow):
-         _vid_hdr.addWidget(_vid_x)
-         _vid_v.addLayout(_vid_hdr)
- 
--        if HAVE_VIDEO:
--            # A GRAPHICS ITEM, NOT A QVideoWidget.
--            #
--            # QVideoWidget gets a native window of its own, and a native window
--            # is painted by the compositor above every ordinary widget that
--            # shares the screen with it — so the settings drawer opened
--            # *underneath* the video and raise_() could not help, because the
--            # two are not in the same painting order at all. A video item drawn
--            # into a QGraphicsView goes through Qt's own painter like any other
--            # widget, and anything laid over it stays over it.
--            self._video_scene = QGraphicsScene(self)
--            self._video_item = QGraphicsVideoItem()
--            self._video_scene.addItem(self._video_item)
--            self._video_widget = QGraphicsView(self._video_scene)
--            self._video_widget.setStyleSheet("background: #000; border: none;")
--            self._video_widget.setFrameShape(QGraphicsView.Shape.NoFrame)
--            self._video_widget.setHorizontalScrollBarPolicy(
--                Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
--            self._video_widget.setVerticalScrollBarPolicy(
--                Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
--            self._video_widget.setSizePolicy(
--                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
--            )
--            _vid_v.addWidget(self._video_widget, stretch=1)
--
--            self._video_audio = QAudioOutput()
--            self._video_audio.setMuted(True)
--            self._video_player = QMediaPlayer()
--            self._video_player.setVideoOutput(self._video_item)
--            # Keep the picture filling the view as the window is resized.
--            self._video_item.nativeSizeChanged.connect(self._fit_video)
--            self._video_player.setAudioOutput(self._video_audio)
--            self._video_player.errorOccurred.connect(self._on_video_error)
--
--            # A SECOND player, for sound that arrives separately.
--            #
--            # YouTube no longer serves a single stream carrying both picture and
--            # sound — not for new uploads and not for old ones; checked against
--            # three videos including the oldest on the site, and every one of
--            # them offered zero combined formats. Picture and sound are two
--            # URLs, so they are two players, started together and nudged back
--            # into line by the timer below.
--            #
--            # A local file or a direct video URL still uses the first player
--            # alone: one stream, one player, nothing to synchronise.
--            self._video_sound = QMediaPlayer()
--            self._video_sound_out = QAudioOutput()
--            self._video_sound_out.setMuted(True)
--            self._video_sound.setAudioOutput(self._video_sound_out)
--
--            self._video_sync = QTimer(self)
--            self._video_sync.setInterval(1000)
--            self._video_sync.timeout.connect(self._sync_video_sound)
--        else:
--            self._video_scene = None
--            self._video_item = None
--            self._video_widget = None
--            self._video_player = None
--            self._video_audio = None
--            self._video_sound = None
--            self._video_sound_out = None
--            self._video_sync = None
--            _miss = QLabel("Video playback is not available in this Qt install.")
--            _miss.setAlignment(Qt.AlignmentFlag.AlignCenter)
--            _miss.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
--            _vid_v.addWidget(_miss, stretch=1)
-+        # Video widgets build lazily on first play (_build_video_widgets):
-+        # Qt Multimedia's import/plugins and the player objects are
-+        # start-up time most launches never spend. Every video attribute
-+        # starts as None — the state the old no-multimedia build always
-+        # had, and which all video methods already handle.
-+        self._video_layout = _vid_v
-+        self._video_scene = None
-+        self._video_item = None
-+        self._video_widget = None
-+        self._video_player = None
-+        self._video_audio = None
-+        self._video_sound = None
-+        self._video_sound_out = None
-+        self._video_sync = None
- 
-         # Stack: 0 = animated HUD, 1 = live camera, 2 = video
-         self._hud_cam_stack = QStackedWidget()
-@@ -5189,6 +5157,79 @@ class MainWindow(QMainWindow):
-     # Everything below runs on the Qt thread. Plugins and the assistant reach it
-     # through the signals above, the same way every other panel is driven, so a
-     # background thread never touches a widget.
-+    def _build_video_widgets(self) -> bool:
-+        """Build the video scene and players on first use; True if video can play.
-+
-+        Qt Multimedia (import, plugins, player objects) used to load during
-+        window construction on every start, played or not. It loads here,
-+        on the first _on_video_open. The "not available" label the eager
-+        build showed at start-up is added on the first failed attempt
-+        instead — most launches never try.
-+        """
-+        if self._video_player is not None:
-+            return True
-+        if not _ensure_video():
-+            if not getattr(self, "_video_missing_shown", False):
-+                self._video_missing_shown = True
-+                _miss = QLabel("Video playback is not available in this Qt install.")
-+                _miss.setAlignment(Qt.AlignmentFlag.AlignCenter)
-+                _miss.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-+                self._video_layout.addWidget(_miss, stretch=1)
-+            return False
-+        # A GRAPHICS ITEM, NOT A QVideoWidget.
-+        #
-+        # QVideoWidget gets a native window of its own, and a native window
-+        # is painted by the compositor above every ordinary widget that
-+        # shares the screen with it — so the settings drawer opened
-+        # *underneath* the video and raise_() could not help, because the
-+        # two are not in the same painting order at all. A video item drawn
-+        # into a QGraphicsView goes through Qt's own painter like any other
-+        # widget, and anything laid over it stays over it.
-+        self._video_scene = QGraphicsScene(self)
-+        self._video_item = QGraphicsVideoItem()
-+        self._video_scene.addItem(self._video_item)
-+        self._video_widget = QGraphicsView(self._video_scene)
-+        self._video_widget.setStyleSheet("background: #000; border: none;")
-+        self._video_widget.setFrameShape(QGraphicsView.Shape.NoFrame)
-+        self._video_widget.setHorizontalScrollBarPolicy(
-+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-+        self._video_widget.setVerticalScrollBarPolicy(
-+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-+        self._video_widget.setSizePolicy(
-+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
-+        )
-+        self._video_layout.addWidget(self._video_widget, stretch=1)
-+
-+        self._video_audio = QAudioOutput()
-+        self._video_audio.setMuted(True)
-+        self._video_player = QMediaPlayer()
-+        self._video_player.setVideoOutput(self._video_item)
-+        # Keep the picture filling the view as the window is resized.
-+        self._video_item.nativeSizeChanged.connect(self._fit_video)
-+        self._video_player.setAudioOutput(self._video_audio)
-+        self._video_player.errorOccurred.connect(self._on_video_error)
-+
-+        # A SECOND player, for sound that arrives separately.
-+        #
-+        # YouTube no longer serves a single stream carrying both picture and
-+        # sound — not for new uploads and not for old ones; checked against
-+        # three videos including the oldest on the site, and every one of
-+        # them offered zero combined formats. Picture and sound are two
-+        # URLs, so they are two players, started together and nudged back
-+        # into line by the timer below.
-+        #
-+        # A local file or a direct video URL still uses the first player
-+        # alone: one stream, one player, nothing to synchronise.
-+        self._video_sound = QMediaPlayer()
-+        self._video_sound_out = QAudioOutput()
-+        self._video_sound_out.setMuted(True)
-+        self._video_sound.setAudioOutput(self._video_sound_out)
-+
-+        self._video_sync = QTimer(self)
-+        self._video_sync.setInterval(1000)
-+        self._video_sync.timeout.connect(self._sync_video_sound)
-+        return True
-+
-     def _on_video_open(self, source: str, title: str, muted: bool,
-                        audio_source: str = "") -> None:
-         """Start a video in the middle of the HUD from a file or an address, with a title and a mute
-@@ -5199,7 +5240,7 @@ class MainWindow(QMainWindow):
-         come from two sources and a timer keeps them in step. The microphone check is run again once
-         the video counts as playing.
-         """
--        if not HAVE_VIDEO or not self._video_player:
-+        if not self._video_player and not self._build_video_widgets():
-             self.write_log("SYS: Video playback is not available in this Qt "
-                            "install.")
-             return
-@@ -7796,12 +7837,17 @@ class MainWindow(QMainWindow):
-         env.pop("QT_SCALE_FACTOR", None)   # same reason as _restart_app
-         handoff = new_dir / "scripts" / "restart_handoff.py"
-         if handoff.is_file():
--            argv = [sys.executable, str(handoff),
-+            # -S: the handoff needs no site-packages, so skipping site
-+            # initialisation is free speed on every update restart. It
-+            # then waits for THIS process to actually exit (polling,
-+            # timeout-capped) instead of a blind fixed grace sleep.
-+            argv = [sys.executable, "-S", str(handoff),
-                     "--cwd", str(new_dir),
-                     "--log", str(new_dir / "logs" / "restart-handoff.log"),
-                     "--exe", sys.executable,
-                     "--main", str(new_dir / "main.py"),
--                    "--grace", "1.0",
-+                    "--wait-pid", str(os.getpid()),
-+                    "--wait-timeout", "3.0",
-                     "--", *sys.argv[1:]]
-         else:
-             # A staged copy without the handoff script: launch it directly.
