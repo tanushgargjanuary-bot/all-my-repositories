@@ -198,10 +198,9 @@ Do not assume the target's `requirements.txt` is what CI installs.
   model is worse than none, because it gets believed.
 
 ---
-*Current snapshot (2026-12-27, Iter 8): draft PR #117 in Ultron-Jarvis
-(integration + coherence pass + README coherence, 50 files vs
-`1d49117`) is green on every check except CodeFactor's style notices
-(rust/test passed this round) and awaits the owner's merge click;
-drafts #113–#116 are superseded by #117 and await the owner's close;
-Jarvis `main` is still at the bundle base `1d49117` until that click.
-Re-measure before quoting this snapshot.*
+*Current snapshot (2026-12-28, Iter 9): the integration delivery is
+MERGED — owner merged PR #117, Ultron-Jarvis `main` is `0a7498e`
+(integration + coherence + README, 50 files vs `1d49117`); **P1
+achieved**. A one-file UI-readability patch against the new main
+(dim-text contrast lift + base font 9→10pt) is in delivery as the
+newest draft. Re-measure before quoting this snapshot.
