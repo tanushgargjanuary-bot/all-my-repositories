@@ -131,11 +131,42 @@ jobs:
                 echo "::error::The minocraft profile only applies to MinoCraft."
                 exit 1
               fi
+              if [ -n "${JAVA_HOME_17_X64:-}" ]; then
+                export JAVA_HOME="$JAVA_HOME_17_X64"
+                export PATH="$JAVA_HOME/bin:$PATH"
+              fi
               STAGE=verify-shell
               bash -n scripts/*.sh
               bash scripts/test-backup-encrypted.sh
               STAGE=verify-maven
-              mvn --batch-mode --no-transfer-progress -f plugins/FairPlayRetention/pom.xml clean verify
+              if ! mvn --batch-mode --no-transfer-progress \
+                    -f plugins/FairPlayRetention/pom.xml clean verify > /tmp/mvn.log 2>&1; then
+                # Build logs are not downloadable from every agent sandbox, so the
+                # failure is surfaced twice: as step annotations and as a file
+                # committed back to the Hub.
+                grep -E "\[ERROR\]|error:|Tests run:|BUILD FAILURE" /tmp/mvn.log \
+                  | head -n 15 | while IFS= read -r line; do
+                      echo "::error title=mvn::$line"
+                    done
+                mkdir -p /tmp/hub/registry/results
+                {
+                  echo "bundle: ${BUNDLE_ID} run: ${GITHUB_RUN_ID} attempt: ${GITHUB_RUN_ATTEMPT}"
+                  echo "java: $(java -version 2>&1 | tr '\n' ' ')"
+                  echo "mvn: $(mvn -v 2>&1 | head -n 1)"
+                  echo
+                  tail -n 500 /tmp/mvn.log
+                } > "/tmp/hub/registry/results/${BUNDLE_ID}-${GITHUB_RUN_ID}.log"
+                (
+                  cd /tmp/hub &&
+                  git config user.name "github-actions[bot]" &&
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com" &&
+                  git add registry/results &&
+                  git commit -m "chore(results): ${BUNDLE_ID} verification log ${GITHUB_RUN_ID}" &&
+                  git push origin HEAD:main
+                ) || echo "::warning::could not publish the verification log to the Hub"
+                exit 1
+              fi
+              grep -E "Tests run:|BUILD SUCCESS" /tmp/mvn.log | tail -n 5
               ;;
             *)
               echo "::error::Unknown target_profile: $TARGET_PROFILE"
