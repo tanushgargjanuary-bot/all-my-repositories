@@ -33,6 +33,14 @@
   and a fresh password. No hosting, no cost, no internet exposure. Do not publish
   it; if the owner later wants friends to use it, revisit
   `docs/CONVERTER_WEB_APP.md` together with them.
+- **MinoCraft is BLOCKED from this workspace (2026-12-06).** The repo is
+  private and this session's GitHub token cannot read it, so no file, branch or
+  PR there is reachable. The fleet workflows would normally bridge that gap, but
+  **GitHub Actions cannot start any job in this central repo** — every run since
+  2026-12-06T08:00Z fails instantly with "recent account payments have failed or
+  your spending limit needs to be increased" (that includes the `fleet`
+  environment gate, so this is not a missing-environment problem). Public repos
+  still run CI; this private central repo does not. See §6.
 - **Still not built:** a real sandbox for untrusted code, unified task store,
   and live verification of any provider write.
 
@@ -87,3 +95,31 @@
 - Always explain things in **simple, non-technical English**, focusing on benefits.
 - **Never** use self-hosted runners or local PC CPU/GPU resources.
 - Keep `main` updated via PRs so GitHub Actions can dispatch to other repos.
+
+## 6. Blocker: GitHub Actions will not start jobs (2026-12-06)
+
+Evidence, all reproducible:
+- `gh api repos/tanushgargjanuary-bot/all-my-repositories/actions/runs/<id>/jobs`
+  → steps list empty; the job's only annotation reads *"The job was not started
+  because recent account payments have failed or your spending limit needs to be
+  increased."*
+- Affected runs: 47664986835 and every CI run from 2026-12-06T08:34Z onward;
+  rerunning a previously successful run (47482905814) fails the same way.
+- `installation/repositories` still lists MinoCraft, so the token itself is fine;
+  `GET /repos/.../MinoCraft` and `.../contents/` return 403 because the app is
+  scoped to other repositories.
+- Public repos (e.g. DistroBridge) still run CI, so the account is not locked
+  out of Actions generally.
+
+What this means: the fleet bridges (`fetch-files.yml`, `remote-exec.yml`,
+`dispatch-bundle.yml`, `dispatch-patch.yml`, `inspect-repo.yml`) are the only
+route from this repo into MinoCraft, and **none of them can execute now**. Do not
+keep retrying dispatches — each attempt adds nothing and the failure is
+account-wide. The owner must settle GitHub Billing, or grant this GitHub
+connection read access to MinoCraft, before any MinoCraft work can be verified.
+
+Owner decisions on 2026-12-06: work on MinoCraft; goal is real server testing;
+billing left for later. There is no automation-only path to that goal while
+Actions is stopped, so the browser "live preview" replays of the owner's PC are
+not a substitute either (the sandbox has no Java and cannot reach the server
+download hosts).

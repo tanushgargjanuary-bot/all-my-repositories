@@ -1,0 +1,13 @@
+# Merge into the generated DiscordSRV config.yml; keep its existing BotToken/Channels.
+# Replace with the private Discord console text-channel ID. [error] excludes INFO/WARN levels.
+# Filter keys are single-quoted: inside double quotes YAML treats "\i" as an unknown
+# escape and the whole file fails to parse (see issue #36).
+DiscordConsoleChannelId: "REPLACE_WITH_CONSOLE_CHANNEL_ID"
+DiscordConsoleChannelLevels: [error]
+DiscordConsoleChannelFilters:
+  '.*\[INFO\].*': ""
+  '.*\[WARN\].*': ""
+  '.* joined the game.*': ""
+  '.* left the game.*': ""
+  '.* logged in with entity id .*': ""
+  '.* lost connection: .*': ""
