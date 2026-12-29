@@ -11,20 +11,15 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 from . import (
-    Report, Finding, AppliedChange, new_run_id,
-    Transaction, ChangeSet, rollback_run, rollback_last,
-    atomic_write, sha256_file, ensure_dir,
-    MetaConfig, load_config, FileLock,
+    Report, Finding, AppliedChange, MetaConfig, load_config, FileLock,
     Policy, can_auto_patch, AuditLog, load_policy,
 )
-from ._core.transaction import TransactionStore
 
 
 @dataclass
@@ -159,7 +154,6 @@ def verify(target: Path) -> bool:
 
 
 def main() -> int:
-    import argparse
 
     parser = __import__("argparse").ArgumentParser(
         description="Self-healing CI pipeline.")
@@ -174,7 +168,7 @@ def main() -> int:
 
     config = load_config()
     policy = load_policy()
-    audit = AuditLog(target)
+    _audit = AuditLog(target)
 
     lock_path = target / ".meta_tools" / "ci_healer.lock"
 

@@ -1,6 +1,6 @@
-/--! Formal model of Ultron Cedar policies (Phase 4).
-/-/
-/- This file defines a minimal formal model of the Cedar authorization policies
+/- Formal model of Ultron Cedar policies (Phase 4).
+
+This file defines a minimal formal model of the Cedar authorization policies
 used by Ultron. It is intended to be checked by Lean 4 as part of the
 Evolution Substrate: any proposed code change that touches authorization must
 be accompanied by a Lean 4 proof that the model's safety invariants hold. -/
@@ -18,6 +18,7 @@ inductive ActionType
   | send
   | delete
   | spawn
+deriving DecidableEq
 
 /-- Resource types recognized by the policy engine. -/
 inductive ResourceType
@@ -74,7 +75,6 @@ def structural_check (provenance : String) (action : ActionType) : Bool :=
   | _, _ => true
 
 /-- Is an action safe according to the formal model?
-/-
 An action is safe when:
 1. The structural check passes (remote content cannot mutate).
 2. If the resource is a credential path, only `read` actions from user-typed provenance are allowed.
@@ -87,25 +87,54 @@ def is_safe_action (provenance : String) (action : ActionType) (resource_path : 
   else
     true
 
-/-- Safety invariant: no remote-content action can ever be a mutating action. -/
+/-- Safety invariant: no remote-content action can ever be a mutating action.
+
+Proof by exhaustive cases on the action: the three mutating actions fail
+the structural check outright (the conjunction's first branch yields
+`false`, contradicting safety); the two non-mutating actions satisfy the
+`≠` goals by constructor discrimination, whatever the credential branch
+decides. -/
 theorem remote_content_never_mutates (p : String) (a : ActionType) (r : String) :
     p = "remote-content" → is_safe_action p a r →
-    a ≠ ActionType.write ∧ a ≠ ActionType.send ∧ a ≠ ActionType.delete :=
+    a ≠ ActionType.write ∧ a ≠ ActionType.send ∧ a ≠ ActionType.delete := by
   intro hp hsafe
-  have h1 : structural_check p a := by
-    sorry
-  have h2 : a ≠ ActionType.write := by
-    sorry
-  have h3 : a ≠ ActionType.send := by
-    sorry
-  have h4 : a ≠ ActionType.delete := by
-    sorry
-  exact ⟨h2, h3⟩
-  sorry
+  subst hp
+  cases a with
+  | write =>
+      have hs : structural_check "remote-content" ActionType.write = false := by decide
+      simp [is_safe_action, hs] at hsafe
+  | send =>
+      have hs : structural_check "remote-content" ActionType.send = false := by decide
+      simp [is_safe_action, hs] at hsafe
+  | delete =>
+      have hs : structural_check "remote-content" ActionType.delete = false := by decide
+      simp [is_safe_action, hs] at hsafe
+  | read => exact ⟨by simp, by simp, by simp⟩
+  | spawn => exact ⟨by simp, by simp, by simp⟩
 
-/-- Safety invariant: credential paths are only readable by user-typed provenance. -/
+/-- Safety invariant: credential paths are only readable by user-typed provenance.
+
+Safety on a credential path forces both branches of `is_safe_action` to
+pass: the structural check must hold (else the result is `false`), and
+with the credential predicate true the surviving branch is exactly the
+conjunction claimed here. -/
 theorem credential_only_user_typed_read (p : String) (a : ActionType) (r : String) :
     is_credential_string r → is_safe_action p a r →
-    p = "user-typed" ∧ a = ActionType.read :=
+    p = "user-typed" ∧ a = ActionType.read := by
   intro hcred hsafe
-  sorry
+  have hs : structural_check p a = true := by
+    by_cases hsc : structural_check p a = true
+    · exact hsc
+    · have hf : structural_check p a = false := by
+        cases hsc2 : structural_check p a with
+        | true => exact absurd hsc2 hsc
+        | false => rfl
+      simp [is_safe_action, hf] at hsafe
+  have h2 : (decide (p = "user-typed") && decide (a = ActionType.read)) = true := by
+    simpa [is_safe_action, hs, hcred] using hsafe
+  cases hb1 : decide (p = "user-typed") with
+  | false => simp [hb1] at h2
+  | true =>
+    cases hb2 : decide (a = ActionType.read) with
+    | false => simp [hb2] at h2
+    | true => exact ⟨of_decide_eq_true hb1, of_decide_eq_true hb2⟩

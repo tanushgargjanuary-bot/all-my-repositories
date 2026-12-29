@@ -11,21 +11,11 @@ Output: docs/ directory with one .md per source file.
 from __future__ import annotations
 
 import ast
-import os
 import re
 import sys
 from pathlib import Path
-from typing import Iterator
 
-
-def _iter_files(root: Path) -> Iterator[Path]:
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")
-                       and d not in ("target", "node_modules", ".venv", "venv",
-                                     "__pycache__", "build", "dist")]
-        for name in filenames:
-            if name.endswith((".py", ".rs")):
-                yield Path(dirpath) / name
+from ._core.fs_utils import iter_source_files
 
 
 def _python_doc(path: Path) -> str:
@@ -86,17 +76,20 @@ def _rust_doc(path: Path) -> str:
     return "\n".join(lines)
 
 
-def generate_docs(target: Path) -> None:
+def generate_docs(target: Path, dry_run: bool = False) -> None:
     if target.is_file():
         files = [target]
     else:
-        files = list(_iter_files(target))
+        files = list(iter_source_files(target))
 
     for path in files:
         stub = _python_doc(path) if path.suffix == ".py" else _rust_doc(path)
         out_dir = path.parent / "docs"
-        out_dir.mkdir(exist_ok=True)
         out = out_dir / f"{path.stem}.md"
+        if dry_run:
+            print(f"would write: {out}")
+            continue
+        out_dir.mkdir(exist_ok=True)
         out.write_text(stub, encoding="utf-8")
         print(f"✅ wrote: {out}")
 
@@ -105,8 +98,10 @@ def main() -> int:
     import argparse
     parser = argparse.ArgumentParser(description="Auto-generate documentation")
     parser.add_argument("target", help="Directory or file to document")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print what would be written; write nothing")
     args = parser.parse_args()
-    generate_docs(Path(args.target).resolve())
+    generate_docs(Path(args.target).resolve(), dry_run=args.dry_run)
     return 0
 
 

@@ -33,6 +33,7 @@ Use this page to find the correct source of project context. The source code and
 | [New agent readiness contract](AGENT_READINESS.md) | Readiness limits, startup checks, permissions and known gaps for a fresh agent. |
 | [New agent startup prompt](NEXT_AGENT_PROMPT.md) | Copy-ready instructions for a new AI coding agent. |
 | [Agent operating protocol](AGENT_OPERATING_PROTOCOL.md) | Session lifecycle, evidence labels, failures, decisions and handoff rules. |
+| [Repo working model](REPO_WORKING_MODEL.md) | **How work actually moves through this Hub:** bundle delivery into sibling repos, the two credential planes, target-CI anatomy (lean deps, proof gate, ceilings, map semantics), and the local-replica method for diagnosing CI you cannot read logs from. Measured 2026-12-27; re-measure before quoting. |
 | [Session state template](SESSION_STATE_TEMPLATE.md) | Reusable task and handoff record for substantial work. |
 | [Project work log](WORK_LOG.md) | Durable session milestones, corrections and open work. |
 | [README](../README.md) | Repository summary, setup and entry point. |

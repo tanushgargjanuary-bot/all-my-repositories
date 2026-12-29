@@ -15,16 +15,13 @@ Files are stored under .meta_tools/ (gitignored), never as *.bak next to source.
 
 from __future__ import annotations
 
-import hashlib
 import json
-import os
-import shutil
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from .fs_utils import atomic_write, sha256_file, ensure_dir, redact_value
+from .fs_utils import atomic_write, ensure_dir
 
 
 @dataclass

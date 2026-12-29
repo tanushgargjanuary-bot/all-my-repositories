@@ -44,7 +44,8 @@ class MergePolicyTests(unittest.TestCase):
             MergePolicy.from_mapping({"allow": ["../../etc"]})
 
     def test_documentation_key_is_accepted(self):
-        MergePolicy.from_mapping({"//": "why", "allow": []})
+        policy = MergePolicy.from_mapping({"//": "why", "allow": []})
+        self.assertEqual(policy.allow, frozenset())
 
 
 class DecidePromotionTests(unittest.TestCase):

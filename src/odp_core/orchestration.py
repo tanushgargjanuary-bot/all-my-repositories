@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 import threading
 import uuid
 from contextlib import closing
@@ -17,6 +16,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
+from ._db import connect_store
 from .diagnostics import log_event
 from .errors import ODPError, PolicyDenied
 from .security_store import SecurityStore, canonical_json
@@ -182,12 +182,7 @@ class OrchestrationStore:
             """)
 
     def _connect(self):
-        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA busy_timeout=10000")
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("PRAGMA synchronous=FULL")
-        return db
+        return connect_store(self.path, foreign_keys=False)
 
     def register_agent(self, spec: AgentRegistration, now: datetime | None = None) -> None:
         _bounded_strings(spec.capabilities, "capabilities")

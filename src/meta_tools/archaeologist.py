@@ -13,39 +13,19 @@ Output: archaeology_report.json + LEGACY_RISK.md + TRIBAL_KNOWLEDGE.md
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 from . import (
-    Report, Finding, AppliedChange, new_run_id,
-    atomic_write, sha256_file, ensure_dir,
-    MetaConfig, load_config, FileLock,
-    Policy, can_auto_patch, AuditLog, load_policy,
+    make_fingerprint,
+    Report, Finding, MetaConfig, load_config, FileLock,
+    Policy, AuditLog, load_policy,
 )
-
-
-@dataclass
-class FileHistory:
-    """Git history for one file."""
-    path: str
-    last_commit: str
-    last_commit_date: str
-    author: str
-    commit_count: int
-    has_tests: bool
-
-
-def _fingerprint(file: str, pattern: str) -> str:
-    raw = f"{file}:{pattern}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
 
 
 def _git_log_file(path: Path, repo_root: Path) -> Optional[dict]:
@@ -87,7 +67,7 @@ def _has_test_file(target: Path, source_path: Path) -> bool:
         f"test_{stem}.py",
         f"{stem}_test.py",
     ]
-    for dirpath, dirnames, filenames in os.walk(target):
+    for _dirpath, dirnames, filenames in os.walk(target):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         for name in filenames:
             if name in candidates:
@@ -136,7 +116,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
         if history is None:
             continue
 
-        commit_count = _git_commit_count(fpath, repo_root)
+        _commit_count = _git_commit_count(fpath, repo_root)
         has_tests = _has_test_file(target, fpath)
 
         # Check if unchanged for 2+ years
@@ -147,7 +127,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
             days_old = 0
 
         if days_old > 730 and not has_tests:  # 2 years
-            fp = _fingerprint(str(rel), "legacy_risk")
+            fp = make_fingerprint(str(rel), "legacy_risk")
             report.findings.append(Finding(
                 file=str(rel), line=1, column=1, tool=tool,
                 pattern="legacy_risk", severity="medium",
@@ -186,7 +166,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
                     break
 
             if not called:
-                fp = _fingerprint(str(rel), f"dead_code:{func_name}")
+                fp = make_fingerprint(str(rel), f"dead_code:{func_name}")
                 report.findings.append(Finding(
                     file=str(rel), line=1, column=1, tool=tool,
                     pattern="dead_code", severity="low",
@@ -228,7 +208,6 @@ def verify(target: Path) -> bool:
 
 
 def main() -> int:
-    import argparse
 
     parser = __import__("argparse").ArgumentParser(
         description="Code archaeologist.")
@@ -244,7 +223,7 @@ def main() -> int:
 
     config = load_config()
     policy = load_policy()
-    audit = AuditLog(target)
+    _audit = AuditLog(target)
 
     lock_path = target / ".meta_tools" / "archaeologist.lock"
 

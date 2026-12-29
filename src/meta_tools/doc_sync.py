@@ -11,20 +11,17 @@ Output: docs_sync.json + API_REFERENCE.md + docstring diffs
 from __future__ import annotations
 
 import ast
-import hashlib
-import json
 import os
 import re
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 from . import (
-    Report, Finding, AppliedChange, new_run_id,
-    atomic_write, sha256_file, ensure_dir,
-    MetaConfig, load_config, FileLock,
-    Policy, can_auto_patch, AuditLog, load_policy,
+    make_fingerprint,
+    Report, Finding, MetaConfig, load_config, FileLock,
+    Policy, AuditLog, load_policy,
 )
 
 
@@ -37,11 +34,6 @@ class DocItem:
     docstring: Optional[str]
     file: str
     line: int
-
-
-def _fingerprint(file: str, name: str) -> str:
-    raw = f"{file}:{name}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
 
 
 def _extract_docs_py(path: Path) -> list[DocItem]:
@@ -102,7 +94,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
     # Check for missing docstrings
     for item in all_docs:
         if item.docstring is None:
-            fp = _fingerprint(item.file, f"missing_doc:{item.name}")
+            fp = make_fingerprint(item.file, f"missing_doc:{item.name}")
             report.findings.append(Finding(
                 file=item.file, line=item.line, column=1, tool=tool,
                 pattern="missing_docstring", severity="low",
@@ -115,7 +107,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
             doc_params = re.findall(r":param\s+(\w+):", item.docstring or "")
             for dp in doc_params:
                 if dp not in item.params:
-                    fp = _fingerprint(item.file, f"stale_doc:{item.name}:{dp}")
+                    fp = make_fingerprint(item.file, f"stale_doc:{item.name}:{dp}")
                     report.findings.append(Finding(
                         file=item.file, line=item.line, column=1, tool=tool,
                         pattern="stale_docstring", severity="low",
@@ -159,7 +151,6 @@ def verify(target: Path) -> bool:
 
 
 def main() -> int:
-    import argparse
 
     parser = __import__("argparse").ArgumentParser(
         description="Documentation sync engine.")
@@ -175,7 +166,7 @@ def main() -> int:
 
     config = load_config()
     policy = load_policy()
-    audit = AuditLog(target)
+    _audit = AuditLog(target)
 
     lock_path = target / ".meta_tools" / "doc_sync.lock"
 

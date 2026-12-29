@@ -1,12 +1,13 @@
 """Evidence-backed project profiles and append-only project knowledge."""
 from __future__ import annotations
-import hashlib, json, sqlite3
+import hashlib, json
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
+from ._db import connect_store
 
 class ClaimStatus(StrEnum):
     VERIFIED="verified"; OBSERVED="observed"; INFERRED="inferred"; UNKNOWN="unknown"; OUTDATED="outdated"
@@ -85,10 +86,7 @@ class ProjectIntelligenceStore:
         if self.path==":memory:": raise ValueError("intelligence store requires a file-backed SQLite database")
         Path(self.path).parent.mkdir(parents=True,exist_ok=True); self._init_db()
     def _connect(self):
-        db=sqlite3.connect(self.path,timeout=10,isolation_level=None); db.row_factory=sqlite3.Row
-        db.execute("PRAGMA foreign_keys=ON"); db.execute("PRAGMA busy_timeout=10000")
-        db.execute("PRAGMA journal_mode=WAL"); db.execute("PRAGMA synchronous=FULL")
-        return db
+        return connect_store(self.path)
     def _init_db(self):
         with closing(self._connect()) as db:
             db.executescript("""

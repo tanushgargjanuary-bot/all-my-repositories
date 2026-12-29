@@ -44,9 +44,14 @@ class TerminalArgumentContractTests(unittest.TestCase):
 
     def test_unparseable_quotes_do_not_escape_the_terminal(self):
         # The terminal must not raise out of onecmd() on a malformed line; either
-        # it reports a parse error or it forwards the raw text to the CLI.
+        # it reports a parse error or it forwards the raw text to the CLI. The
+        # explicit expectation: both lines are absorbed and the terminal still
+        # dispatches a well-formed command afterwards.
         self.term.onecmd('show "unterminated')
         self.term.onecmd("show 'also unterminated")
+        self.term.onecmd("show owner/demo")
+        self.assertEqual(self.calls[-1][0], "repos-show")
+        self.assertIn("owner/demo", self.calls[-1])
 
 
 class LocalPortfolioEndToEndTests(unittest.TestCase):

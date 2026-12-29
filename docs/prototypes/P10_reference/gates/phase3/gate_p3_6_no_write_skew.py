@@ -32,7 +32,6 @@ import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
-import importlib.util
 
 N_TX = 10_000
 THREADS = 8

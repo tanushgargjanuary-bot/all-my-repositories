@@ -1,0 +1,243 @@
+From 8930bf6361af8b043a6edf9bc681507d239e4c9a Mon Sep 17 00:00:00 2001
+From: Tanush Garg <240938159+tanushgargjanuary-bot@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 08:36:59 +0000
+Subject: [PATCH] fix: clearing the Gemini key in setup actually clears it
+
+The setup key box is prefilled with the saved key, but a blank field was
+never written by apply_first_run ('blank means not typed'), so emptying the
+box and submitting with a provider added kept the refused key saved, kept
+mode on gemini, and looped every launch back into the same Live refusal.
+There was no way out of Gemini mode from the setup screen.
+
+apply_first_run gains clear_gemini_key (default False: every other caller
+keeps the blank-preserves contract). _on_setup_done passes it whenever the
+submitted box is empty -- empty at submit from a prefilled box is a
+deliberate clear. With the key gone, the existing save logic selects
+pipeline mode and the first added provider as its LLM.
+
+Tests: test_config_safety locks blank-preserves-by-default, the clear ->
+pipeline selection, and the ui.py wiring (source scan). Local: 43 OK across
+test_config_safety/test_live_probe/test_gemini_api_version, fast_verify
+12/12, lint ratchet vs af89df7 clean. test_bugfix_pass skipped locally (no
+Qt libs in sandbox; CI runs it). Pipeline voice still needs a speech engine
+chosen in ENGINE & PROVIDERS; text on a provider works without one.
+---
+ docs/MAP.md                     | 10 +++++-----
+ docs/engineering/SESSION_LOG.md | 30 ++++++++++++++++++++++++++++
+ log.txt                         |  1 +
+ memory/config_manager.py        | 18 +++++++++++++----
+ tests/test_config_safety.py     | 35 +++++++++++++++++++++++++++++++++
+ ui.py                           |  7 ++++++-
+ 6 files changed, 91 insertions(+), 10 deletions(-)
+
+diff --git a/docs/MAP.md b/docs/MAP.md
+index eed3a6f..5816607 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -225,11 +225,11 @@ edit the module docstring instead and run it again.
+ | `tts_piper.py` | 535 | Piper — a neural voice that runs on this machine, in about fifty languages. | test_piper_download, test_providers_panel_reports, test_providers_panel_threads, test_suite_providers |
+ | `tts_system.py` | 468 | Speech synthesis through the operating system's own voices. | test_providers_panel_reports, test_providers_panel_threads, test_tts_fallback |
+ 
+-## `memory/` — 2 modules, 1,862 lines
++## `memory/` — 2 modules, 1,872 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+-| `config_manager.py` | 1,060 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_native_watch, test_persona_switch_settings, test_philosophy, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
++| `config_manager.py` | 1,070 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_native_watch, test_persona_switch_settings, test_philosophy, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
+ | `memory_manager.py` | 802 | The long-term memory: what the user has asked Ultron to remember. | test_atomic_file, test_edge_cases, test_memory_changes, test_memory_safety, test_proof_gate, test_runtime_files_ignored, test_session_memory_search, test_suite_assistant, test_suite_safety, test_unified_undo, test_verify_script |
+ 
+ ## `scripts/` — 33 modules, 11,627 lines
+@@ -270,7 +270,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 158 modules, 42,094 lines
++## `tests/` — 158 modules, 42,129 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -301,7 +301,7 @@ edit the module docstring instead and run it again.
+ | `test_child_output.py` | 230 | A background program's output is logged, not thrown away. | — |
+ | `test_collect_install.py` | 206 | Offline tests for scripts/collect_install.py. | — |
+ | `test_computer_capability.py` | 22 | Computer-control failures are recorded without running real desktop actions. | — |
+-| `test_config_safety.py` | 340 | `memory/config_manager.py` must never lose the owner's keys. | test_config_safety |
++| `test_config_safety.py` | 375 | `memory/config_manager.py` must never lose the owner's keys. | test_config_safety |
+ | `test_conversation_context.py` | 32 | Tests that prior conversation is carried into a new session. | — |
+ | `test_core_foundation.py` | 55 | Behavioral tests closing the remaining MAP.md module-coverage gaps: | — |
+ | `test_cost_accounting.py` | 171 | Cost estimates use only explicit, source-documented owner pricing. | — |
+@@ -325,7 +325,7 @@ edit the module docstring instead and run it again.
+ | `test_find_files_sensitive.py` | 62 | A folder search must not walk into a key store. | — |
+ | `test_fuzzy.py` | 401 | tests/test_fuzzy.py — the matcher, measured as an accuracy, not a vibe. | test_fuzzy |
+ | `test_gate_holds_input.py` | 120 | While the owner is being asked something, nothing but a read runs. | — |
+-| `test_gemini_api_version.py` | 176 | Every Gemini client the program builds says which API version it wants. | test_live_probe |
++| `test_gemini_api_version.py` | 176 | Every Gemini client the program builds says which API version it wants. | test_config_safety, test_live_probe |
+ | `test_gemini_local_auto_fallback.py` | 44 | Test automatic local model failover when cloud rungs are exhausted. | test_gemini_resilience |
+ | `test_gemini_resilience.py` | 359 | `core/gemini.py`: what counts as an outage, which key is in use, and who may answer. | test_gemini_local_auto_fallback |
+ | `test_glossary.py` | 150 | GLOSSARY.md: the words the owner reads, defined once, in plain words. | — |
+diff --git a/docs/engineering/SESSION_LOG.md b/docs/engineering/SESSION_LOG.md
+index faeead8..9a6b753 100644
+--- a/docs/engineering/SESSION_LOG.md
++++ b/docs/engineering/SESSION_LOG.md
+@@ -1,5 +1,35 @@
+ # Session Log (Trimmed)
+ 
++## 2026-12-29 — clearing the Gemini key in setup actually clears it
++
++**Problem.** The owner's saved Gemini key was refused on Live (1007). He cleared
++the GEMINI LIVE box and submitted with Ollama added, expecting provider mode —
++but `_apply_first_run_answers` treats a blank key as "not typed" and never
++writes it, so the refused key stayed saved, the mode stayed "gemini", and every
++launch looped back into the same refusal. There was no way out of Gemini mode
++from the setup screen.
++
++**Done.** `apply_first_run(..., clear_gemini_key=True)` removes the saved key;
++the default (`False`) keeps the blank-preserves contract for every other
++caller. `ui.py` `_on_setup_done` passes it whenever the submitted box is empty
++— the box is prefilled with the saved key, so empty at submit is a deliberate
++clear, not an omission. With the key gone, the existing save logic selects
++pipeline mode and the first added provider as its LLM.
++
++**Evidence.** New tests in `tests/test_config_safety.py`: blank-preserves by
++default locked; clear removes the key, selects pipeline mode and sets
++`pipeline.llm`; source-scan wiring test for the `ui.py` flag.
++`test_config_safety` + `test_live_probe` + `test_gemini_api_version` pass
++locally (43 OK); lint ratchet vs `af89df7` clean (0 new findings).
++`test_bugfix_pass` skipped locally (no Qt libraries in the sandbox; the module
++skips by design) — CI runs it. NOT proven on owner hardware: voice in pipeline
++mode still needs a speech engine chosen in ENGINE & PROVIDERS (the app log
++says so in so many words); text on a provider works without it.
++
++**Next.** Owner merges, clears the box, INITIALISE → pipeline mode on Ollama
++for text. Still open if he wants Gemini Live back: the AQ. key's own DIAG
++verdict (REST accepted vs refused) — send-back of the 53-char DIAG lines.
++
+ ## 2026-12-29 — Live key diagnostic probe (`core/live_probe.py`)
+ 
+ **Problem.** The owner's Google `AQ.` Auth key is refused by the Live API with
+diff --git a/log.txt b/log.txt
+index f6d61b6..05b5975 100644
+--- a/log.txt
++++ b/log.txt
+@@ -1,3 +1,4 @@
++=== 2026-12-29 · MARK LVI · clearing the Gemini key box in setup now really clears it, so provider-only mode can engage ===
+ === 2026-12-29 · MARK LVI · when Google refuses the Live key, the app now asks Google itself and writes the answers in the log ===
+ === 2026-11-29 · build 1.2.38 · notes where the freeze watch code had none ===
+ === 2026-11-28 · build 1.2.38 · replies for a ten-year-old ===
+diff --git a/memory/config_manager.py b/memory/config_manager.py
+index e8dca16..a5fef76 100644
+--- a/memory/config_manager.py
++++ b/memory/config_manager.py
+@@ -683,12 +683,18 @@ def has_a_brain() -> bool:
+ 
+ 
+ def apply_first_run(*, os_name: str = "", gemini_api_key: str = "",
+-                    providers: list | None = None, mode: str = "") -> dict:
++                    providers: list | None = None, mode: str = "",
++                    clear_gemini_key: bool = False) -> dict:
+     """Write the first-run answers without losing anything already set.
+ 
+     `providers` is a list of {"id": "<provider>@<service>", "values": {...}}.
+     An empty key is never written — a blank field means "I did not type one",
+-    not "delete the one I had". Returns the config as it stands afterwards.
++    not "delete the one I had". `clear_gemini_key=True` is the one deliberate
++    exception, for the setup screen only: its key box is prefilled with the
++    saved key, so an empty box at submit there means "remove it", and without
++    the flag a refused key could never be cleared from setup — the provider
++    mode that replaces it would never engage, and every launch looped back
++    into the same refusal. Returns the config as it stands afterwards.
+     """
+     # One transaction: the old version read with load_api_keys() and wrote the
+     # WHOLE config back with _patch_config(**cfg), so any setting saved between
+@@ -698,18 +704,22 @@ def apply_first_run(*, os_name: str = "", gemini_api_key: str = "",
+     # write must raise instead of returning a config that is not on disk.
+     with _config_txn(strict=True) as cfg:
+         _apply_first_run_answers(cfg, os_name=os_name, gemini_api_key=gemini_api_key,
+-                                 providers=providers, mode=mode)
++                                 providers=providers, mode=mode,
++                                 clear_gemini_key=clear_gemini_key)
+     return dict(cfg)
+ 
+ 
+ def _apply_first_run_answers(cfg: dict, *, os_name: str, gemini_api_key: str,
+-                             providers: list | None, mode: str) -> None:
++                             providers: list | None, mode: str,
++                             clear_gemini_key: bool = False) -> None:
+     """Merge the first-run answers into `cfg` in place (see `apply_first_run`)."""
+     if str(os_name or "").strip():
+         cfg["os_system"] = str(os_name).strip()
+     key = str(gemini_api_key or "").strip()
+     if key:
+         cfg["gemini_api_key"] = key
++    elif clear_gemini_key:
++        cfg.pop("gemini_api_key", None)
+ 
+     block = cfg.get("providers")
+     block = dict(block) if isinstance(block, dict) else {}
+diff --git a/tests/test_config_safety.py b/tests/test_config_safety.py
+index e6ab6b3..2fa9731 100644
+--- a/tests/test_config_safety.py
++++ b/tests/test_config_safety.py
+@@ -321,6 +321,41 @@ class FirstRunTellsTheTruth(WithATemporaryConfig):
+         self.assertEqual(cfg["os_system"], "windows")
+         self.assertIn("openai_compat@groq", cfg["providers"]["creds"], "kept what was there")
+ 
++    def test_a_blank_key_alone_still_keeps_the_saved_one(self):
++        # The default contract, unchanged: blank means "not typed here", so a
++        # partial save can never delete the owner's key by accident.
++        self.write_settings(dict(SECRETS))
++        cfg = cm.apply_first_run(os_name="windows", gemini_api_key="")
++        self.assertEqual(cfg["gemini_api_key"], SECRETS["gemini_api_key"])
++
++    def test_clearing_the_key_removes_it_and_starts_the_pipeline(self):
++        # The setup-box path: the prefilled box emptied on purpose while a
++        # provider was added. The saved (refused) key must actually go, and
++        # with no key left this same save must select provider mode — if the
++        # key stayed, the mode branch below never fired and every launch
++        # looped back into the Live refusal the owner had just left.
++        self.write_settings(dict(SECRETS))
++        cfg = cm.apply_first_run(
++            os_name="windows", gemini_api_key="", clear_gemini_key=True,
++            providers=[{"id": "openai_compat@ollama",
++                        "values": {"base_url": "http://127.0.0.1:11434/v1",
++                                   "model": "lfm3-omni:latest"}}])
++        self.assertNotIn("gemini_api_key", cfg)
++        self.assertNotIn("gemini_api_key", self.read_settings())
++        self.assertEqual(cfg["providers"]["mode"], cm.PROVIDER_MODE_PIPELINE)
++        self.assertEqual(cfg["providers"]["pipeline"]["llm"], "openai_compat@ollama")
++
++
++class SetupSubmitHonoursAClearedKeyBox(unittest.TestCase):
++    """ui.py imports Qt, so the wiring is verified as source — the pattern
++    tests/test_gemini_api_version.py uses for its header scan."""
++
++    def test_on_setup_done_passes_the_clear_flag_for_an_empty_key(self):
++        src = Path(__file__).resolve().parent.parent.joinpath("ui.py") \
++            .read_text(encoding="utf-8")
++        region = src[src.index("def _on_setup_done"):][:3000]
++        self.assertIn("clear_gemini_key=not key", region)
++
+ 
+ class ScreenProcessorUsesTheLockedSetter(WithATemporaryConfig):
+     def test_saving_a_vision_key_keeps_the_other_settings(self):
+diff --git a/ui.py b/ui.py
+index cccabcc..0161ee4 100644
+--- a/ui.py
++++ b/ui.py
+@@ -8321,7 +8321,12 @@ class MainWindow(QMainWindow):
+         saved = True
+         try:
+             from memory.config_manager import apply_first_run, get_provider_mode
+-            apply_first_run(os_name=os_name, gemini_api_key=key, providers=providers)
++            # The box is prefilled with the saved key, so an empty box at
++            # submit is a deliberate clear ("run without Gemini"), not "not
++            # typed" — honor it, or a refused key can never be removed from
++            # this screen and the provider-only mode never engages.
++            apply_first_run(os_name=os_name, gemini_api_key=key,
++                            providers=providers, clear_gemini_key=not key)
+             mode = get_provider_mode()
+         except Exception as exc:
+             # On screen, not on a console nobody opens. The window closes the
+-- 
+2.39.5
+

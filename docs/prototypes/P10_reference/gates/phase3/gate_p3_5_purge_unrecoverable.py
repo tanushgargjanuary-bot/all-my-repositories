@@ -17,7 +17,6 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 import hashlib
-import sqlite3
 
 import event_log
 
