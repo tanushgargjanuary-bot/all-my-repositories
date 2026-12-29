@@ -1,0 +1,8 @@
+{
+  "target_repo": "tanushgargjanuary-bot/MinoCraft",
+  "base_sha": "601e0546bfd6858a37b60a4462ea91002a5fda81",
+  "branch_prefix": "bot/mino-smoke-diag",
+  "title": "diag: report the failing phase of ci-server-smoke.sh (#45)",
+  "body": "Diagnostic draft PR, stacked on #51. **Do not merge without #51.**\n\n`server-smoke` failed on #51 in 46 seconds — far too fast for a boot problem — and runner logs are not downloadable from the Hub sandbox, so this adds a failure-phase annotation to `scripts/ci-server-smoke.sh`:\n\n- an `ERR` trap that reports which phase failed (`download-server`, `download-plugins`, `build-spark`, `assemble-server`, `boot`, `verify-plugins`, `shutdown`);\n- the tail of the server console and `latest.log` as annotations;\n- `::notice` markers so a passing run shows the phase timeline too.\n\nNo behaviour change: the script still exits with the original code and still cleans up. Once the failing phase is known, this can be folded into the fix for #45 (which already asks for honest failure reporting instead of grep-based passes).\n",
+  "target_profile": "minocraft"
+}
