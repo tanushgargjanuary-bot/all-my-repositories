@@ -1,7 +1,7 @@
 From 90f8f25f451793d44a1ff29038c14f4b6b7b5c62 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:25:32 +0000
-Subject: [PATCH 1/5] fix: gateway timeouts, final-op confinement, task-bound
+Subject: [PATCH 1/6] fix: gateway timeouts, final-op confinement, task-bound
  sensor grants, capability truth table (#143, #144, #146, #148, #152, #154,
  #157, #161)
 
@@ -2332,7 +2332,7 @@ index 0000000..885c370
 From 83abe657d8635eb6b1e6c1914722795d083ac2f7 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:33:57 +0000
-Subject: [PATCH 2/5] fix: bound soupsieve floor with <5 (dependency policy
+Subject: [PATCH 2/6] fix: bound soupsieve floor with <5 (dependency policy
  test)
 
 ---
@@ -2359,7 +2359,7 @@ index bb01f81..569d1a2 100644
 From 608da4f5900d514728c9ab7e7c8cc3dc7ec7c1d2 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:40:41 +0000
-Subject: [PATCH 3/5] ci(verify): install send2trash in lean suite jobs
+Subject: [PATCH 3/6] ci(verify): install send2trash in lean suite jobs
  (capability harness delete goal)
 
 ---
@@ -2395,7 +2395,7 @@ index fdd3d69..c8fe793 100644
 From 70582282693679913e1829b0a7d56112ca39663e Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:54:46 +0000
-Subject: [PATCH 4/5] ci(verify): send2trash floor is >=2.0 (latest is 2.2.0,
+Subject: [PATCH 4/6] ci(verify): send2trash floor is >=2.0 (latest is 2.2.0,
  >=2.7 matched nothing)
 
 ---
@@ -2431,7 +2431,7 @@ index c8fe793..78cbcfa 100644
 From 12bf516e04ecc60de48b0b7f83211b71fd71e05b Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 20:05:51 +0000
-Subject: [PATCH 5/5] test: Windows-robust confinement swap probe + harness
+Subject: [PATCH 5/6] test: Windows-robust confinement swap probe + harness
  delete fallback claim
 
 ---
@@ -2488,6 +2488,59 @@ index e50ae47..370ad28 100644
          target = self.ws / "swap.txt"
          secret = self.outside / "secret.txt"
          secret.write_text("ORIGINAL")
+-- 
+2.39.5
+
+
+From c985760ec085f4696e42129b9785b8555c850e40 Mon Sep 17 00:00:00 2001
+From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 20:13:14 +0000
+Subject: [PATCH 6/6] docs: regenerate MAP after round-32 test edits
+
+---
+ docs/MAP.md | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 67c783a..5c6e09d 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -232,7 +232,7 @@ edit the module docstring instead and run it again.
+ | `config_manager.py` | 1,070 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_native_watch, test_persona_switch_settings, test_philosophy, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
+ | `memory_manager.py` | 802 | The long-term memory: what the user has asked Ultron to remember. | test_atomic_file, test_edge_cases, test_memory_changes, test_memory_safety, test_proof_gate, test_runtime_files_ignored, test_session_memory_search, test_suite_assistant, test_suite_safety, test_unified_undo, test_verify_script |
+ 
+-## `scripts/` — 35 modules, 12,121 lines
++## `scripts/` — 35 modules, 12,133 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -243,7 +243,7 @@ edit the module docstring instead and run it again.
+ | `bench_startup.py` | 222 | scripts/bench_startup.py — what the launch actually costs, measured. | test_suite_providers |
+ | `bootstrap.py` | 676 | Local setup for the Ultron launcher — everything lands inside .venv. | test_boot_guard, test_bootstrap, test_check_install, test_dependency_policy, test_launchers, test_linux_launcher |
+ | `branch_report.py` | 129 | Which branches exist, where each one points, and which names are the same commit. | test_branch_report |
+-| `capability_harness.py` | 419 | Capability truth table + evaluation harness (issue #161). | test_capability_harness |
++| `capability_harness.py` | 431 | Capability truth table + evaluation harness (issue #161). | test_capability_harness |
+ | `check_install.py` | 93 | Is everything in requirements.txt really installed in this environment? | test_check_install, test_dependency_policy |
+ | `check_mutations.py` | 224 | Targeted seeded mutation checks; not a comprehensive mutation score. | — |
+ | `collect_install.py` | 444 | scripts/collect_install.py — find the DATA in an install folder, and prove it. | test_collect_install, test_launchers |
+@@ -272,7 +272,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 169 modules, 43,927 lines
++## `tests/` — 169 modules, 43,936 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -323,7 +323,7 @@ edit the module docstring instead and run it again.
+ | `test_expression.py` | 214 | Offline tests for facial expression (core/expression.py + core/avatar.py). | — |
+ | `test_fast_gate_groups.py` | 78 | The fast gate runs the checks the docs say it runs. | — |
+ | `test_fast_verify.py` | 200 | Edge tests for the fast branch verification runner. | — |
+-| `test_file_confinement_final.py` | 109 | Issue #157: confinement is re-verified at the final operation. | — |
++| `test_file_confinement_final.py` | 118 | Issue #157: confinement is re-verified at the final operation. | — |
+ | `test_file_controller_hardening.py` | 304 | `actions/file_controller.py`: the credential deny-list, and copy/move over existing files. | — |
+ | `test_file_controller_security.py` | 38 | Platform-specific path safety regressions for the file controller. | — |
+ | `test_file_processor_safety.py` | 30 | Tests that file processing refuses unsafe paths. | — |
 -- 
 2.39.5
 
