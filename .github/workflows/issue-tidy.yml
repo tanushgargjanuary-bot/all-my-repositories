@@ -66,7 +66,8 @@ jobs:
             note "issues must be numbers separated by commas or spaces."
             exit 1
           fi
-          if [[ ! "$LABEL_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9 _.-]*$ ]]; then
+          label_re='^[A-Za-z0-9][A-Za-z0-9 _.-]*$'
+          if [[ ! "$LABEL_NAME" =~ $label_re ]]; then
             note "label_name has unexpected characters."
             exit 1
           fi
