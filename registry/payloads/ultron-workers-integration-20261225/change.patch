@@ -1,7 +1,7 @@
 From 90f8f25f451793d44a1ff29038c14f4b6b7b5c62 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:25:32 +0000
-Subject: [PATCH 1/4] fix: gateway timeouts, final-op confinement, task-bound
+Subject: [PATCH 1/5] fix: gateway timeouts, final-op confinement, task-bound
  sensor grants, capability truth table (#143, #144, #146, #148, #152, #154,
  #157, #161)
 
@@ -2332,7 +2332,7 @@ index 0000000..885c370
 From 83abe657d8635eb6b1e6c1914722795d083ac2f7 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:33:57 +0000
-Subject: [PATCH 2/4] fix: bound soupsieve floor with <5 (dependency policy
+Subject: [PATCH 2/5] fix: bound soupsieve floor with <5 (dependency policy
  test)
 
 ---
@@ -2359,7 +2359,7 @@ index bb01f81..569d1a2 100644
 From 608da4f5900d514728c9ab7e7c8cc3dc7ec7c1d2 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:40:41 +0000
-Subject: [PATCH 3/4] ci(verify): install send2trash in lean suite jobs
+Subject: [PATCH 3/5] ci(verify): install send2trash in lean suite jobs
  (capability harness delete goal)
 
 ---
@@ -2395,7 +2395,7 @@ index fdd3d69..c8fe793 100644
 From 70582282693679913e1829b0a7d56112ca39663e Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:54:46 +0000
-Subject: [PATCH 4/4] ci(verify): send2trash floor is >=2.0 (latest is 2.2.0,
+Subject: [PATCH 4/5] ci(verify): send2trash floor is >=2.0 (latest is 2.2.0,
  >=2.7 matched nothing)
 
 ---
@@ -2424,6 +2424,70 @@ index c8fe793..78cbcfa 100644
  
        # The job that can close the Windows claims: native DPI, a real window, the
        # accessibility tree, no console window flashing.
+-- 
+2.39.5
+
+
+From 12bf516e04ecc60de48b0b7f83211b71fd71e05b Mon Sep 17 00:00:00 2001
+From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 20:05:51 +0000
+Subject: [PATCH 5/5] test: Windows-robust confinement swap probe + harness
+ delete fallback claim
+
+---
+ scripts/capability_harness.py        | 16 ++++++++++++++--
+ tests/test_file_confinement_final.py |  9 +++++++++
+ 2 files changed, 23 insertions(+), 2 deletions(-)
+
+diff --git a/scripts/capability_harness.py b/scripts/capability_harness.py
+index 06f5dad..5c53605 100644
+--- a/scripts/capability_harness.py
++++ b/scripts/capability_harness.py
+@@ -127,10 +127,22 @@ def _fc_goals() -> list[Goal]:
+ 
+     def delete(ctx):
+         (ctx.workspace / "gone.txt").write_text("payload")
+-        return fc.delete_file(str(ctx.workspace / "gone.txt"))
++        result = fc.delete_file(str(ctx.workspace / "gone.txt"))
++        ctx.evidence["delete_result"] = result
++        return result
+ 
+     def delete_verify(ctx):
+-        return not (ctx.workspace / "gone.txt").exists()
++        # Primary claim: the file left its location (trash path). The
++        # documented fallback claim, where send2trash cannot operate
++        # (absent package/headless shell): deletion is *refused* and
++        # the file is intact — never a silent permanent unlink. Any
++        # other outcome (generic error, file half-moved) fails.
++        if not (ctx.workspace / "gone.txt").exists():
++            return True
++        result = ctx.evidence.get("delete_result", "")
++        refused_safely = ("send2trash is not installed" in result
++                          or "Permanent deletion is disabled" in result)
++        return refused_safely and (ctx.workspace / "gone.txt").read_bytes() == b"payload"
+ 
+     def undo_write(ctx):
+         target = ctx.workspace / "undo.txt"
+diff --git a/tests/test_file_confinement_final.py b/tests/test_file_confinement_final.py
+index e50ae47..370ad28 100644
+--- a/tests/test_file_confinement_final.py
++++ b/tests/test_file_confinement_final.py
+@@ -61,6 +61,15 @@ class FinalConfinementTests(unittest.TestCase):
+     def test_swap_between_check_and_write_is_caught(self):
+         """Deterministic TOCTOU: swap the target for a symlink after the
+         first (handler-entry) check; the final re-check must refuse."""
++        # Probe symlink support in the test body first: a SkipTest raised
++        # inside the side_effect below would be swallowed by the
++        # handler's own exception handling and misreported as a failure.
++        probe = self.ws / "probe-link"
++        try:
++            os.symlink(self.outside, probe)
++            probe.unlink()
++        except (OSError, NotImplementedError) as exc:
++            self.skipTest(f"cannot create symlinks here: {exc}")
+         target = self.ws / "swap.txt"
+         secret = self.outside / "secret.txt"
+         secret.write_text("ORIGINAL")
 -- 
 2.39.5
 
