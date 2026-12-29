@@ -53,32 +53,48 @@ jobs:
       - name: Label issues in the target repo
         shell: bash
         run: |
-          set -euo pipefail
-          test -n "$GH_TOKEN" || { echo "::error::Missing secret ODP_PORTFOLIO_TOKEN in environment fleet."; exit 1; }
+          # No `set -e`: every gh call's outcome is reported as an
+          # annotation (run logs may be hard to retrieve), then the
+          # step exits non-zero if anything failed.
+          set -uo pipefail
+          note() { echo "::error::$1"; }
+          if [[ -z "$GH_TOKEN" ]]; then
+            note "Missing secret ODP_PORTFOLIO_TOKEN in environment fleet."
+            exit 1
+          fi
           if [[ ! "$ISSUES" =~ ^[0-9][0-9,[:space:]]*$ ]]; then
-            echo "::error::issues must be numbers separated by commas or spaces."
+            note "issues must be numbers separated by commas or spaces."
             exit 1
           fi
           if [[ ! "$LABEL_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9 _.-]*$ ]]; then
-            echo "::error::label_name has unexpected characters."
+            note "label_name has unexpected characters."
             exit 1
           fi
-          # Create the label if it is missing; an existing one is fine.
+          who="$(gh api user --jq '.login' 2>&1)" \
+            && note "token login (info only): $who" \
+            || note "token check failed: $(echo "$who" | head -c 300)"
           gh label create "$LABEL_NAME" --repo "$TARGET_REPO" \
-            --color 0e8a16 --description "Fix merged; safe to close" 2>/dev/null || true
+            --color 0e8a16 --description "Fix merged; safe to close" 2>&1 \
+            | head -c 300 \
+            && note "label ensure attempted (info only)" \
+            || note "label create reported an error (may already exist): see previous line"
           FAILED=0
           for n in $(echo "$ISSUES" | tr ',' ' '); do
             echo "--- issue #$n (mode: $MODE)"
-            if ! gh issue edit "$n" --repo "$TARGET_REPO" --add-label "$LABEL_NAME"; then
-              echo "::error::Could not label #$n (does it exist in $TARGET_REPO?)"
+            if gh issue edit "$n" --repo "$TARGET_REPO" --add-label "$LABEL_NAME" 2>&1 | head -c 300; then
+              note "issue #$n labelled (info only)"
+            else
+              note "issue #$n label FAILED"
               FAILED=1
               continue
             fi
             if [[ "$MODE" != "label" && -n "$COMMENT" ]]; then
-              gh issue comment "$n" --repo "$TARGET_REPO" --body "$COMMENT"
+              gh issue comment "$n" --repo "$TARGET_REPO" --body "$COMMENT" \
+                || { note "issue #$n comment FAILED"; FAILED=1; }
             fi
             if [[ "$MODE" == "close" ]]; then
-              gh issue close "$n" --repo "$TARGET_REPO" --reason completed
+              gh issue close "$n" --repo "$TARGET_REPO" --reason completed \
+                || { note "issue #$n close FAILED"; FAILED=1; }
             fi
           done
           exit "$FAILED"
