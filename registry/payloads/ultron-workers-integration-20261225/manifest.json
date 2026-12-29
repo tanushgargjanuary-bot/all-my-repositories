@@ -2,6 +2,6 @@
   "target_repo": "tanushgargjanuary-bot/Ultron-Jarvis",
   "base_sha": "d34b4260c744d11024563631dae083303f2190b9",
   "branch_prefix": "feat/ultron-workers-integration",
-  "title": "security: malformed tool calls refuse closed; prove exemption gates; scan tracked logs (#147, #145, #158)",
-  "body": "Round-29 payload. NOTE: update title/body/base_sha every round before bundle-delivery; stale text here becomes the draft PR text verbatim."
+  "title": "refactor: retire unreachable Groq transport from planner brain (#149); claim/release formats (#7)",
+  "body": "Round-30, base d34b426 (stacked after round-29 draft #186; merge #186 first).\n\n#149: traced reachability first \u2014 production constructs JarvisBrain(api_key=\"\"), the groq package is absent from requirements.txt, no caller outside brain.py used the live path, no tests referenced it. Deleted the Groq client construction, _call_groq_with_retry, is_live and every live branch (brain.py 1379 -> 967 lines); chat_with_tools keeps its signature and returns the offline payload; constructor params accepted and ignored; groq-only settings removed. MARK routing untouched. New tests/test_brain_heuristic.py (10) proves a fake client is never touched and heuristics unchanged.\n\n#7: AGENTS.md claim paragraph now carries the literal one-line formats (claim: ... / released: ...).\n\n#2 needs no code: docs/AGENT_NOTION.md + AGENTS.md pointer already on main (verified; closed separately via Issue Tidy).\n\nLocal evidence: test_brain_heuristic 10 OK; autonomy_upgrades + suite_assistant 197 OK; fast_verify 12/12; lint ratchet clean; ceilings unchanged (deletion only)."
 }
