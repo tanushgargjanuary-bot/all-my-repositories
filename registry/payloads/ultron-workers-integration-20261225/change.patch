@@ -1,4 +1,4 @@
-From 25722fa112eeda364a7b9ef530e03bbbcd692f10 Mon Sep 17 00:00:00 2001
+From 7886feeedb971da3ad9de7fe1293fa63f73f8183 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <240938159+tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 11:03:29 +0000
 Subject: [PATCH] fix: one confirmation, one execution for power actions
@@ -215,7 +215,7 @@ index 55e6eaf..3ee4711 100644
          try:
              result = future.result(timeout=300)
 diff --git a/docs/MAP.md b/docs/MAP.md
-index 23c9303..d6f35bf 100644
+index 23c9303..b5afc6d 100644
 --- a/docs/MAP.md
 +++ b/docs/MAP.md
 @@ -3,12 +3,12 @@
@@ -362,7 +362,7 @@ index 23c9303..d6f35bf 100644
  | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
  
 -## `tests/` — 160 modules, 42,748 lines
-+## `tests/` — 162 modules, 43,038 lines
++## `tests/` — 162 modules, 43,037 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
@@ -389,7 +389,7 @@ index 23c9303..d6f35bf 100644
  | `test_plugins_bundle.py` | 262 | Tests for the twelve shipped plugins, run through the real plugin loader. | — |
 -| `test_policy.py` | 301 | Offline tests for risk-tiered consent (core/policy.py + core/custom_gate.py). | — |
 +| `test_policy.py` | 313 | Offline tests for risk-tiered consent (core/policy.py + core/custom_gate.py). | — |
-+| `test_policy_coverage.py` | 99 | Tripwires for known core/policy.py table drift (issues #176, #180). | test_policy |
++| `test_policy_coverage.py` | 98 | Tripwires for known core/policy.py table drift (issues #176, #180). | test_policy |
  | `test_pr_readiness.py` | 176 | Regression tests for the PR readiness coordinator. | — |
  | `test_process_watch.py` | 388 | tests/test_process_watch.py — the supervisor must watch, not touch. | test_background_loops, test_process_watch |
  | `test_prompt_editor.py` | 242 | The system prompt as a thing the owner can read, and instruct the assistant to edit. | test_prompt_editor |
