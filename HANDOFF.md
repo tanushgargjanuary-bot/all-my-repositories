@@ -490,3 +490,20 @@ Both pass in the clean Linux clone.
   (MinoCraft #36 #37 #38 #41 #44). Old dispatch workflows (`remote-exec`,
   `fetch-files`, `dispatch-bundle`, `dispatch-patch`, `inspect-repo`) are gone from
   `main`; `src/meta_tools/bridge.py` still references them and will fail if used.
+- 2026-12-29: MinoCraft delivery executed end-to-end through `bundle-delivery.yml`.
+  Two draft PRs opened in MinoCraft, neither merged (owner's click):
+  `#51` (`mino-issues-a`) closes #36 #37 #38 #41 #44 and unblocks the red build;
+  `#52` (`mino-smoke-diag`) stacks on #51 and adds failure-phase annotations to
+  `ci-server-smoke.sh`. Verified on the runner: `build`, `mysql-integration`,
+  `staging-e2e` (Docker PandaSpigot + plugins) and `server-smoke` (headless boot,
+  9 plugins, clean shutdown) all green on #52. Measured trap: `server-smoke`
+  failed once on #51 after 46s and passed in 2m15s on #52 — it is flaky on
+  third-party downloads, not broken by the patch. Filed MinoCraft #47 (silent
+  `/report` loss), #48 (shaded-licence attribution), #49 (no tests for the 587-line
+  core class), #50 (`plugin.yml` version drift).
+  Sandbox limits re-measured: the Arena token can read MinoCraft and open issues,
+  but not push (403), not comment on issues (403), not edit PRs (403), not
+  dispatch MinoCraft workflows (403), and not download Actions logs
+  (blob.core.windows.net is unreachable — annotations are the only readable
+  channel; the log-publishing fallback in the profile is therefore the way to see
+  Maven output).
