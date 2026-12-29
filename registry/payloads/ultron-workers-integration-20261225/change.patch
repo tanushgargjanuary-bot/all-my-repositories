@@ -1,7 +1,7 @@
 From 90f8f25f451793d44a1ff29038c14f4b6b7b5c62 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:25:32 +0000
-Subject: [PATCH 1/9] fix: gateway timeouts, final-op confinement, task-bound
+Subject: [PATCH 01/10] fix: gateway timeouts, final-op confinement, task-bound
  sensor grants, capability truth table (#143, #144, #146, #148, #152, #154,
  #157, #161)
 
@@ -2332,7 +2332,7 @@ index 0000000..885c370
 From 83abe657d8635eb6b1e6c1914722795d083ac2f7 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:33:57 +0000
-Subject: [PATCH 2/9] fix: bound soupsieve floor with <5 (dependency policy
+Subject: [PATCH 02/10] fix: bound soupsieve floor with <5 (dependency policy
  test)
 
 ---
@@ -2359,7 +2359,7 @@ index bb01f81..569d1a2 100644
 From 608da4f5900d514728c9ab7e7c8cc3dc7ec7c1d2 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:40:41 +0000
-Subject: [PATCH 3/9] ci(verify): install send2trash in lean suite jobs
+Subject: [PATCH 03/10] ci(verify): install send2trash in lean suite jobs
  (capability harness delete goal)
 
 ---
@@ -2395,7 +2395,7 @@ index fdd3d69..c8fe793 100644
 From 70582282693679913e1829b0a7d56112ca39663e Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:54:46 +0000
-Subject: [PATCH 4/9] ci(verify): send2trash floor is >=2.0 (latest is 2.2.0,
+Subject: [PATCH 04/10] ci(verify): send2trash floor is >=2.0 (latest is 2.2.0,
  >=2.7 matched nothing)
 
 ---
@@ -2431,7 +2431,7 @@ index c8fe793..78cbcfa 100644
 From 12bf516e04ecc60de48b0b7f83211b71fd71e05b Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 20:05:51 +0000
-Subject: [PATCH 5/9] test: Windows-robust confinement swap probe + harness
+Subject: [PATCH 05/10] test: Windows-robust confinement swap probe + harness
  delete fallback claim
 
 ---
@@ -2495,7 +2495,7 @@ index e50ae47..370ad28 100644
 From c985760ec085f4696e42129b9785b8555c850e40 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 20:13:14 +0000
-Subject: [PATCH 6/9] docs: regenerate MAP after round-32 test edits
+Subject: [PATCH 06/10] docs: regenerate MAP after round-32 test edits
 
 ---
  docs/MAP.md | 8 ++++----
@@ -2548,7 +2548,7 @@ index 67c783a..5c6e09d 100644
 From 38d77b93c47ec4c8d18b6c14997938cf26a6a2c3 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 20:23:34 +0000
-Subject: [PATCH 7/9] diag(temp): surface harness/startup verdicts as check
+Subject: [PATCH 07/10] diag(temp): surface harness/startup verdicts as check
  annotations (Windows hunt)
 
 ---
@@ -2594,7 +2594,8 @@ index fd864e8..0a1749b 100644
 From 787d4aaa6d744928426cc402c798034e77355c81 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 20:34:58 +0000
-Subject: [PATCH 8/9] diag(temp): narrow annotation diag to sandbox+gate goals
+Subject: [PATCH 08/10] diag(temp): narrow annotation diag to sandbox+gate
+ goals
 
 ---
  tests/test_capability_harness.py | 13 ++++++++-----
@@ -2632,8 +2633,8 @@ index 3fed5e0..8069b01 100644
 From 005234c7d8078f9d316ce88ff6330a16323b4165 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 20:46:55 +0000
-Subject: [PATCH 9/9] =?UTF-8?q?diag(temp):=20round=203=20=E2=80=94=20confi?=
- =?UTF-8?q?nement/self-change/sensor/gateway=20verdicts?=
+Subject: [PATCH 09/10] =?UTF-8?q?diag(temp):=20round=203=20=E2=80=94=20con?=
+ =?UTF-8?q?finement/self-change/sensor/gateway=20verdicts?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -2763,6 +2764,139 @@ index f39d13c..fc9f788 100644
          custom_gate.grant_sensor_task("task-1", TOOL, 600)
          self._run(self._fc(task_id="task-1"))
 +        print(f"::error::DIAG sensor-exec: {self.executed} confirms={len(self.confirm_calls)}")
+         self.assertEqual(self.executed, [TOOL])
+         self.assertEqual(self.confirm_calls, [])
+ 
+-- 
+2.39.5
+
+
+From 56fdf734bda124eeaca7487c4390b8fce3421a84 Mon Sep 17 00:00:00 2001
+From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 20:58:48 +0000
+Subject: [PATCH 10/10] fix: byte-exact fixture writes bytes (Windows CRLF);
+ strip diagnostic prints; MAP regen
+
+---
+ docs/MAP.md                          | 4 ++--
+ tests/test_file_confinement_final.py | 5 -----
+ tests/test_gateway_timeout.py        | 2 --
+ tests/test_self_change_lifecycle.py  | 6 ++++--
+ tests/test_sensor_task_grants.py     | 1 -
+ 5 files changed, 6 insertions(+), 12 deletions(-)
+
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 5c6e09d..119f297 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -272,7 +272,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 169 modules, 43,936 lines
++## `tests/` — 169 modules, 43,939 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -399,7 +399,7 @@ edit the module docstring instead and run it again.
+ | `test_scroll_units.py` | 92 | `actions/computer_control.py` `_scroll`: "scroll down 3" is three wheel notches on every system. | — |
+ | `test_secret_store.py` | 41 | Tests for core/secret_store.py — reversible Windows DPAPI secret protection. | — |
+ | `test_self_change.py` | 973 | Ultron changing its own source: the five stages, and the four refusals. | test_self_change, test_self_modify_gate |
+-| `test_self_change_lifecycle.py` | 172 | Issue #152: self-change lifecycle proofs against the public API. | — |
++| `test_self_change_lifecycle.py` | 175 | Issue #152: self-change lifecycle proofs against the public API. | — |
+ | `test_self_healing.py` | 528 | Bounded repair-loop, adversarial adapter, routing, persistence and rollback tests. | — |
+ | `test_self_modify_gate.py` | 91 | `self_modify` and `system_prompt`: the two tools that change the assistant itself. | — |
+ | `test_selfimprove.py` | 293 | tests/test_selfimprove.py — does the improvement loop only keep real gains? | test_selfimprove |
+diff --git a/tests/test_file_confinement_final.py b/tests/test_file_confinement_final.py
+index b64c76f..370ad28 100644
+--- a/tests/test_file_confinement_final.py
++++ b/tests/test_file_confinement_final.py
+@@ -48,7 +48,6 @@ class FinalConfinementTests(unittest.TestCase):
+         link = self.ws / "linked.txt"
+         self._symlink(secret, link)
+         result = fc.write_file(str(link), content="PWNED")
+-        print(f"::error::DIAG conf-write-through: {result[:120]}")
+         self.assertEqual(secret.read_text(), "ORIGINAL")
+         self.assertTrue(result.startswith(
+             ("Refused", "Could not write", "Access denied")), result)
+@@ -56,7 +55,6 @@ class FinalConfinementTests(unittest.TestCase):
+     def test_create_under_swapped_parent_link_is_refused(self):
+         self._symlink(self.outside, self.ws / "linkdir")
+         result = fc.create_file("linkdir", name="escape.txt", content="x")
+-        print(f"::error::DIAG conf-create-under: {result[:120]}")
+         self.assertTrue(result.startswith(("Refused", "Access denied")), result)
+         self.assertFalse((self.outside / "escape.txt").exists())
+ 
+@@ -88,7 +86,6 @@ class FinalConfinementTests(unittest.TestCase):
+ 
+         with mock.patch.object(fc, "_is_safe_path", side_effect=swapping_check):
+             result = fc.create_file(str(target), content="PWNED")
+-        print(f"::error::DIAG conf-swap: {result[:120]} calls={calls[chr(110)]}")
+         self.assertTrue(result.startswith("Refused"), result)
+         self.assertEqual(secret.read_text(), "ORIGINAL")
+ 
+@@ -97,7 +94,6 @@ class FinalConfinementTests(unittest.TestCase):
+         src.write_text("keepme")
+         self._symlink(self.outside, self.ws / "linkdest")
+         result = fc.move_file(str(src), destination="linkdest")
+-        print(f"::error::DIAG conf-move-linked: {result[:120]}")
+         self.assertTrue(result.startswith("Destination refused")
+                         or result.startswith("Refused"), result)
+         self.assertTrue(src.exists())
+@@ -115,7 +111,6 @@ class FinalConfinementTests(unittest.TestCase):
+         moved = fc.move_file(str(self.ws / "note.txt"),
+                              destination=str(self.ws / "sub"))
+         self.assertTrue(moved.startswith("Moved"), moved)
+-        print(f"::error::DIAG conf-normal: created={created[:60]!r} appended={appended[:60]!r} moved={moved[:60]!r}")
+         self.assertTrue((self.ws / "sub" / "note.txt").exists())
+ 
+ 
+diff --git a/tests/test_gateway_timeout.py b/tests/test_gateway_timeout.py
+index d58008a..c450f9d 100644
+--- a/tests/test_gateway_timeout.py
++++ b/tests/test_gateway_timeout.py
+@@ -51,8 +51,6 @@ class GatewayTimeoutTests(unittest.TestCase):
+     def test_sync_timeout_is_outcome_unknown_not_retryable(self):
+         registry = _SlowActionRegistry()
+         result = self._dispatch(ToolGateway(), registry)
+-        print(f"::error::DIAG gw-sync: status={result.status} "
+-              f"code={result.reason_code} retryable={result.retryable}")
+         self.assertEqual(result.status, outcome.UNVERIFIED)
+         self.assertEqual(result.reason_code, "outcome_unknown")
+         self.assertFalse(result.retryable)
+diff --git a/tests/test_self_change_lifecycle.py b/tests/test_self_change_lifecycle.py
+index 67cf28a..646d2b5 100644
+--- a/tests/test_self_change_lifecycle.py
++++ b/tests/test_self_change_lifecycle.py
+@@ -29,7 +29,10 @@ class SelfChangeLifecycleTests(unittest.TestCase):
+         self.project = base / "project"
+         (self.project / "core").mkdir(parents=True)
+         (self.project / "core" / "policy.py").write_text("# referee\n")
+-        (self.project / "app.py").write_text(ORIGINAL)
++        # write_bytes, not write_text: on Windows write_text translates
++        # \n to \r\n, which would make the byte-exact revert assertion
++        # compare against the wrong "original".
++        (self.project / "app.py").write_bytes(ORIGINAL.encode())
+         self.store = base / "store"
+         sc.set_root(self.project)
+         sc.set_store(self.store)
+@@ -165,7 +168,6 @@ class SelfChangeLifecycleTests(unittest.TestCase):
+         pid = self._applied()
+         sc.revert(pid)
+         actual = (self.project / "app.py").read_bytes()
+-        print(f"::error::DIAG selfchange-bytes: {actual!r}")
+         self.assertEqual(actual, ORIGINAL.encode())
+ 
+ 
+diff --git a/tests/test_sensor_task_grants.py b/tests/test_sensor_task_grants.py
+index fc9f788..f39d13c 100644
+--- a/tests/test_sensor_task_grants.py
++++ b/tests/test_sensor_task_grants.py
+@@ -78,7 +78,6 @@ class SensorTaskGrantTests(unittest.TestCase):
+     def test_task_bound_grant_executes_once(self):
+         custom_gate.grant_sensor_task("task-1", TOOL, 600)
+         self._run(self._fc(task_id="task-1"))
+-        print(f"::error::DIAG sensor-exec: {self.executed} confirms={len(self.confirm_calls)}")
          self.assertEqual(self.executed, [TOOL])
          self.assertEqual(self.confirm_calls, [])
  
