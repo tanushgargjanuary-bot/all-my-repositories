@@ -1,7 +1,7 @@
 From 90f8f25f451793d44a1ff29038c14f4b6b7b5c62 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:25:32 +0000
-Subject: [PATCH 1/7] fix: gateway timeouts, final-op confinement, task-bound
+Subject: [PATCH 1/8] fix: gateway timeouts, final-op confinement, task-bound
  sensor grants, capability truth table (#143, #144, #146, #148, #152, #154,
  #157, #161)
 
@@ -2332,7 +2332,7 @@ index 0000000..885c370
 From 83abe657d8635eb6b1e6c1914722795d083ac2f7 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:33:57 +0000
-Subject: [PATCH 2/7] fix: bound soupsieve floor with <5 (dependency policy
+Subject: [PATCH 2/8] fix: bound soupsieve floor with <5 (dependency policy
  test)
 
 ---
@@ -2359,7 +2359,7 @@ index bb01f81..569d1a2 100644
 From 608da4f5900d514728c9ab7e7c8cc3dc7ec7c1d2 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:40:41 +0000
-Subject: [PATCH 3/7] ci(verify): install send2trash in lean suite jobs
+Subject: [PATCH 3/8] ci(verify): install send2trash in lean suite jobs
  (capability harness delete goal)
 
 ---
@@ -2395,7 +2395,7 @@ index fdd3d69..c8fe793 100644
 From 70582282693679913e1829b0a7d56112ca39663e Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 19:54:46 +0000
-Subject: [PATCH 4/7] ci(verify): send2trash floor is >=2.0 (latest is 2.2.0,
+Subject: [PATCH 4/8] ci(verify): send2trash floor is >=2.0 (latest is 2.2.0,
  >=2.7 matched nothing)
 
 ---
@@ -2431,7 +2431,7 @@ index c8fe793..78cbcfa 100644
 From 12bf516e04ecc60de48b0b7f83211b71fd71e05b Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 20:05:51 +0000
-Subject: [PATCH 5/7] test: Windows-robust confinement swap probe + harness
+Subject: [PATCH 5/8] test: Windows-robust confinement swap probe + harness
  delete fallback claim
 
 ---
@@ -2495,7 +2495,7 @@ index e50ae47..370ad28 100644
 From c985760ec085f4696e42129b9785b8555c850e40 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 20:13:14 +0000
-Subject: [PATCH 6/7] docs: regenerate MAP after round-32 test edits
+Subject: [PATCH 6/8] docs: regenerate MAP after round-32 test edits
 
 ---
  docs/MAP.md | 8 ++++----
@@ -2548,7 +2548,7 @@ index 67c783a..5c6e09d 100644
 From 38d77b93c47ec4c8d18b6c14997938cf26a6a2c3 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 20:23:34 +0000
-Subject: [PATCH 7/7] diag(temp): surface harness/startup verdicts as check
+Subject: [PATCH 7/8] diag(temp): surface harness/startup verdicts as check
  annotations (Windows hunt)
 
 ---
@@ -2587,6 +2587,44 @@ index fd864e8..0a1749b 100644
              self.assertFalse(driver.is_alive(), "main() never returned")
          return steps, hook_errors, assistant
  
+-- 
+2.39.5
+
+
+From 787d4aaa6d744928426cc402c798034e77355c81 Mon Sep 17 00:00:00 2001
+From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 20:34:58 +0000
+Subject: [PATCH 8/8] diag(temp): narrow annotation diag to sandbox+gate goals
+
+---
+ tests/test_capability_harness.py | 13 ++++++++-----
+ 1 file changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/tests/test_capability_harness.py b/tests/test_capability_harness.py
+index 3fed5e0..8069b01 100644
+--- a/tests/test_capability_harness.py
++++ b/tests/test_capability_harness.py
+@@ -28,12 +28,15 @@ class CapabilityHarnessTests(unittest.TestCase):
+         cls._tmp = tempfile.TemporaryDirectory()
+         cls.workspace = Path(cls._tmp.name)
+         cls.rows = run_harness(cls.workspace)
+-        # TEMP-DIAG (round-32 Windows hunt): surface per-goal verdicts as
+-        # check annotations, since job logs are unreachable from the
+-        # delivery sandbox. Removed once the Windows failure is named.
++        # TEMP-DIAG (round-32 Windows hunt): surface the two remaining
++        # suspect verdicts as check annotations (cap ~10/run), since job
++        # logs are unreachable from the delivery sandbox. Round 1 showed
++        # the other ten goals integration-tested on Windows. Removed
++        # once the Windows failure is named.
+         for row in cls.rows:
+-            print(f"::error::CAPDIAG {row['goal_id']} {row['status']} "
+-                  f"{str(row.get('detail') or row.get('note') or '')[:140]}")
++            if row["goal_id"] in ("sandbox-compute", "gate-routine-dispatch"):
++                print(f"::error::CAPDIAG {row['goal_id']} {row['status']} "
++                      f"{str(row.get('detail') or '')[:160]}")
+ 
+     @classmethod
+     def tearDownClass(cls):
 -- 
 2.39.5
 
