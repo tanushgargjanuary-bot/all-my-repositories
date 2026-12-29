@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tanushgargjanuary-bot/all-my-repositories/blob/main/schemas/org-manifest.schema.json",
+  "title": "Organization Repository Registry Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "organization", "registry", "defaults", "tier_targets"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "organization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner"],
+      "properties": { "owner": { "type": "string", "minLength": 1 } }
+    },
+    "registry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repo_manifest_schema", "manifest_directory"],
+      "properties": {
+        "repo_manifest_schema": { "type": "string" },
+        "manifest_directory": { "const": "repos/" },
+        "manifest_pattern": { "const": "repos/<repository>.yaml" }
+      }
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["autonomy_level", "verification_regime", "data_classification", "runner_profile", "monthly_budget_inr", "protected_paths", "tier0_allowlist"],
+      "properties": {
+        "autonomy_level": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "verification_regime": { "enum": ["none", "basic", "standard", "strict", "safety_critical"] },
+        "data_classification": { "enum": ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED", "LOCAL_ONLY"] },
+        "runner_profile": { "enum": ["none", "github-hosted-linux", "github-hosted-windows", "github-hosted-macos", "self-hosted-isolated", "lab-isolated"] },
+        "monthly_budget_inr": { "type": "number", "minimum": 0 },
+        "protected_paths": { "type": "array", "items": { "type": "string" } },
+        "tier0_allowlist": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "tier_targets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["A", "B", "C", "D"],
+      "properties": {
+        "A": { "const": 5 },
+        "B": { "const": 14 },
+        "C": { "const": 22 },
+        "D": { "const": 14 }
+      }
+    },
+    "classification_policy": {
+      "type": "object",
+      "properties": {
+        "local_only_requires_lab_containment": { "const": true },
+        "missing_manifest_fails_closed": { "const": true }
+      }
+    }
+  }
+}

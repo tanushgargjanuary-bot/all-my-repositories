@@ -1,0 +1,13 @@
+[meta_tools]
+python_floor = [3, 11]
+report_dir = ".meta_tools/reports"
+backup_dir = ".meta_tools/runs"
+max_fix_attempts = 3
+max_heal_cycles = 5
+min_confidence = 0.7
+per_tool_timeout = 300
+max_findings_cap = 1000
+ratchet_mode = true
+auto_patch_paths = ["tools/", "src/meta_tools/"]
+review_required_paths = ["crates/", "src/odp_core/", ".github/"]
+gitignore_patterns = [".meta_tools/", "__pycache__/", "*.bak"]

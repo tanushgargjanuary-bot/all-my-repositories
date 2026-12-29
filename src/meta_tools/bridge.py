@@ -109,7 +109,7 @@ def main() -> None:
         [
             "gh",
             "api",
-            f"repos/{{owner}}/{{repo}}/actions/workflows/{wf_name}/runs?per_page=5",
+            f"repos/{args.repo}/actions/workflows/{wf_name}/runs?per_page=5",
         ]
     )
     runs = json.loads(runs_raw).get("workflow_runs", [])
@@ -124,7 +124,7 @@ def main() -> None:
     conclusion = "unknown"
     while time.time() < deadline:
         status_raw = run_cmd(
-            ["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}"]
+            ["gh", "api", f"repos/{args.repo}/actions/runs/{run_id}"]
         )
         run_info = json.loads(status_raw)
         if run_info["status"] == "completed":

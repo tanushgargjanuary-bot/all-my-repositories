@@ -1,0 +1,55 @@
+name: Structured Dispatch (Safe Stub)
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Allowlisted request type; this workflow only validates and records the request.
+        required: true
+        type: choice
+        options:
+          - portfolio_scan
+          - repository_health_review
+          - request_human_review
+      target_repo:
+        description: Allowlisted Tier A repository.
+        required: true
+        type: choice
+        options:
+          - ultron
+          - all-my-repositories
+          - Agent-Universal-Devkit
+          - Ultron-Jarvis
+          - ci-templates
+          - Cybersecurity-Lab
+
+# No token permissions and no secrets. This workflow is only a safe ingress stub.
+permissions: {}
+
+jobs:
+  validate-request:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate structured request (no checkout, no repository code)
+        env:
+          OPERATION: ${{ inputs.operation }}
+          TARGET_REPO: ${{ inputs.target_repo }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$OPERATION" in
+            portfolio_scan|repository_health_review|request_human_review) ;;
+            *) echo "::error::Unsupported operation"; exit 1 ;;
+          esac
+          case "$TARGET_REPO" in
+            ultron|all-my-repositories|Agent-Universal-Devkit|Ultron-Jarvis|ci-templates|Cybersecurity-Lab) ;;
+            *) echo "::error::Target is not allowlisted"; exit 1 ;;
+          esac
+          {
+            printf '%s\n' '## Structured request accepted'
+            printf -- '- Operation: %s\n' "$OPERATION"
+            printf -- '- Target: %s\n' "$TARGET_REPO"
+            printf '%s\n' '- Execution: **not performed**'
+            printf '%s\n' '- Credentials: **none available**'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Accepted as a validated request only; no commands were dispatched."

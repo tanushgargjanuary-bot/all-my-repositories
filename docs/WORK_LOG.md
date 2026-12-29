@@ -149,3 +149,25 @@ locally; ruff clean across `src`, `tests`, `tools`. No live provider call was
 made. Hard sandbox, production identity and distributed coordination remain
 absent and are recorded as such.
 
+
+
+## 2026-12-16 — Main-only portfolio publication guard
+
+- Added a regression test requiring both portfolio-sync jobs to run only from `main`.
+- Added the same main-ref guard to discovery and publication. This prevents manual dispatch from a feature branch from publishing unrelated changes into a PR targeting `main`.
+- The guard assertions passed against the updated YAML job structure. No GitHub Actions run was observable for the connector-created commits, so full CI verification remains pending.
+
+## 2026-12-16 — Remove orphaned ULTRON Rust workspace from Hub
+
+- Removed 74 tracked Rust source, manifest and test files across eight duplicated ULTRON crate directories, including both files under `crates/ultron-cdp`.
+- The deleted files were a copied Rust workspace, not active Hub application components. The canonical Rust source remains in `tanushgargjanuary-bot/ultron`; no ULTRON repository files were deleted.
+- Updated the historical Landlock task note to state that its old Hub paths are no longer current and that the canonical Rust source is in the ULTRON repository.
+- No application database, registry, task state, audit data, secrets or external resources were modified.
+- Verification boundary: GitHub's PR changed-file list confirms the CDP paths are deleted. The earlier PR CI run only performed YAML/TOML validation; continuity and relevant Hub tests must run against the corrected exact head. No local test run is claimed.
+
+## 2026-12-20 — Synapse v0.1 engine & fleet-reconcile
+
+- Added `schemas/synapse-context-packet.schema.json` (`synapse.context_packet.v1`), `src/odp_core/synapse/{__init__,adapters,store,packet}.py`, and `src/odp_core/portfolio_manifest.py`.
+- Wired `synapse-import`, `synapse-search`, `synapse-export`, `synapse-stats`, and `fleet-reconcile` into `src/odp_core/cli.py`.
+- Wrapped `SynapseStore._connect()` in a `@contextmanager` closing SQLite handles cleanly on Windows and Linux.
+- Added `tests/test_synapse.py` and `tests/test_portfolio_manifest.py` (8/8 passing locally with zero `ResourceWarning`s).

@@ -1,0 +1,17 @@
+schema_version: 1
+repository:
+  full_name: owner/repository
+  default_branch: main
+tier: D
+topology: single_repo
+lifecycle_state: parked
+autonomy_level: 0
+verification_regime: basic
+data_classification: INTERNAL
+runner_profile: none
+monthly_budget_inr: 0
+protected_paths:
+  - .github/workflows/**
+  - policies/**
+tier0_allowlist: []
+notes: Replace every example value with reviewed repository evidence.

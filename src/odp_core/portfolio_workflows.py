@@ -16,6 +16,7 @@ from pathlib import PurePosixPath
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from ._db import connect_store
 from .errors import WorkflowFailure
 from .redaction import redact
 
@@ -126,13 +127,7 @@ class PortfolioWorkflowStore:
                 raise WorkflowError("workflow database migration failed")
 
     def _connect(self):
-        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys=ON")
-        db.execute("PRAGMA busy_timeout=10000")
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("PRAGMA synchronous=FULL")
-        return db
+        return connect_store(self.path)
 
     def _audit(self, db: sqlite3.Connection, event: Mapping[str, Any], now: datetime | None = None):
         body = {"at": _now(now), **dict(event)}
@@ -672,6 +667,21 @@ IMPORTANT_FILES = (
 )
 
 
+_MISSING = object()
+
+
+def _safe_read(read_file: Callable[[str], str], path: str):
+    """Read one file, turning a per-file failure into a sentinel.
+
+    A single unreadable file must not abort the whole inspection, which is what
+    happened when the reads were serial and an exception propagated.
+    """
+    try:
+        return read_file(path)
+    except Exception:
+        return False
+
+
 def inspect_repository_tree(tree: Iterable[Mapping[str, Any]],
                             read_file: Callable[[str], str], *,
                             revision: str, max_entries: int = MAX_TREE_ENTRIES,
@@ -714,11 +724,30 @@ def inspect_repository_tree(tree: Iterable[Mapping[str, Any]],
             selected.append(item)
     selected.sort(key=lambda x: (x["path"] not in IMPORTANT_FILES, x["path"]))
     facts, total = {}, 0
+    # Fetch selected file bodies concurrently. ``read_file`` is a network call
+    # (~1 round-trip each), so 8 manifests sequentially cost 8 waits in a row.
+    # The budget checks below stay in the serial merge so the byte accounting is
+    # unchanged and remains deterministic.
+    contents: dict[str, Any] = {}
+    fetch_targets = [it for it in selected
+                     if it["size"] <= max_file_bytes
+                     and it["size"] <= max_total_bytes]
+    if len(fetch_targets) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(8, len(fetch_targets))) as pool:
+            fetched = pool.map(lambda it: (it["path"], _safe_read(read_file, it["path"])),
+                               fetch_targets)
+            contents = dict(fetched)
     for item in selected:
         if item["size"] > max_file_bytes or total + item["size"] > max_total_bytes:
             skipped.append("content budget exceeded: " + item["path"])
             continue
-        content = read_file(item["path"])
+        content = contents.get(item["path"], _MISSING)
+        if content is _MISSING:
+            content = read_file(item["path"])
+        if content is False:
+            skipped.append("unreadable file: " + item["path"])
+            continue
         if not isinstance(content, str):
             skipped.append("non-text file: " + item["path"])
             continue

@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from ._db import connect_store
 
 
 def _time(value: datetime) -> str:
@@ -29,14 +29,7 @@ class ResourceRegistry:
         self._init_db()
 
     def _connect(self):
-        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys=ON")
-        db.execute("PRAGMA busy_timeout=10000")
-        if self.path != ":memory:":
-            db.execute("PRAGMA journal_mode=WAL")
-            db.execute("PRAGMA synchronous=FULL")
-        return db
+        return connect_store(self.path)
 
     def _init_db(self):
         with closing(self._connect()) as db:

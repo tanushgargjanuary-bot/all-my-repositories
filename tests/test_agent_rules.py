@@ -10,8 +10,10 @@ The distinction that matters:
 * A rule that only exists in prose gets ignored. Anything worth a rule is worth
   a check.
 """
+import ast
 import pathlib
 import re
+import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -130,6 +132,160 @@ class AmbiguousInstructionTests(unittest.TestCase):
         self.assertIn("scope-of-conversation", text)
 
 
+class NoEnvironmentDependentVerdictsTests(unittest.TestCase):
+    """2026-12-26: the same commit gave different verdicts per machine.
+
+    See docs/AGENT_MISTAKE_LOG.md ("Environment-dependent verdicts") and
+    AGENTS.md ("Testing discipline"). The class of failure: a test's
+    pass/skip/error outcome decided by what happens to be installed on the
+    host — undeclared dependencies, unguarded optional imports, and bare
+    skips that hide the missing capability. These checks make it
+    impossible to reintroduce by accident.
+    """
+
+    IMPORT_ALIASES = {"yaml": "pyyaml", "rpds": "rpds-py"}
+
+    def _test_files(self):
+        return (sorted((ROOT / "tests").glob("test_*.py"))
+                + sorted((ROOT / "python" / "ultron_workers" / "tests").glob("test_*.py")))
+
+    def _first_party_modules(self):
+        names = set()
+        for base in (ROOT / "src", ROOT / "python"):
+            if base.is_dir():
+                names.update(p.name for p in base.iterdir() if p.is_dir())
+        for base in (ROOT / "tools", ROOT / "tests",
+                     ROOT / "python" / "ultron_workers" / "tests"):
+            if base.is_dir():
+                names.update(p.stem for p in base.glob("*.py"))
+        return names
+
+    def _declared_dists(self, text):
+        dists = set()
+        for line in text.splitlines():
+            if not line or line[0] in "# \t":
+                continue
+            name = re.split(r"[<>=!~\[]", line.split("\\")[0].strip())[0]
+            dists.add(name.strip().lower().replace("_", "-"))
+        return dists
+
+    def _imports(self, tree, guarded=False):
+        """Yield (top_level_module, guarded, lineno) for every import.
+
+        Guarded means inside a Try body or handler — the one allowed way to
+        import something that is not declared.
+        """
+        if isinstance(tree, ast.Try):
+            for child in tree.body:
+                yield from self._imports(child, True)
+            for handler in tree.handlers:
+                yield from self._imports(handler, True)
+            for child in tree.orelse + tree.finalbody:
+                yield from self._imports(child, guarded)
+            return
+        if isinstance(tree, ast.Import):
+            for alias in tree.names:
+                yield alias.name.split(".")[0], guarded, tree.lineno
+            return
+        if isinstance(tree, ast.ImportFrom):
+            if tree.level == 0 and tree.module:
+                yield tree.module.split(".")[0], guarded, tree.lineno
+            return
+        for child in ast.iter_child_nodes(tree):
+            yield from self._imports(child, guarded)
+
+    def _allowed_import_names(self, declared_dists):
+        names = set(declared_dists)
+        names.update(d.replace("-", "_") for d in declared_dists)
+        names.update(self.IMPORT_ALIASES)
+        return names
+
+    def test_every_skip_carries_a_reason(self):
+        violations = []
+        for path in self._test_files():
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                if isinstance(func, ast.Attribute):
+                    name = func.attr
+                elif isinstance(func, ast.Name):
+                    name = func.id
+                else:
+                    continue
+                if name not in {"skipUnless", "skipIf", "skipTest", "SkipTest"}:
+                    continue
+                reason = None
+                if name in {"skipUnless", "skipIf"} and len(node.args) >= 2:
+                    reason = node.args[1]
+                elif node.args:
+                    reason = node.args[0]
+                else:
+                    for kw in node.keywords:
+                        if kw.arg in {"reason", "msg"}:
+                            reason = kw.value
+                ok = isinstance(reason, ast.JoinedStr) or (
+                    isinstance(reason, ast.Constant)
+                    and isinstance(reason.value, str) and reason.value.strip())
+                if not ok:
+                    violations.append(
+                        f"{path.relative_to(ROOT)}:{node.lineno}: {name} without a reason")
+        self.assertEqual(violations, [],
+                         "bare skips hide the missing capability:\n"
+                         + "\n".join(violations))
+
+    def test_every_third_party_test_import_is_declared(self):
+        declared = self._declared_dists(
+            (ROOT / "requirements-dev.txt").read_text(encoding="utf-8"))
+        allowed = self._allowed_import_names(declared)
+        first_party = self._first_party_modules()
+        violations = []
+        for path in self._test_files():
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for module, guarded, lineno in self._imports(tree):
+                if guarded or module in sys.stdlib_module_names:
+                    continue
+                if module in first_party or module in allowed:
+                    continue
+                violations.append(
+                    f"{path.relative_to(ROOT)}:{lineno}: imports '{module}' "
+                    "but it is not declared in requirements-dev.txt")
+        self.assertEqual(violations, [],
+                         "undeclared test dependencies:\n" + "\n".join(violations))
+
+    def test_every_unguarded_src_import_is_declared_in_pyproject(self):
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        match = re.search(r"(?m)^dependencies\s*=\s*\[(.*?)\]", pyproject, re.DOTALL)
+        self.assertIsNotNone(match, "pyproject.toml must declare [project] dependencies")
+        declared = set()
+        for raw in re.findall(r'"([^"]+)"', match.group(1)):
+            dist = re.split(r"[<>=!~\[]", raw)[0].strip().lower().replace("_", "-")
+            declared.add(dist)
+        allowed = self._allowed_import_names(declared)
+        first_party = self._first_party_modules()
+        violations = []
+        for path in sorted((ROOT / "src").rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for module, guarded, lineno in self._imports(tree):
+                if guarded or module in sys.stdlib_module_names or module in first_party:
+                    continue
+                if module not in allowed:
+                    violations.append(
+                        f"{path.relative_to(ROOT)}:{lineno}: imports '{module}' "
+                        "but it is not in pyproject dependencies (declare it or guard it)")
+        self.assertEqual(violations, [],
+                         "undeclared runtime imports:\n" + "\n".join(violations))
+
+    def test_the_testing_discipline_is_documented(self):
+        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8").lower()
+        self.assertIn("no environment-dependent verdicts", agents,
+                      "the testing-discipline rule was removed from AGENTS.md; "
+                      "see docs/AGENT_MISTAKE_LOG.md before touching it")
+        log = (ROOT / "docs" / "AGENT_MISTAKE_LOG.md").read_text(encoding="utf-8")
+        self.assertIn("Environment-dependent verdicts", log)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -178,3 +334,91 @@ class RepoVettingDocTests(unittest.TestCase):
             self.assertIn(section, text)
         self.assertIn("AGPL", text)
         self.assertIn("not a paper", text.lower())
+
+
+class Phase1ExecutionOverrideTests(unittest.TestCase):
+    """2026-12-05: Phase 1 needs to compile, test, and use fixture policies.
+
+    The audit-phase rules ("only main", "never execute code", "don't modify
+    policies") halted the build. AGENTS.md now has a Phase 1 Execution Override.
+    These checks pin the *boundary* of that override, because an override that
+    is only prose will widen on its own.
+
+    What is pinned:
+
+    * the override section exists and names the feature branch;
+    * the shipped policy bundle is NOT modified by tests — the vacuous-gate-4
+      finding must be fixed with a fixture, never by editing ultron-base.cedar;
+    * no production code path can reach a test fixture policy.
+    """
+
+    AGENTS = ROOT / "AGENTS.md"
+    SHIPPED_POLICY = ROOT / "policy" / "ultron-base.cedar"
+
+    def test_the_override_section_exists(self):
+        text = self.AGENTS.read_text(encoding="utf-8")
+        self.assertIn("## Phase 1 Execution Override", text,
+                      "The Phase 1 Execution Override section was removed. Without it "
+                      "agents halt on the audit-phase main-branch rule.")
+        self.assertIn("arena/f980ec06-all-my-repositories", text,
+                      "The override must name the authorised feature branch explicitly.")
+
+    def test_the_override_authorises_building_and_testing(self):
+        text = self.AGENTS.read_text(encoding="utf-8")
+        for phrase in ("cargo build", "cargo test"):
+            self.assertIn(phrase, text,
+                          f"The override no longer authorises `{phrase}`.")
+
+    def test_the_override_still_forbids_editing_the_shipped_policy(self):
+        """The one place the override is restricted, and the reason it exists.
+
+        Making a test pass by editing the artifact under test is the failure
+        mode docs/AGENT_MISTAKE_LOG.md records. The override authorises a
+        *fixture* bundle, never this file.
+        """
+        text = self.AGENTS.read_text(encoding="utf-8")
+        self.assertIn("Not authorised", text,
+                      "The override lost its boundary. It must authorise fixture "
+                      "policies while refusing edits to the shipped bundle.")
+        self.assertIn("policy/ultron-base.cedar", text,
+                      "The override must name policy/ultron-base.cedar as off-limits.")
+
+    def test_the_shipped_policy_is_byte_stable(self):
+        """Pin the shipped bundle so a change cannot land quietly.
+
+        The digest has changed once, deliberately: on 2026-12-05 the owner
+        authorised adding a `file.write` permit under /home/ for user-typed
+        provenance, because gate 4 was vacuous without it (the deny came from
+        the absence of a permit, not from the remote-content forbid).
+
+        This assertion is what forces any *future* change to be a deliberate,
+        reviewed act with the digest updated in the same commit, rather than a
+        drive-by "temporary permit" to make a test pass.
+        """
+        import hashlib
+        digest = hashlib.sha256(self.SHIPPED_POLICY.read_bytes()).hexdigest()
+        self.assertEqual(
+            digest,
+            "f284a8a3f2e5638b794fa4988a785a58c273f8bfb90af8d145147dcf96d7073d",
+            "policy/ultron-base.cedar changed. If this is a deliberate policy "
+            "amendment (blueprint §4.3/§7), update this digest in the same commit "
+            "and say so. If it was to make a test pass, revert it and use a "
+            "fixture bundle instead -- see the Phase 1 Execution Override in "
+            "AGENTS.md.",
+        )
+
+    def test_no_production_code_reaches_a_test_fixture_policy(self):
+        """A fixture that production can load is not a fixture."""
+        offenders = []
+        for path in (ROOT / "crates").rglob("*.rs"):
+            # Tests may use fixtures; the library may not.
+            if "/tests/" in path.as_posix() or path.name.endswith("_test.rs"):
+                continue
+            source = path.read_text(encoding="utf-8", errors="replace")
+            if "fixture" in source.lower() and ".cedar" in source:
+                offenders.append(path.as_posix())
+        self.assertEqual(
+            offenders, [],
+            "Production code references a fixture policy. Fixtures must be loaded "
+            "only from test code: " + ", ".join(offenders),
+        )

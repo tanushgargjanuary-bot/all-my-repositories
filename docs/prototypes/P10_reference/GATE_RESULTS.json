@@ -1,0 +1,74 @@
+[
+  {
+    "gate": "1",
+    "name": "stdin echo spine",
+    "result": "PASS",
+    "detail": "50/50 echoed through a real worker subprocess",
+    "timing": "NOT RUN \u2014 p99<=50ms is a Rust ring criterion; python-pipe p50 0.19 ms p99 0.35 ms is NOT that number"
+  },
+  {
+    "gate": "2",
+    "name": "result -> SQLite, monotonic causal_seq",
+    "result": "PASS",
+    "detail": "200/200 rows, monotonic=True, gaps_allowed=True, errors=[]"
+  },
+  {
+    "gate": "3",
+    "name": "worker kill -> restart < 200 ms, DAG FAILED",
+    "result": "PASS",
+    "detail": "restart 19.2 ms (<200), new pid 6314 != 6313, node=FAILED, downstream=BLOCKED_BY_a, zombies=0, death observed after 5 ms"
+  },
+  {
+    "gate": "4",
+    "name": "provenance remote-content cannot write",
+    "result": "PASS",
+    "detail": "denied=DENIAL_POLICY_REMOTE_CONTENT_WRITE, recorded=1 denial row(s), control write allowed=ALLOW, state at denial={}, no partial effect=True"
+  },
+  {
+    "gate": "5",
+    "name": "stale nonce denied (session-scoped)",
+    "result": "PASS",
+    "detail": "first=dict, replay=DENIAL_PROOF_STALE_NONCE, after-restart=DENIAL_PROOF_STALE_NONCE"
+  },
+  {
+    "gate": "6",
+    "name": "effect pre_state_hash mismatch -> deny, no effect",
+    "result": "PASS",
+    "detail": "denied=DENIAL_EFFECT_PRE_HASH_MISMATCH, file_written=False (must be False), recorded=1 row(s)"
+  },
+  {
+    "gate": "7",
+    "name": "100 SIGKILLs, no fd/zombie leak",
+    "result": "PASS",
+    "detail": "100 kills+restarts, fd 17 -> 17 (delta 0, <=2 allowed), zombies seen 0, at end 0"
+  },
+  {
+    "gate": "8",
+    "name": "workers spawn inside Landlock",
+    "result": "NOT RUN",
+    "detail": "no sandbox in the reference impl (plain subprocess); real impl = TASKS/010, needs kernel 6.7+ (this host: ABI 2)"
+  },
+  {
+    "gate": "9",
+    "name": "heartbeat timeout kills and reaps SIGSTOP'd worker",
+    "result": "PASS",
+    "detail": "detected after 801 ms (timeout 800 ms), /proc entry after kill: None (None = gone), zombies=0"
+  },
+  {
+    "gate": "10",
+    "name": "canonical serialisation parity (Rust vs Python)",
+    "result": "NOT RUN",
+    "detail": "parity needs a Rust dump; matrix built with 405 variants, 405 unique digests, absent-vs-empty differs=True. Real impl = TASKS/006b, needs cargo.",
+    "self_check": {
+      "variants": 405,
+      "unique": 405,
+      "f2_absent_vs_empty": true
+    }
+  },
+  {
+    "gate": "15",
+    "name": "crypto-shred schema shape",
+    "result": "PASS",
+    "detail": "(a) keyring cols True, (b) crypto_key_id True, (c) CHECK admits PURGED True (insert accepted=True), (d) ciphertext BLOB NOT NULL True (type=BLOB, notnull=1)"
+  }
+]

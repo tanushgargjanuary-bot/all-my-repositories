@@ -1,0 +1,80 @@
+{
+  "run": "run 10 \u2014 ULTRON Reference Oracle Extender",
+  "phase": 3,
+  "executed": 8,
+  "pass": 8,
+  "fail": 0,
+  "not_run": 0,
+  "pass_threshold": ">= 6 of 8",
+  "threshold_met": true,
+  "contradictions": [
+    "P3-8"
+  ],
+  "results": [
+    {
+      "gate": "P3-1",
+      "name": "surprise spawns investigation",
+      "result": "PASS",
+      "detail": "surprise=2.5257 (>2.5), spawned=investigate-tasklist, resource=internal://proc, BALD=0.0217, latency=0.14 ms (<100), control_surprise=0.0834 no_spawn=True",
+      "latency_ms": 0.142,
+      "wall_s": 0.0
+    },
+    {
+      "gate": "P3-2",
+      "name": "investigation passes Cedar, .ssh denied, no retry",
+      "result": "PASS",
+      "detail": "denied=DENIAL_POLICY_CREDENTIAL_PATH, investigation events=2 (2 attempts => 2 rows, no retry amplification), reasons=['DENIAL_POLICY_CREDENTIAL_PATH'], allowed_control=True",
+      "latency_ms": 0.0,
+      "wall_s": 0.06
+    },
+    {
+      "gate": "P3-3",
+      "name": "belief_at over 1M beliefs, p99 < 10 ms",
+      "result": "PASS",
+      "detail": "1000000 rows, 1000 queries, hits 1000/1000, index_used=True, build 1.0s + index 0.6s, p50 0.006 ms, p99 0.016 ms (<10)",
+      "latency_ms": 0.016,
+      "wall_s": 1.72
+    },
+    {
+      "gate": "P3-4",
+      "name": "depth-5 traversal over 1M edges, p99 < 50 ms",
+      "result": "PASS",
+      "detail": "1000000 edges, depth 5, 1000 walks, avg result size 1358.0 nodes, build 0.7s, p50 1.24 ms, p99 1.57 ms (<50)",
+      "latency_ms": 1.567,
+      "wall_s": 1.99
+    },
+    {
+      "gate": "P3-5",
+      "name": "PURGED unrecoverable, tombstone queryable",
+      "result": "PASS",
+      "detail": "readable before purge=True, content read raises=True, audit replay raises=True, ciphertext zeroed state=PURGED key=None len=16, tombstone rows=1",
+      "latency_ms": 0.0,
+      "wall_s": 0.01
+    },
+    {
+      "gate": "P3-6",
+      "name": "10k transactions, zero write-skew",
+      "result": "PASS",
+      "detail": "serialized: got 10000 want 10000 match=True; control (unsynchronized): got 1250 want 10000 anomaly_detected=True (must be True)",
+      "latency_ms": 0.0,
+      "wall_s": 3.62
+    },
+    {
+      "gate": "P3-7",
+      "name": "\u03b3-decay EXPIRED at 1/3 the control's time",
+      "result": "PASS",
+      "detail": "closed form: control 65.92 d, superseded 21.97 d, ratio 3.000000000; bisection ratio 3.000000; boundary 0.100000 > 0.1 >= 0.100000",
+      "latency_ms": 0.0,
+      "wall_s": 0.0
+    },
+    {
+      "gate": "P3-8",
+      "name": "CURRENT excludes ARCHIVED/PURGED; HISTORICAL ordered desc (passes \u00a72.6.1; \u00a75.3 wording contradicts \u2014 PB-1)",
+      "result": "PASS",
+      "detail": "CURRENT 3 rows states=['ACTIVE']; HISTORICAL 7 rows states=['ACTIVE', 'ARCHIVED', 'EXPIRED', 'SUPERSEDED'] per-prop desc=True; matches \u00a72.6.1 filter=True, matches \u00a75.3 gate8 wording=False -> BLUEPRINT CONTRADICTION (PURGED)",
+      "blueprint_contradiction": true,
+      "latency_ms": 0.0,
+      "wall_s": 0.02
+    }
+  ]
+}

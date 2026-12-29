@@ -13,7 +13,7 @@ from .config import Settings
 from .diagnostics import configure_logging, log_event
 from .discovery_adapters import GitHubDiscoveryAdapter, LocalFilesystemDiscoveryAdapter
 from .errors import ODPError, ProviderError
-from .github_discovery import GitHubReadOnlyClient
+from .github_discovery import GitHubReadOnlyClient, ResponseCache, BlobCache
 from .github_writes import GitHubPullRequestAdapter
 from .operations import (create_backup, health_check, restore_backup,
                          verify_backup, consistency_check, resolve_interrupted_action)
@@ -74,6 +74,10 @@ def build_parser() -> argparse.ArgumentParser:
     github.add_argument("--max-pages", type=int, default=10)
     github.add_argument("--timeout", type=int, default=10)
     github.add_argument("--history-db", help="separate SQLite database for durable scan history")
+    github.add_argument("--jobs", type=int, default=4,
+                        help="concurrent page fetches (1 = serial; max 8)")
+    github.add_argument("--no-cache", action="store_true",
+                        help="disable the ETag response cache for this run")
 
     history = commands.add_parser("scan-history", help="show recent portfolio discovery runs")
     history.add_argument("--db", required=True, help="workflow SQLite database")
@@ -94,6 +98,8 @@ def build_parser() -> argparse.ArgumentParser:
     inspect.add_argument("--max-entries", type=int, default=5000)
     inspect.add_argument("--max-file-bytes", type=int, default=256000)
     inspect.add_argument("--max-total-bytes", type=int, default=2000000)
+    inspect.add_argument("--no-cache", action="store_true",
+                         help="disable the ETag response cache for this run")
 
     listing = commands.add_parser("repos-list", help="list repositories in the local portfolio registry")
     listing.add_argument("--db", required=True)
@@ -255,6 +261,31 @@ def build_parser() -> argparse.ArgumentParser:
     snap = commands.add_parser("export-snapshot", help="export a secret-free JSON portfolio snapshot for AI agents")
     snap.add_argument("--db", default="registry/registry.sqlite3")
     snap.add_argument("--out", default="registry/portfolio_snapshot.json")
+    syn_imp = commands.add_parser("synapse-import", help="import an authorized AI chat export (ChatGPT/Claude JSON or ZIP, JSONL, Markdown) into Synapse SQLite")
+    syn_imp.add_argument("--db", default="var/synapse.sqlite3")
+    syn_imp.add_argument("--input", required=True)
+    syn_srch = commands.add_parser("synapse-search", help="search preserved Synapse conversation records")
+    syn_srch.add_argument("--db", default="var/synapse.sqlite3")
+    syn_srch.add_argument("--query", required=True)
+    syn_srch.add_argument("--adapter")
+    syn_srch.add_argument("--role")
+    syn_srch.add_argument("--limit", type=int, default=20)
+    syn_exp = commands.add_parser("synapse-export", help="export a redacted, provenance-cited synapse.context_packet.v1 packet")
+    syn_exp.add_argument("--db", default="var/synapse.sqlite3")
+    syn_exp.add_argument("--query", required=True)
+    syn_exp.add_argument("--budget", type=int, default=2000)
+    syn_exp.add_argument("--limit", type=int, default=12)
+    syn_exp.add_argument("--adapter")
+    syn_exp.add_argument("--role")
+    syn_exp.add_argument("--format", choices=("json", "markdown"), default="json")
+    syn_exp.add_argument("--output")
+    syn_exp.add_argument("--no-redact", action="store_true")
+    syn_stat = commands.add_parser("synapse-stats", help="show Synapse local store counts and FTS5 status")
+    syn_stat.add_argument("--db", default="var/synapse.sqlite3")
+    reconcile = commands.add_parser("fleet-reconcile", help="reconcile repos.toml against org.yaml tier targets and per-repo manifests")
+    reconcile.add_argument("--repos", default="repos.toml")
+    reconcile.add_argument("--org", default="org.yaml")
+    reconcile.add_argument("--manifests", default="repos")
     return parser
 
 
@@ -276,12 +307,39 @@ def _discover_local(args) -> int:
     return 3 if batch.partial else 0
 
 
+def _response_cache(args, suffix: str = ".http-cache.sqlite3") -> ResponseCache | None:
+    """Build the ETag cache used by GitHub discovery.
+
+    Kept next to the registry database so a warm run is fast and spends no API
+    quota on unchanged pages. ``--no-cache`` disables it entirely.
+    """
+    if getattr(args, "no_cache", False):
+        return None
+    base = Path(args.db).expanduser().resolve(strict=False)
+    return ResponseCache(path=str(base) + suffix)
+
+
+def _blob_cache(args) -> BlobCache | None:
+    """Content-addressed blob cache for repository inspection.
+
+    Git blobs are immutable, so a tree SHA seen before needs no HTTP request.
+    ``--no-cache`` disables it.
+    """
+    if getattr(args, "no_cache", False):
+        return None
+    base = Path(args.db).expanduser().resolve(strict=False)
+    return BlobCache(path=str(base) + ".blob-cache.sqlite3")
+
+
 def _discover_github(args) -> int:
     token = os.environ.get(args.token_env, "")
     if not token.strip():
         raise ValueError(f"required token environment variable is not set: {args.token_env}")
+    cache = _response_cache(args)
     client = GitHubReadOnlyClient(
-        token, set(args.allow) if args.allow else None, max_pages=args.max_pages, timeout=args.timeout
+        token, set(args.allow) if args.allow else None, max_pages=args.max_pages,
+        timeout=args.timeout, cache=cache,
+        max_workers=getattr(args, "jobs", 4) or 4,
     )
     history_path = Path(args.history_db) if args.history_db else Path(str(args.db) + ".workflow.sqlite3")
     if Path(args.db).expanduser().resolve() == history_path.expanduser().resolve():
@@ -356,7 +414,9 @@ def _inspect_github(args) -> int:
         or any(char not in "0123456789abcdefABCDEF" for char in revision)
     ):
         raise ValueError("--revision must be a full immutable Git commit SHA")
-    client = GitHubReadOnlyClient(token, {full_name}, timeout=args.timeout)
+    client = GitHubReadOnlyClient(token, {full_name}, timeout=args.timeout,
+                                   cache=_response_cache(args),
+                                   blob_cache=_blob_cache(args))
     if revision is None:
         branch = metadata.get("default_branch")
         if not isinstance(branch, str) or not branch:
@@ -838,6 +898,50 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "export-snapshot":
             from odp_core.repo_analyzer import export_portfolio_snapshot
             print(json.dumps(export_portfolio_snapshot(args.db, args.out), indent=2))
+            return 0
+        if args.command == "synapse-import":
+            from odp_core.synapse import SynapseStore, import_payload
+            source, convs, msgs = import_payload(args.input)
+            result = SynapseStore(args.db).ingest(source, convs, msgs)
+            print(json.dumps(result, indent=2))
+            return 0
+        if args.command == "synapse-search":
+            from odp_core.synapse import SynapseStore
+            hits = SynapseStore(args.db).search(
+                args.query, adapter=args.adapter, role=args.role, limit=args.limit
+            )
+            print(json.dumps({"query": args.query, "count": len(hits), "hits": hits}, indent=2))
+            return 0
+        if args.command == "synapse-export":
+            from odp_core.synapse import SynapseStore, build_context_packet, render_packet_markdown
+            packet = build_context_packet(
+                SynapseStore(args.db),
+                args.query,
+                token_budget=args.budget,
+                limit=args.limit,
+                adapter=args.adapter,
+                role=args.role,
+                redact_secrets=not args.no_redact,
+            )
+            rendered = (
+                render_packet_markdown(packet)
+                if args.format == "markdown"
+                else json.dumps(packet, indent=2) + "\n"
+            )
+            if args.output:
+                out_path = Path(args.output)
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(rendered, encoding="utf-8")
+            else:
+                print(rendered, end="")
+            return 0
+        if args.command == "synapse-stats":
+            from odp_core.synapse import SynapseStore
+            print(json.dumps(SynapseStore(args.db).stats(), indent=2))
+            return 0
+        if args.command == "fleet-reconcile":
+            from odp_core.portfolio_manifest import reconcile_portfolio
+            print(json.dumps(reconcile_portfolio(args.repos, args.org, args.manifests), indent=2))
             return 0
     except (ODPError, ValueError, FileExistsError, OSError) as exc:
         # Single CLI boundary. ValueError covers caller-input validation across

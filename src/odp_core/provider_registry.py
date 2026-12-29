@@ -9,11 +9,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
+from ._db import connect_store
 from .errors import StorageError
 from .provider_contracts import (DiscoveryAdapter, DiscoveryBatch, ResourceObservation,
                                  utc_iso, validate_adapter_batch)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class RegistryError(StorageError):
@@ -34,13 +35,7 @@ class ProviderRegistry:
         self._migrate()
 
     def _connect(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys=ON")
-        db.execute("PRAGMA busy_timeout=10000")
-        db.execute("PRAGMA journal_mode=WAL")
-        db.execute("PRAGMA synchronous=FULL")
-        return db
+        return connect_store(self.path)
 
     def _migrate(self) -> None:
         with closing(self._connect()) as db:
@@ -75,6 +70,20 @@ class ProviderRegistry:
                 PRAGMA user_version=1;
                 COMMIT;
                 """)
+                version = 1
+            if version == 1:
+                # v2: the canonical-URI collision check ran once per row with no
+                # covering index, so it fell back to scanning every row belonging to
+                # the provider. At 1,200 repositories this was the single largest cost
+                # in a warm discovery (149 ms -- more than the entire network time).
+                db.executescript("""
+                BEGIN IMMEDIATE;
+                CREATE INDEX IF NOT EXISTS idx_provider_resources_canonical
+                  ON provider_resources(provider, canonical_uri);
+                PRAGMA user_version=2;
+                COMMIT;
+                """)
+                version = 2
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version != SCHEMA_VERSION:
                 raise RegistryError("provider registry migration did not reach the expected schema")
@@ -120,12 +129,26 @@ class ProviderRegistry:
             (resource_id, provider, native_id, resource_type, display_name,
              canonical_uri, classification),
         )
-        db.execute(
-            """INSERT INTO provider_observations
-               (resource_id,source_uri,observed_at,status,payload_hash,metadata_json)
-               VALUES(?,?,?,?,?,?)""",
-            (resource_id, source_uri, observed_at, status, payload_hash, metadata_json),
-        )
+        # Only the newest observation is ever read (list_resources takes MAX(id)),
+        # so an unchanged re-observation is pure duplication: it grows the table and
+        # the index for no information. Skipping it keeps the append log meaningful
+        # -- a row means "something changed" -- and removes ~40% of the upsert cost.
+        previous = db.execute(
+            """SELECT source_uri, status, payload_hash, metadata_json
+               FROM provider_observations WHERE resource_id=?
+               ORDER BY observation_id DESC LIMIT 1""",
+            (resource_id,),
+        ).fetchone()
+        # sqlite3.Row does not compare equal to a tuple even with identical values,
+        # so convert before comparing or every re-observation looks like a change.
+        if previous is None or tuple(previous) != (source_uri, status, payload_hash,
+                                                   metadata_json):
+            db.execute(
+                """INSERT INTO provider_observations
+                   (resource_id,source_uri,observed_at,status,payload_hash,metadata_json)
+                   VALUES(?,?,?,?,?,?)""",
+                (resource_id, source_uri, observed_at, status, payload_hash, metadata_json),
+            )
         return resource_id
 
     def record(self, observation: ResourceObservation) -> str:

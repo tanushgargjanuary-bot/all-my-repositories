@@ -4,6 +4,16 @@
 
 Tests are the minimum evidence that code behaves as expected under the tested conditions. They do not prove production readiness or live provider compatibility.
 
+## Install development tools
+
+After activating the virtual environment and installing the package, install the pinned test and CI tools:
+
+```bash
+python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.txt
+```
+
+This installs the exact versions and verifies their published file hashes. PyYAML is a development dependency used by workflow validation and tests; it is not a runtime dependency of the package.
+
 ## Local test command
 
 ```bash

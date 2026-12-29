@@ -1,0 +1,122 @@
+
+name: Repo Lifecycle
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [absorb, graduate]
+        required: true
+      source_repo:
+        description: 'owner/repo (e.g. tanushgargjanuary-bot/my-exp)'
+        required: true
+        type: string
+      target_repo:
+        description: 'owner/repo (e.g. tanushgargjanuary-bot/ultron)'
+        required: true
+        type: string
+      project_name:
+        description: 'Folder under projects/ (absorb) or path to extract (graduate)'
+        required: true
+        type: string
+      dry_run:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  lifecycle:
+    runs-on: ubuntu-latest
+    environment: control-plane-prod
+    env:
+      GH_PAT: ${{ secrets.GH_PAT }}
+      ACTION: ${{ inputs.action }}
+      SOURCE_REPO: ${{ inputs.source_repo }}
+      TARGET_REPO: ${{ inputs.target_repo }}
+      PROJECT_NAME: ${{ inputs.project_name }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: Validate request and credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GH_PAT" || { echo "::error::Missing secret GH_PAT in environment control-plane-prod."; exit 1; }
+          case "$ACTION" in absorb|graduate) ;; *) echo "::error::Invalid action"; exit 1 ;; esac
+          for repo in "$SOURCE_REPO" "$TARGET_REPO"; do
+            if [[ ! "$repo" =~ ^tanushgargjanuary-bot/[A-Za-z0-9_.-]+$ ]]; then
+              echo "::error::Only repositories owned by tanushgargjanuary-bot are allowed."
+              exit 1
+            fi
+          done
+          python - "$PROJECT_NAME" <<'PY'
+          import sys
+          from pathlib import PurePosixPath
+          value = sys.argv[1]
+          path = PurePosixPath(value)
+          if not value or path.is_absolute() or any(part in ("", ".", "..") for part in path.parts) or "\\" in value or any(ord(ch) < 32 for ch in value):
+              raise SystemExit("Invalid project path: use a relative path without traversal or control characters.")
+          PY
+      - name: Absorb repo into Tier 2 monorepo (non-destructive)
+        if: inputs.action == 'absorb'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GH_TOKEN="$GH_PAT"
+          gh auth setup-git
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git clone "https://github.com/$TARGET_REPO.git" /tmp/target
+          cd /tmp/target
+          BRANCH="absorb/${PROJECT_NAME//\//-}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git switch -c "$BRANCH"
+          SRC_BRANCH="$(gh api "repos/$SOURCE_REPO" --jq '.default_branch')"
+          git subtree add --prefix="projects/$PROJECT_NAME" "https://github.com/$SOURCE_REPO.git" "$SRC_BRANCH"
+          git rm -rf --ignore-unmatch "projects/$PROJECT_NAME/.github" "projects/$PROJECT_NAME/.dependabot"
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(absorb): strip nested CI config from $PROJECT_NAME"
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "DRY RUN complete. Would push $BRANCH to $TARGET_REPO and open a draft PR."
+          else
+            git push -u origin "$BRANCH"
+            EXISTING="$(gh pr list -R "$TARGET_REPO" --head "$BRANCH" --state open --json url --jq '.[0].url')"
+            if [ -n "$EXISTING" ]; then
+              echo "PR already open: $EXISTING"
+            else
+              gh pr create -R "$TARGET_REPO" --draft --head "$BRANCH" \
+                --title "chore(absorb): import $SOURCE_REPO into projects/$PROJECT_NAME" \
+                --body "Non-destructive git subtree import. Review CI and the diff before merge. No source repository is deleted or archived."
+            fi
+          fi
+      - name: Graduate project folder to Tier 3 standalone repo
+        if: inputs.action == 'graduate'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install -q git-filter-repo
+          export GH_TOKEN="$GH_PAT"
+          gh auth setup-git
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git clone "https://github.com/$SOURCE_REPO.git" /tmp/src
+          cd /tmp/src
+          SUBPATH="$PROJECT_NAME"
+          if [ ! -d "$SUBPATH" ]; then
+            echo "::error::Directory $SUBPATH not found in $SOURCE_REPO"
+            exit 1
+          fi
+          if [ -f "$SUBPATH/Cargo.toml" ] && grep -qE 'workspace\s*=\s*true|path\s*=\s*"\.\.' "$SUBPATH/Cargo.toml"; then
+            echo "::error::$SUBPATH/Cargo.toml depends on parent workspace or ../ paths. Decouple before graduating."
+            exit 1
+          fi
+          git filter-repo --subdirectory-filter "$SUBPATH" --force
+          BRANCH="graduate-import-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "DRY RUN complete. Extracted $(git rev-list --count HEAD) commits from $SUBPATH."
+          else
+            git remote add target "https://github.com/$TARGET_REPO.git"
+            git push target "HEAD:refs/heads/$BRANCH"
+            echo "Pushed extracted history to $TARGET_REPO@$BRANCH. No existing ref was overwritten."
+          fi

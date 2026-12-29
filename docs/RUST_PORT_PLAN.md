@@ -201,3 +201,40 @@ Yes, and this is the part that decides whether the work is worth it at all:
 3. If no hot spot is pure and arithmetic, the answer is **no Rust**, and that is
    a good outcome: it saved a build pipeline, a fallback path and a whole class of
    "works on my machine" bugs.
+
+## 9. First pilot in this repository: the local inventory scan (2026-12-25)
+
+The owner asked for Rust only where it makes sense — the small fraction of
+code that does most of the repeated work — not a rewrite. Applying §1–§5 to
+*this* repo (not Ultron):
+
+- **Measured first:** the Python bounded inventory scan
+  (`odp_core.local_discovery`) took ~19 ms for this repository's 1,675
+  entries and `repo_analyzer` ~5 ms; the rest of the control plane is
+  network/SQLite/policy-bound. There is no CPU hot spot at this scale, and
+  this pilot does not pretend otherwise.
+- **Chosen slice:** that same inventory scan, because it is the one job
+  repeated over whole trees (every local project registration), it is pure
+  metadata in/out with a crisp contract, and a compiled walker is expected
+  to win on very large trees and slow filesystems — the case the Python
+  timing above cannot show. Expected gain on small trees: negligible, and
+  that is fine.
+- **Implemented:** `crates/odp-scanner/` — a std-only (zero-dependency,
+  offline-buildable) Rust binary emitting the Python scanner's exact
+  entries/warnings as JSON Lines. Python keeps its reference scanner,
+  validates the Rust output strictly (shape, types, root-relative paths,
+  duplicates, limits), and falls back to Python on any doubt, on
+  entry-limit partials (cut point is traversal-dependent), and on
+  non-UTF-8 names. `ODP_DISABLE_RUST_SCANNER=1` disables it;
+  `ODP_SCANNER_BIN` overrides discovery.
+- **Proof:** `tests/test_rust_scanner.py` covers the output validator and
+  the no-binary fallback without a toolchain, and full Rust/Python parity
+  when the binary exists. The CI `rust-scanner` job builds the crate and
+  runs those parity tests, so compilation is verified where a toolchain
+  exists. The authoring sandbox for this change had no `cargo`/`rustc`
+  and no route to one (see the status note at the top of this document),
+  so local parity remains *specified and CI-run*, not locally measured.
+- **Not done, deliberately:** no safety/policy/SQLite/GitHub logic was
+  ported, and the Python scanner was not deleted. Per §3–§5, expanding
+  beyond this one function requires a new profile showing a pure,
+  CPU-bound bottleneck — not enthusiasm.
