@@ -1,0 +1,85 @@
+diff --git a/scripts/ci-server-smoke.sh b/scripts/ci-server-smoke.sh
+index 31503c9..97806ed 100644
+--- a/scripts/ci-server-smoke.sh
++++ b/scripts/ci-server-smoke.sh
+@@ -27,6 +27,27 @@ cleanup() {
+ }
+ trap cleanup EXIT
+ 
++# Report which phase failed as a GitHub annotation: job logs are not always
++# downloadable, and this script exits 1 from a dozen different places.
++SMOKE_PHASE="setup"
++phase() { SMOKE_PHASE="$1"; echo "::notice title=smoke::phase $SMOKE_PHASE"; }
++on_error() {
++  local code=$?
++  echo "::error title=smoke::failed in phase ${SMOKE_PHASE} (exit ${code})"
++  if [[ -f "${WORK}/console.log" ]]; then
++    tail -n 40 "${WORK}/console.log" | head -n 12 | while IFS= read -r line; do
++      echo "::error title=console::${line}"
++    done
++  fi
++  if [[ -f "${WORK}/logs/latest.log" ]]; then
++    tail -n 40 "${WORK}/logs/latest.log" | head -n 12 | while IFS= read -r line; do
++      echo "::error title=latest::${line}"
++    done
++  fi
++  exit "${code}"
++}
++trap on_error ERR
++
+ download() {
+   local url="$1" output="$2"
+   echo "Downloading $(basename "$output")"
+@@ -34,10 +55,12 @@ download() {
+   test -s "$output"
+ }
+ 
++phase download-server
+ echo "Downloading PandaSpigot 1.8.8 build 226"
+ download "$SERVER_URL" "$WORK/server.jar"
+ echo "$SERVER_SHA256  $WORK/server.jar" | sha256sum --check -
+ 
++phase download-plugins
+ # Immutable, version-specific plugin artifacts. ProtocolLib 5.4.0 is the
+ # upstream release tested for Minecraft 1.8 and requires Java 17.
+ download "$PROTOCOLLIB_URL" "$PLUGINS/ProtocolLib.jar"
+@@ -50,6 +73,7 @@ download "https://cdn.modrinth.com/data/LJNGWSvH/versions/baDrVvfo/grimac-bukkit
+ download "https://github.com/DiscordSRV/DiscordSRV/releases/download/v1.30.5/DiscordSRV-Build-1.30.5.jar" "$PLUGINS/DiscordSRV.jar"
+ # Build spark 1.10.119 from its exact upstream source commit. Spigot's binary endpoint
+ # rejects unauthenticated CI downloads, and the historical bytesocks snapshot is no longer hosted.
++phase build-spark
+ git clone --filter=blob:none https://github.com/lucko/spark.git "$WORK/spark-src"
+ git -C "$WORK/spark-src" checkout --detach 368ba2fdcf38f256812d558ea81f62bd6f7a43cc
+ git clone --filter=blob:none https://github.com/lucko/bytesocks-java-client.git "$WORK/bytesocks-src"
+@@ -87,6 +111,7 @@ if ! unzip -p "$PLUGINS/spark.jar" plugin.yml | grep -Fqx 'version: 1.10.119'; t
+   exit 1
+ fi
+ 
++phase assemble-server
+ if [[ ! -f "$ROOT/artifacts/FairPlayRetention.jar" ]]; then
+   echo "Missing downloaded FairPlayRetention CI artifact." >&2
+   exit 1
+@@ -100,6 +125,7 @@ sed -i 's/^online-mode=.*/online-mode=false/' "$WORK/server.properties"
+ printf 'eula=true\n' > "$WORK/eula.txt"
+ mkfifo "$WORK/console.in"
+ 
++phase boot
+ echo "Starting headless PandaSpigot (90-second readiness timeout)"
+ JAVA17_BIN="${JAVA_HOME_17_X64:-$JAVA_HOME}/bin/java"
+ (
+@@ -132,6 +158,7 @@ if [[ "$ready" -ne 1 ]]; then
+   exit 1
+ fi
+ 
++phase verify-plugins
+ LOG="$WORK/logs/latest.log"
+ echo "Server ready. Checking plugin load errors."
+ if grep -Eiq "Could not load .*plugins|Error occurred while enabling|Exception loading plugin|InvalidPluginException|UnsupportedClassVersionError|NoClassDefFoundError|Failed to load plugin" "$LOG"; then
+@@ -148,6 +175,7 @@ for plugin in ProtocolLib LuckPerms AuthMe SkinsRestorer ViaVersion GrimAC Disco
+   fi
+ done
+ 
++phase shutdown
+ printf 'stop\n' >&3
+ exec 3>&-
+ CONSOLE_FD=""
