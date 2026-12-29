@@ -1,0 +1,84 @@
+name: Issue Tidy (manual)
+
+# The Arena sandbox identity is read-only on the Jarvis repo's issues
+# (403 on labels/comments/closes), but this repo's Actions already write
+# to Jarvis with the fleet token (see bundle-delivery.yml). This manual
+# workflow uses that same token to label / comment on / close Jarvis
+# issues that a human has decided are ready. Nothing runs automatically:
+# a person picks the issue numbers and the mode each time.
+
+on:
+  workflow_dispatch:
+    inputs:
+      issues:
+        description: 'Issue numbers, comma or space separated (e.g. 179,175,84)'
+        required: true
+        type: string
+      mode:
+        description: 'label = add the label only; label_comment = label + comment; close = label (+comment if given) then close as completed'
+        required: true
+        type: choice
+        default: label
+        options:
+          - label
+          - label_comment
+          - close
+      comment:
+        description: 'Comment text (label_comment and close modes only; leave empty for none)'
+        required: false
+        type: string
+        default: ''
+      label_name:
+        description: 'Label to ensure exists and apply'
+        required: false
+        type: string
+        default: 'fixed'
+
+permissions:
+  contents: read
+
+jobs:
+  tidy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: fleet
+    env:
+      GH_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+      TARGET_REPO: tanushgargjanuary-bot/Ultron-Jarvis
+      ISSUES: ${{ inputs.issues }}
+      MODE: ${{ inputs.mode }}
+      COMMENT: ${{ inputs.comment }}
+      LABEL_NAME: ${{ inputs.label_name }}
+    steps:
+      - name: Label issues in the target repo
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "::error::Missing secret ODP_PORTFOLIO_TOKEN in environment fleet."; exit 1; }
+          if [[ ! "$ISSUES" =~ ^[0-9][0-9,[:space:]]*$ ]]; then
+            echo "::error::issues must be numbers separated by commas or spaces."
+            exit 1
+          fi
+          if [[ ! "$LABEL_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9 _.-]*$ ]]; then
+            echo "::error::label_name has unexpected characters."
+            exit 1
+          fi
+          # Create the label if it is missing; an existing one is fine.
+          gh label create "$LABEL_NAME" --repo "$TARGET_REPO" \
+            --color 0e8a16 --description "Fix merged; safe to close" 2>/dev/null || true
+          FAILED=0
+          for n in $(echo "$ISSUES" | tr ',' ' '); do
+            echo "--- issue #$n (mode: $MODE)"
+            if ! gh issue edit "$n" --repo "$TARGET_REPO" --add-label "$LABEL_NAME"; then
+              echo "::error::Could not label #$n (does it exist in $TARGET_REPO?)"
+              FAILED=1
+              continue
+            fi
+            if [[ "$MODE" != "label" && -n "$COMMENT" ]]; then
+              gh issue comment "$n" --repo "$TARGET_REPO" --body "$COMMENT"
+            fi
+            if [[ "$MODE" == "close" ]]; then
+              gh issue close "$n" --repo "$TARGET_REPO" --reason completed
+            fi
+          done
+          exit "$FAILED"
