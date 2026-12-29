@@ -69,12 +69,18 @@ jobs:
           patch = bundle / "change.patch"
           if not patch.is_file() or patch.stat().st_size == 0:
               raise SystemExit("bundle change.patch is missing or empty")
+          # Verification profile is chosen from a fixed set enumerated in this
+          # workflow; a bundle can never contribute commands of its own.
+          profile = manifest.get("target_profile", "ultron")
+          if profile not in {"ultron", "minocraft"}:
+              raise SystemExit(f"unknown target_profile: {profile}")
           exports = {
               "TARGET_REPO": target,
               "BASE_SHA": base,
               "BRANCH_PREFIX": prefix,
               "TITLE": title,
               "BODY": body,
+              "TARGET_PROFILE": profile,
           }
           pathlib.Path("/tmp/bundle.env").write_text(
               "".join(f"{k}={shlex.quote(str(v))}\n" for k, v in exports.items()),
@@ -108,12 +114,34 @@ jobs:
           if [ -f requirements.txt ]; then
             python3 -m pip install -q -r requirements.txt
           fi
-          STAGE=verify-fast
-          QT_QPA_PLATFORM=offscreen python3 scripts/fast_verify.py
-          STAGE=verify-tests
-          QT_QPA_PLATFORM=offscreen PYTHONPATH=.:python python3 -m unittest discover -s python/ultron_workers/tests -p 'test_*.py'
-          STAGE=verify-hunter
-          python3 tools/math_bug_hunter.py --scale quick
+          STAGE=verify
+          case "$TARGET_PROFILE" in
+            ultron)
+              STAGE=verify-fast
+              QT_QPA_PLATFORM=offscreen python3 scripts/fast_verify.py
+              STAGE=verify-tests
+              QT_QPA_PLATFORM=offscreen PYTHONPATH=.:python python3 -m unittest discover -s python/ultron_workers/tests -p 'test_*.py'
+              STAGE=verify-hunter
+              python3 tools/math_bug_hunter.py --scale quick
+              ;;
+            minocraft)
+              # Java plugin: shell syntax, backup guardrails, then the real Maven
+              # build and unit tests. Fixed command set, bound to one repository.
+              if [ "$TARGET_REPO" != "tanushgargjanuary-bot/MinoCraft" ]; then
+                echo "::error::The minocraft profile only applies to MinoCraft."
+                exit 1
+              fi
+              STAGE=verify-shell
+              bash -n scripts/*.sh
+              bash scripts/test-backup-encrypted.sh
+              STAGE=verify-maven
+              mvn --batch-mode --no-transfer-progress -f plugins/FairPlayRetention/pom.xml clean verify
+              ;;
+            *)
+              echo "::error::Unknown target_profile: $TARGET_PROFILE"
+              exit 1
+              ;;
+          esac
           STAGE=push
           if [ "$DRY_RUN" = "true" ]; then
             echo "DRY RUN complete. Would push $BRANCH to $TARGET_REPO and open a draft PR."

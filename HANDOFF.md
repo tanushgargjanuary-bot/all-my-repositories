@@ -474,3 +474,19 @@ Both pass in the clean Linux clone.
   today's Jarvis main (1d49117): applies cleanly, fast_verify 12/12,
   workers 238 OK, hunter PASS. One owner credential step remains.
 - 2026-12-25 (addendum): Hub-native delivery path also exercised end-to-end (discover → grant → snapshot → task → proposal → approve → publish). Two measured stops: ui.py (371 KiB) exceeds the proposal per-file 256 KiB cap, and publish ends in Hub-recorded `reconciliation_required` at the same token credential boundary; provider verified unchanged. Details in `docs/ULTRON_JARVIS_DELIVERY.md` Iter 4.
+  so P1 ("inside Jarvis main") is provably unreachable from Arena. The
+  patch package itself was re-verified against a fresh GitHub clone of
+  today's Jarvis main (1d49117): applies cleanly, fast_verify 12/12,
+  workers 238 OK, hunter PASS. One owner credential step remains.
+- 2026-12-25 (addendum): Hub-native delivery path also exercised end-to-end (discover → grant → snapshot → task → proposal → approve → publish). Two measured stops: ui.py (371 KiB) exceeds the proposal per-file 256 KiB cap, and publish ends in Hub-recorded `reconciliation_required` at the same token credential boundary; provider verified unchanged. Details in `docs/ULTRON_JARVIS_DELIVERY.md` Iter 4.
+- 2026-12-29: MinoCraft delivery unblocked and re-routed through `bundle-delivery.yml`.
+  MinoCraft is public and readable again; the Arena token can file issues there
+  but **cannot push** (403 on `git push`, confirmed with a dry run), so the fleet
+  `ODP_PORTFOLIO_TOKEN` remains the only write path. `bundle-delivery.yml` gained a
+  `target_profile` field (`ultron` default, unchanged; new `minocraft`) that selects
+  a fixed, enumerated verification command set — a bundle still cannot contribute
+  commands of its own, and the minocraft profile refuses any repository other than
+  `tanushgargjanuary-bot/MinoCraft`. First bundle: `registry/payloads/mino-issues-a`
+  (MinoCraft #36 #37 #38 #41 #44). Old dispatch workflows (`remote-exec`,
+  `fetch-files`, `dispatch-bundle`, `dispatch-patch`, `inspect-repo`) are gone from
+  `main`; `src/meta_tools/bridge.py` still references them and will fail if used.
