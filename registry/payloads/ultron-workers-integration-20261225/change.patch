@@ -1,1437 +1,1235 @@
-From b240b0753404d1911acce19467db047c9ef5937a Mon Sep 17 00:00:00 2001
+From 726400c883333a45834af21c67b5b8e5ccf0a81d Mon Sep 17 00:00:00 2001
 From: Tanush Garg <240938159+tanushgargjanuary-bot@users.noreply.github.com>
-Date: Tue, 29 Dec 2026 09:18:36 +0000
-Subject: [PATCH] =?UTF-8?q?feat:=20Live=20key=20diagnostics=20v2=20?=
- =?UTF-8?q?=E2=80=94=20both-version=20model=20listing,=20on-demand=20butto?=
- =?UTF-8?q?n,=20standalone=20script?=
-MIME-Version: 1.0
-Content-Type: text/plain; charset=UTF-8
-Content-Transfer-Encoding: 8bit
+Date: Tue, 29 Dec 2026 10:42:38 +0000
+Subject: [PATCH] fix: close policy fallback hole at dispatch boundary
+ (#178/#177), diagnostics mailbox (#175)
 
-Stage 0/1 of the AQ. key investigation: the probe now lists models
-(paginated) on v1beta and v1alpha with Live-capable models named and
-Google error reasons surfaced, runs a generateContent control, tries a
-second listed Live model, compares header vs ?key= presentation
-(diagnostic only), reports env presence (values never), persists every
-DIAG block to logs/live_diag.log, and reads out an explicit Stage-3
-branch. Setup gains a RUN LIVE DIAGNOSTICS button (thread + signal, box
-key measured as pasted, nothing saved by the check); scripts/
-diagnose_live_key.py runs the same checks standalone with hidden input.
-Both Live connect sites log model/version/key-length only. HTTP library
-loggers pinned to WARNING during probes. Transport and prefix logic
-untouched; ceilings unchanged (functions split, failures noted).
+core/policy.py is a protected referee file (AGENTS.md) and is not edited
+here. core/custom_gate._decide hardens policy.decide at the shared
+boundary both voice engines dispatch through: file_processor run always
+confirms; save/transform actions confirm outside approved workspace
+roots (conditional prompt-saves pass with save off or inside roots;
+pure reads still run); unknown/empty file_processor actions fail
+closed; desktop_control passes only wallpaper/list/stats/
+current_wallpaper; file_controller copy confirms when the resolved
+destination is outside the roots. Guard only upgrades to the existing
+freeze-and-confirm flow, never loosens a verdict. Central policy
+correction proposed for owner review in
+docs/engineering/POLICY_PATCH_PROPOSAL.md (self-change path);
+CentralPolicyLimitationTests pins the unpatched decide verdict.
 
-Local: test_live_probe 33 OK, neighbouring suites green, TheCeilings at
-baseline, fast_verify 12/12, lint ratchet vs 906b072 clean. Stage 2
-(real-key verdict) runs only on the owner's machine via the button or
-the script; no root-cause fix is claimed until then.
+ui.py setup diagnostics: worker thread no longer emits a Qt signal
+(AGENTS.md threading rule); it appends generation-stamped lines to a
+plain deque drained by the overlay's own QTimer, stale results
+discarded. Signal removed; worker is a staticmethod touching no Qt.
+
+actions/file_controller.py: Windows Startup folder is sensitive,
+refused outright (copy persistence defense in depth).
+
+Local: 133-test neighbouring batch OK (2 Qt functional skipped, run in
+CI), fast_verify 12/12 (442 files), TheCeilings at baseline,
+architecture boundaries green, MAP regenerated. Issues #178/#177 stay
+open until owner applies the central policy patch; #175 closes on merge.
 ---
- core/gemini.py                  |   2 +
- core/live_probe.py              | 530 ++++++++++++++++++++++++++++----
- docs/MAP.md                     |  15 +-
- docs/engineering/SESSION_LOG.md |  48 +++
- log.txt                         |   1 +
- main.py                         |   7 +-
- scripts/diagnose_live_key.py    |  75 +++++
- tests/test_live_probe.py        | 296 ++++++++++++++++--
- ui.py                           |  84 ++++-
- 9 files changed, 949 insertions(+), 109 deletions(-)
- create mode 100644 scripts/diagnose_live_key.py
+ ARCHITECTURE.md                           |   1 +
+ actions/file_controller.py                |   2 +
+ core/custom_gate.py                       | 172 ++++++++++++-
+ docs/INDEX.md                             |   1 +
+ docs/MAP.md                               |  38 +--
+ docs/NEXT_CHECKPOINTS.md                  |  29 ++-
+ docs/engineering/POLICY_PATCH_PROPOSAL.md | 135 ++++++++++
+ docs/engineering/SESSION_LOG.md           |  58 +++++
+ docs/specifications/SYSTEM_OVERVIEW.md    |  29 ++-
+ log.txt                                   |   1 +
+ tests/test_boundary_guard.py              | 299 ++++++++++++++++++++++
+ tests/test_ui_diagnostics.py              |  90 +++++++
+ ui.py                                     |  53 +++-
+ 13 files changed, 874 insertions(+), 34 deletions(-)
+ create mode 100644 docs/engineering/POLICY_PATCH_PROPOSAL.md
+ create mode 100644 tests/test_boundary_guard.py
+ create mode 100644 tests/test_ui_diagnostics.py
 
-diff --git a/core/gemini.py b/core/gemini.py
-index 1571ba5..1fd416b 100644
---- a/core/gemini.py
-+++ b/core/gemini.py
-@@ -562,6 +562,8 @@ async def _live_turn(parts: list, system: str, key: str, timeout_s: float) -> st
-     """
-     from google.genai import types as gtypes
- 
-+    print(f"[JARVIS] Live connect (one-shot) model={_live_model()} "
-+          f"version={API_VERSION} keylen={len(str(key or '').strip())}")
-     cl = live_client(key, API_VERSION)
-     # Silence the persona, or it answers instead of complying.
-     #
-diff --git a/core/live_probe.py b/core/live_probe.py
-index 3f8a61a..6e4b223 100644
---- a/core/live_probe.py
-+++ b/core/live_probe.py
-@@ -5,52 +5,70 @@ WHY THIS EXISTS
- "1007 — API key not valid" from the Live API is three different failures wearing one
- coat, and from a screenshot none of them can be told apart:
- 
--1. The key is refused *everywhere* (REST says 401 too) — a key/project problem:
-+1. The key is refused *everywhere* (REST says so too) — a key/project problem:
-    a truncated paste, a key from the wrong project, a key Google has not finished
--   provisioning, or an AQ. Auth key whose service account is not entitled.
--2. REST accepts the key but every Live handshake is refused — the key is fine for
--   the ordinary API and Google will not let it open a Live session.
--3. A raw handshake succeeds but the app's session is refused — the key and the
-+   provisioning, or an `AQ.` Auth key whose bound service account is not entitled.
-+2. REST accepts the key but no Live model is listed for it — the key works, the
-+   project simply has no Live access (or the key is in the wrong project/mode).
-+3. REST accepts the key, Live models are listed, and every minimal Live handshake
-+   is still refused — a Live-specific refusal for this key.
-+4. A minimal handshake succeeds but the app's own session is refused — the key and
-    transport are fine, and the difference is something the app sends in its
-    session setup (tools, tuning fields, model string).
- 
--Each reading has a different fix, so this module stops guessing. The first time a
--Live session is refused *for the key* (`core/close_codes.kind(...) == "key"`), the
--app runs three small, independent checks with the very key that was refused:
--
--- REST: `GET /v1beta/models` with the `x-goog-api-key` header. Answers "does
--  Google accept this key at all?"
--- Live handshake on the API version the session used, and on the other one
--  (`v1beta` / `v1alpha`): a raw WebSocket carrying the same header and the
--  smallest legal setup. Answers "will Google let this key open a Live session,
--  and does the version matter?"
--
--The results are written to the Activity Log as `DIAG:` lines the owner can copy
--and send back. From those three lines the next step is mechanical: REST refused
--too means fix the key; REST fine + Live refused means it is Google-side Live
--entitlement for that key; raw handshake fine means look at what the app sends.
-+Each reading has a different fix, so this module stops guessing. It runs three
-+kinds of small, independent checks with the very key that was refused:
+diff --git a/ARCHITECTURE.md b/ARCHITECTURE.md
+index b8dc3c3..b815ba0 100644
+--- a/ARCHITECTURE.md
++++ b/ARCHITECTURE.md
+@@ -28,6 +28,7 @@ microphone or text
+    → tool call named by the model
+    → core/tool_catalog.py    is this a real tool?
+    → core/policy.py          which tier, and does it need a human?
++   → core/custom_gate.py     boundary guard + freeze-and-confirm (both engines)
+    → ControlledRegistry      workspace confinement, backups, evidence
+    → the tool                a plugin, a bridge, an action, or a custom tool
+    → EvidenceEngine          did it actually happen? read it back
+diff --git a/actions/file_controller.py b/actions/file_controller.py
+index 57be4d9..a304479 100644
+--- a/actions/file_controller.py
++++ b/actions/file_controller.py
+@@ -134,6 +134,8 @@ _SENSITIVE_DIR_PARTS = (
+     "appdata/roaming/microsoft/credentials", "appdata/roaming/microsoft/protect",
+     "appdata/local/microsoft/credentials", "appdata/roaming/github cli",
+     "appdata/roaming/rclone", "appdata/roaming/thunderbird",
++    # Windows persistence: copying into Startup plants a new login item
++    "appdata/roaming/microsoft/windows/start menu/programs/startup",
+     # browser profiles: saved logins, cookies, tokens
+     "google/chrome/user data", "microsoft/edge/user data",
+     "bravesoftware/brave-browser/user data", "vivaldi/user data",
+diff --git a/core/custom_gate.py b/core/custom_gate.py
+index 63377fe..55e6eaf 100644
+--- a/core/custom_gate.py
++++ b/core/custom_gate.py
+@@ -26,12 +26,23 @@ CHANGED 2026-11-21 — nothing but a read runs while the owner is being asked so
+     the owner has answered. Not covered: a call sent in the same message as the call that raised the
+     banner (it is dispatched before the banner exists), and anything that does not come through
+     `dispatch` below.
 +
-+- REST model listing on **both** API versions (`v1beta`, `v1alpha`), paginated:
-+  status, total count, how many models list `bidiGenerateContent`, and a few of
-+  their names. Plus one minimal `generateContent` control call when REST accepts
-+  the key, to confirm plain text calls work. Answers "does Google accept this
-+  key at all, and does it offer this key any Live model?"
-+- Raw WebSocket Live handshakes the same way: the session's API version first,
-+  then the other; the app's model first, then one other Live model if REST listed
-+  one. Header auth, smallest legal setup, no SDK (the SDK's wire transformer is
-+  not trusted to build the diagnostic's own frame). Answers "will Google let this
-+  key open a Live session, on which version, with which model?"
-+- A header-vs-query comparison leg (diagnostic only, never production): the same
-+  REST listing and one Live handshake with the key in the URL instead of the
-+  header, URLs always redacted in output. Answers "does `AQ.` care how the key
-+  is presented?" — reported as a fact, never acted on automatically.
-+
-+Results are `DIAG:` lines for the Activity Log (safe to copy back), a plain
-+reading of what they jointly mean, and an appended copy in
-+`logs/live_diag.log` so the evidence survives the setup panel reopening over
-+the log that produced it. The probe runs automatically on the first key-refusal
-+of each distinct pasted key, on demand from the setup screen's diagnostics
-+button, and standalone via `scripts/diagnose_live_key.py`.
- 
- KEY SAFETY
- 
--The key appears in exactly two places: the header of these outbound requests, and
--nowhere else. Report lines show only the same first-four/last-four-plus-length
--preview the key fields already show (`ui.py` `_key_preview_text`). Anything the
--server sends back is scrubbed of the key and of credential-shaped tokens before
--it is logged, because a server error message is untrusted text and this log is
--meant to be shared.
--
--The probe never retries in a loop, never blocks the reconnect loop (the caller
--schedules it as a task), and its own failures are reported as one `DIAG:` line,
--not raised. `ULTRON_LIVE_PROBE=0` turns it off.
-+The key appears in exactly two places: the header (or, for the one diagnostic
-+leg, the query) of these outbound requests, and nowhere else. Report lines show
-+only the same first-four/last-four-plus-length preview the key fields already
-+show (`ui.py` `_key_preview_text`). Anything the server sends back is scrubbed
-+of the key and of credential-shaped tokens before it is logged, because a server
-+error message is untrusted text and this log is meant to be shared. Environment
-+variables are reported as present/absent only — never their values, which may
-+themselves be secrets or carry proxy credentials.
-+
-+Nothing here may block startup or the reconnect loop: callers schedule it as a
-+background task/thread, every check has a timeout of at most 15 seconds, every
-+failure becomes one `DIAG:` line, and the loud HTTP libraries' loggers are never
-+allowed to emit headers into the app log. `ULTRON_LIVE_PROBE=0` turns the
-+automatic run off (on-demand runs still work: the owner asked for them).
++CHANGED 2026-12-29 — boundary guard for the policy table-fallback hole (#178/#177)
++    core/policy.py is protected (AGENTS.md) and must not be edited directly; its
++    missing-action fallback allowed file_processor `run` and save actions, and
++    desktop_control clean/organize, with no confirmation, and file_controller
++    copy to any destination. `_decide` below closes that at this shared boundary
++    (both engines dispatch through here) by upgrading those calls to the same
++    freeze-and-confirm flow guarded calls already use. It never loosens a policy
++    verdict. The central policy correction is proposed for owner review in
++    docs/engineering/POLICY_PATCH_PROPOSAL.md.
  """
  
  from __future__ import annotations
  
  import asyncio
- import hashlib
-+import importlib.metadata
  import json
-+import logging
- import os
- import re
 +from pathlib import Path
  
- import httpx
- import websockets
-@@ -70,18 +88,33 @@ _VERSIONS = ("v1beta", "v1alpha")
+ from core import confirm, display_text, policy
+ from core import undo as undo_mod
+@@ -41,6 +52,161 @@ from core import undo as undo_mod
+ READ_ONLY = policy.OBSERVE_TOOLS
  
- _LIVE_HOST = f"wss://{_HOST}"
  
-+# The model the app session uses; callers pass the live one, this is the
-+# fallback for the standalone script and the setup-screen button.
-+PREVIEW_LIVE_MODEL = "models/gemini-3.1-flash-live-preview"
++# ---------------------------------------------------------------------------
++# Boundary guard (issues #178 and #177)
++#
++# core/policy.py is a protected referee file (AGENTS.md): agents must never
++# write it directly, so the hole in its action-table fallback is closed here
++# instead. Both voice engines reach native tools only through this module
++# (main.py `_execute_tool` and the Live handler both dispatch via
++# dispatch/dispatch_batch with `_execute_tool_approved` as the handler), so
++# upgrading a call here upgrades it on every conversational route. The guard
++# can only turn an allow into a confirmation; it never loosens a verdict
++# from core.policy, and confirmed calls reuse the freeze-and-confirm flow
++# below — no second approval system. The matching central correction to
++# core/policy.py is prepared for owner review in
++# docs/engineering/POLICY_PATCH_PROPOSAL.md (via core/self_change.py); until
++# the owner applies it, policy.decide alone still shows the old verdict.
++# ---------------------------------------------------------------------------
 +
-+# One recv is normally all it takes: setupComplete, or the close that says no.
-+_RECV_TIMEOUT_S = 12.0
-+_REST_TIMEOUT_S = 10.0
-+_GENERATE_TIMEOUT_S = 15.0
-+# Model listing can paginate; three pages of 200 is far past any real project,
-+# and caps the worst-case time a refused key can spend here.
-+_MAX_MODEL_PAGES = 3
-+# How many Live-capable names a DIAG line may carry.
-+_MAX_LISTED_LIVE = 8
-+
- # Credential-shaped leftovers in server text. The same shapes the log scrubbers
- # elsewhere use; the key itself is also replaced literally before this runs.
- _CREDENTIAL_SHAPE = re.compile(
-     r"AQ\.[A-Za-z0-9_\-]{10,}|AIza[A-Za-z0-9_\-]{10,}|sk-[A-Za-z0-9_\-]{10,}")
- 
--# One recv is normally all it takes: setupComplete, or the close that says no.
--_RECV_TIMEOUT_S = 12.0
--_REST_TIMEOUT_S = 15.0
-+
-+def diag_log_path() -> Path:
-+    """Where DIAG blocks persist: `<repo>/logs/live_diag.log` (git-ignored)."""
-+    return Path(__file__).resolve().parent.parent / "logs" / "live_diag.log"
- 
- 
- def enabled() -> bool:
--    """Whether the probe may run. `ULTRON_LIVE_PROBE=0` opts out."""
-+    """Whether the automatic probe may run. `ULTRON_LIVE_PROBE=0` opts out."""
-     return os.environ.get("ULTRON_LIVE_PROBE", "1") != "0"
- 
- 
-@@ -118,12 +151,135 @@ def _one_line(text: str, limit: int = 180) -> str:
-     return flat if len(flat) <= limit else flat[:limit - 1] + "…"
- 
- 
-+def _quiet_loud_loggers() -> None:
-+    """HTTP libraries must never log headers/URLs into the app log.
-+
-+    `httpx`/`httpcore` at DEBUG log full requests (headers included) and
-+    `websockets` logs handshake lines; the app's log is meant to be shared, so
-+    anything the probe touches is pinned to WARNING while it runs.
-+    `setLevel` on a named logger does not fail, so there is no guard to swallow.
-+    """
-+    for name in ("httpx", "httpcore", "google_genai", "websockets"):
-+        logging.getLogger(name).setLevel(logging.WARNING)
++_FP_EXECUTE = frozenset({"run"})
++_FP_READ = frozenset({
++    "info", "word_count", "stats", "validate", "list",
++    "explain", "review", "test",
++})
++_FP_SAVE = frozenset({
++    "resize", "compress", "convert", "to_word", "to_csv", "to_excel",
++    "to_json", "filter", "sort", "format", "trim", "extract_audio",
++    "extract_frame", "extract",
++})
++_FP_SAVE_UNLESS_OFF = frozenset({
++    "describe", "ocr", "analyze", "read", "summarize", "summarise",
++    "reformat", "translate_hint", "to_bullet", "transcribe",
++    "fix", "optimize", "document",
++})
++_FP_SAVE_CLASS = _FP_SAVE | _FP_SAVE_UNLESS_OFF | {""}
++_DESKTOP_PASS = frozenset({
++    "wallpaper", "current_wallpaper", "list", "stats",
++})
 +
 +
-+def _error_detail(resp: httpx.Response, key: str) -> str:
-+    """Sanitized one-line reason from a Google error body, reason included."""
-+    message = ""
-+    reason = ""
++def _action_of(args) -> str:
++    return str((args or {}).get("action") or "").strip().lower()
++
++
++def _inside_workspace(raw) -> bool:
++    """True when a path resolves inside an owner-approved workspace root."""
 +    try:
-+        error = resp.json().get("error", {}) or {}
-+        message = str(error.get("message", "") or "")
-+        details = error.get("details") or []
-+        if details and isinstance(details[0], dict):
-+            reason = str(details[0].get("reason", "") or "")
-+    except Exception:                                                 # noqa: BLE001
-+        message = resp.text or ""
-+    text = message
-+    if reason and reason not in text:
-+        text = f"{text} ({reason})".strip()
-+    return _one_line(scrub(text, key))
-+
-+
-+def _is_live_capable(entry: dict) -> bool:
-+    """Does this models-list entry offer the Live (bidi) method?"""
-+    methods = entry.get("supportedGenerationMethods") or []
-+    if "bidiGenerateContent" in methods:
-+        return True
-+    if methods:
++        candidate = Path(str(raw)).expanduser().resolve()
++    except (OSError, RuntimeError, ValueError):
 +        return False
-+    return "live" in str(entry.get("name", "")).lower()
++    for root in policy.workspace_roots():
++        try:
++            candidate.relative_to(root)
++        except ValueError:
++            continue
++        return True
++    return False
 +
 +
-+def _is_text_capable(entry: dict) -> bool:
-+    methods = entry.get("supportedGenerationMethods") or []
-+    return "generateContent" in methods
++_COPY_SHORTCUTS = {
++    "desktop": "Desktop", "downloads": "Downloads",
++    "documents": "Documents", "pictures": "Pictures",
++    "music": "Music", "videos": "Videos",
++}
 +
 +
-+async def _fetch_listing(key: str, version: str,
-+                       transport: httpx.AsyncBaseTransport | None,
-+                       presentation: str) -> tuple[bool | None, list | None, str | None]:
-+    """Fetch every models page. (accepted, entries, error_line): on failure the
-+    entries are None and the line is already formatted; on success line is None."""
-+    tag = f"REST /{version}/models"
-+    if presentation == "query":
-+        tag += " [?key= diagnostic]"
-+    url = f"https://{_HOST}/{version}/models"
-+    headers = {"x-goog-api-key": key} if presentation == "header" else {}
-+    entries: list = []
++def _resolved_destination(raw: str) -> Path:
++    """Resolve a copy destination the way the file controller will.
++
++    The controller understands shortcuts such as "desktop/notes"; resolving
++    the raw string here would quietly point at the process folder instead.
++    Only the first-segment shortcut expansion is mirrored (the safety
++    kernel may not import actions — test_architecture_boundaries); the
++    handler stays authoritative, and a redirected-folder miss here errs
++    toward requiring confirmation, never toward waving a copy through.
++    """
++    parts = [seg for seg in raw.replace("\\", "/").split("/")
++             if seg not in ("", ".")]
++    if parts and parts[0].lower() == "home":
++        return Path.home().joinpath(*parts[1:])
++    if parts and parts[0].lower() in _COPY_SHORTCUTS:
++        folder = Path.home() / _COPY_SHORTCUTS[parts[0].lower()]
++        return folder.joinpath(*parts[1:])
++    return Path(raw).expanduser()
++
++
++def _fp_guard(args) -> str | None:
++    action = _action_of(args)
++    if action in _FP_EXECUTE:
++        return f"'{action}' executes a script — owner confirmation required"
++    if action in _FP_READ:
++        return None
++    source = str(args.get("file_path") or args.get("path") or "")
++    if not source.strip():
++        return None  # the handler refuses a missing path; nothing to gate
++    if action in _FP_SAVE_UNLESS_OFF and "save" in args and not args.get("save"):
++        return None  # with save off these handlers only return text
++    if action == "extract_text" and Path(source).suffix.lower() in (".txt", ".md"):
++        return None  # extracting a plain-text file just returns its content
++    if action not in _FP_SAVE_CLASS and action != "extract_text":
++        return (f"unclassified file_processor action '{action}' "
++                "— owner confirmation required")
++    if _inside_workspace(source):
++        return None  # output lands beside the source, inside approved roots
++    label = action or "auto"
++    return (f"'{label}' writes files outside the approved workspace "
++            "— owner confirmation required")
++
++
++def _desktop_guard(args) -> str | None:
++    action = _action_of(args)
++    if action in _DESKTOP_PASS:
++        return None
++    label = action or "auto"
++    return (f"desktop_control '{label}' changes the desktop "
++            "— owner confirmation required")
++
++
++def _copy_guard(args) -> str | None:
++    if _action_of(args) != "copy":
++        return None
++    raw = str(args.get("destination") or args.get("dest") or "")
++    if not raw.strip():
++        return None  # the handler refuses a missing destination
++    if _inside_workspace(_resolved_destination(raw)):
++        return None
++    return ("copy destination is outside the approved workspace "
++            "— owner confirmation required")
++
++
++def _boundary_guard(name, args) -> str | None:
++    """A confirmation reason the policy fallback would miss, else None."""
++    if name == "file_processor":
++        return _fp_guard(args)
++    if name == "desktop_control":
++        return _desktop_guard(args)
++    if name == "file_controller":
++        return _copy_guard(args)
++    return None
++
++
++def _decide(name, args):
++    """policy.decide, hardened by the boundary guard above. Fails closed."""
 +    try:
-+        async with httpx.AsyncClient(
-+                headers=headers, timeout=_REST_TIMEOUT_S,
-+                transport=transport) as client:
-+            token = ""
-+            for _page in range(_MAX_MODEL_PAGES):
-+                params: dict[str, str] = {"pageSize": "200"}
-+                if presentation == "query":
-+                    params["key"] = key
-+                if token:
-+                    params["pageToken"] = token
-+                resp = await client.get(url, params=params)
-+                if resp.status_code != 200:
-+                    detail = _error_detail(resp, key)
-+                    line = f"{tag} → HTTP {resp.status_code} (key refused)"
-+                    if detail:
-+                        line += f": {detail}"
-+                    return False, None, line
-+                body = resp.json()
-+                entries.extend(entry for entry in (body.get("models") or [])
-+                               if isinstance(entry, dict))
-+                token = str(body.get("nextPageToken", "") or "")
-+                if not token:
-+                    break
-+    except Exception as error:                                    # noqa: BLE001
-+        return None, None, f"{tag} → could not ask ({type(error).__name__})"
-+    return True, entries, None
++        reason = _boundary_guard(name, args)
++    except Exception as exc:  # a guard crash must never become an allow
++        return policy.Decision(
++            policy.Tier.GUARDED, False,
++            f"boundary guard error ({type(exc).__name__}) "
++            "— treated conservatively",
++        )
++    if reason is not None:
++        return policy.Decision(policy.Tier.GUARDED, False, reason)
++    return policy.decide(name, args)
 +
 +
-+def _tally_entries(entries: list) -> tuple[int, list[str], str | None]:
-+    """(total, up to `_MAX_LISTED_LIVE` Live-capable names, first text model)."""
-+    live: list[str] = []
-+    first_text: str | None = None
-+    for entry in entries:
-+        name = str(entry.get("name", "") or "")
-+        if first_text is None and _is_text_capable(entry):
-+            first_text = name or None
-+        if _is_live_capable(entry) and len(live) < _MAX_LISTED_LIVE:
-+            live.append(name)
-+    return len(entries), live, first_text
 +
-+
-+async def probe_models(key: str, version: str, *,
-+                       transport: httpx.AsyncBaseTransport | None = None,
-+                       presentation: str = "header") -> tuple[bool | None, str, list[str], int, str | None]:
-+    """List `/<version>/models` with this key. Returns (accepted, line, live, total, first_text).
-+
-+    `accepted` is True/False, or None when the check itself could not be made
-+    (no network, timeout) — "could not ask" must not be reported as "refused".
-+    `live` holds up to `_MAX_LISTED_LIVE` Live-capable model names; `first_text`
-+    is the first listed model offering `generateContent` (the control-call pick).
-+    `presentation="query"` is the diagnostic-only `?key=` variant; its URL is
-+    never logged.
-+    """
-+    ok, entries, error_line = await _fetch_listing(key, version, transport, presentation)
-+    if entries is None:
-+        return ok, error_line or "", [], 0, None
-+    total, live, first_text = _tally_entries(entries)
-+    tag = f"REST /{version}/models"
-+    if presentation == "query":
-+        tag += " [?key= diagnostic]"
-+    shown = f": {', '.join(live)}" if live else ""
-+    line = (f"{tag} → HTTP 200 (key accepted; {total} models, "
-+            f"{len(live)} Live-capable{shown})")
-+    return True, line, live, total, first_text
-+
-+
- async def probe_rest(key: str, *, transport: httpx.AsyncBaseTransport | None = None,
-                      url: str = REST_MODELS_URL) -> tuple[bool | None, str]:
-     """Does Google's ordinary API accept this key? Returns (accepted, line).
+ async def dispatch(fc, handler, player, response_factory):
+     """Decide what to do with one tool call from the model, and return the response to send back.
  
--    `accepted` is True/False, or None when the check itself could not be made
--    (no network, timeout) — "could not ask" must not be reported as "refused".
-+    Kept as the single-shot check it was born as; the detailed probe uses
-+    `probe_models` (both versions, paginated, Live-aware) instead.
+@@ -53,7 +219,7 @@ async def dispatch(fc, handler, player, response_factory):
+     second limit) and shows the result.
      """
-     try:
-         async with httpx.AsyncClient(
-@@ -134,14 +290,38 @@ async def probe_rest(key: str, *, transport: httpx.AsyncBaseTransport | None = N
-         return None, f"REST /v1beta/models → could not ask ({type(error).__name__})"
-     if resp.status_code == 200:
-         return True, "REST /v1beta/models → HTTP 200 (key accepted)"
--    detail = ""
--    try:
--        detail = str(resp.json().get("error", {}).get("message", ""))
--    except Exception:                                             # noqa: BLE001
--        detail = resp.text or ""
-+    detail = _error_detail(resp, key)
-     line = f"REST /v1beta/models → HTTP {resp.status_code} (key refused)"
-     if detail:
--        line += f": {_one_line(scrub(detail, key))}"
-+        line += f": {detail}"
-+    return False, line
-+
-+
-+async def probe_generate(key: str, version: str, model: str, *,
-+                         transport: httpx.AsyncBaseTransport | None = None) -> tuple[bool | None, str]:
-+    """One minimal plain-text call: does this key work for non-Live calls?
-+
-+    Separates "key dead everywhere" from "key fine for text, refused on Live"
-+    without depending on the models listing alone.
-+    """
-+    tag = f"generateContent control ({model})"
-+    url = f"https://{_HOST}/{version}/{model}:generateContent"
-+    payload = {"contents": [{"parts": [{"text": "ping"}]}],
-+               "generationConfig": {"maxOutputTokens": 16}}
-+    try:
-+        async with httpx.AsyncClient(
-+                headers={"x-goog-api-key": key,
-+                         "Content-Type": "application/json"},
-+                timeout=_GENERATE_TIMEOUT_S, transport=transport) as client:
-+            resp = await client.post(url, json=payload)
-+    except Exception as error:                                    # noqa: BLE001
-+        return None, f"{tag} → could not ask ({type(error).__name__})"
-+    if resp.status_code == 200:
-+        return True, f"{tag} → HTTP 200 (plain text call works)"
-+    detail = _error_detail(resp, key)
-+    line = f"{tag} → HTTP {resp.status_code} (refused)"
-+    if detail:
-+        line += f": {detail}"
-     return False, line
+     name = fc.name
+-    decision = policy.decide(name, getattr(fc, "args", None))
++    decision = _decide(name, getattr(fc, "args", None))
  
- 
-@@ -162,22 +342,34 @@ def _close_detail(error: Exception) -> tuple[int | None, str]:
- 
- async def probe_live(key: str, version: str, model: str, *,
-                      base_uri: str = _LIVE_HOST,
--                     recv_timeout: float = _RECV_TIMEOUT_S) -> tuple[bool | None, str]:
-+                     recv_timeout: float = _RECV_TIMEOUT_S,
-+                     presentation: str = "header") -> tuple[bool | None, str]:
-     """One raw Live handshake: header auth + smallest legal setup.
- 
-     True only when the server answers `setupComplete` — the exact step the app
-     session never reaches when the key is refused. False means Google closed
-     the socket and the line carries its code and reason. None means the check
-     itself failed (network), which is reported as such, never as a refusal.
-+
-+    `presentation="query"` is the diagnostic-only variant (key in the URL, no
-+    header) used to learn whether presentation itself matters; the URL is
-+    never logged either way.
+     if decision.allow:
+         waiting = confirm.pending_title()
+@@ -129,13 +295,13 @@ async def dispatch_batch(calls, handler, player, response_factory):
      """
-     uri = (f"{base_uri}/ws/google.ai.generativelanguage.{version}"
-            ".GenerativeService.BidiGenerateContent")
-+    headers = {}
-+    if presentation == "query":
-+        uri = f"{uri}?key={key}"
-+    else:
-+        headers = {"x-goog-api-key": key}
-     setup = {"setup": {"model": model,
-                        "generationConfig": {"responseModalities": ["AUDIO"]}}}
--    tag = f"Live {version} handshake"
-+    tag = f"Live {version} handshake ({model})"
-+    if presentation == "query":
-+        tag += " [?key= diagnostic]"
-     try:
-         async with websockets.connect(
--                uri, additional_headers={"x-goog-api-key": key},
-+                uri, additional_headers=headers or None,
-                 open_timeout=recv_timeout, close_timeout=2) as ws:
-             try:
-                 await ws.send(json.dumps(setup))
-@@ -204,14 +396,30 @@ async def probe_live(key: str, version: str, model: str, *,
-         return False, f"{tag} → failed: {detail or type(error).__name__}"
+     call_list = list(calls or [])
+     batch_needs_confirm = any(
+-        not policy.decide(fc.name, getattr(fc, "args", None)).allow
++        not _decide(fc.name, getattr(fc, "args", None)).allow
+         for fc in call_list
+     )
  
- 
-+def env_report() -> str:
-+    """What runs this probe, sanitized: versions and presence flags only."""
-+    try:
-+        sdk = importlib.metadata.version("google-genai")
-+    except Exception:                                             # noqa: BLE001
-+        sdk = "unknown"
-+    proxy = any(os.environ.get(name) for name in
-+                ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"))
-+    env_key = any(os.environ.get(name) for name in
-+                  ("GEMINI_API_KEY", "GOOGLE_API_KEY"))
-+    import sys
-+    py = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
-+    return (f"env python={py} google-genai={sdk} "
-+            f"proxy={'present' if proxy else 'none'} "
-+            f"env-key={'present' if env_key else 'none'}")
-+
-+
- def summarise(rest_ok: bool | None,
-               live: dict[str, bool | None]) -> str:
--    """The one line that turns three results into a next step.
-+    """The one line that turns three results into a next step (simple form).
- 
--    Facts only: each branch states what the three answers jointly mean and
--    nothing stronger. In particular "raw handshake fine" does not claim the
--    app's own session will succeed — it claims the *key and transport* are not
--    what refused it, which is the narrower, provable statement.
-+    Kept for callers that only have the simple REST+handshake verdicts; the
-+    detailed probe uses `summarise_results`, which can also say "no Live
-+    models listed" and "only the query presentation worked".
-     """
-     refused = [v for v, ok in live.items() if ok is False]
-     accepted = [v for v, ok in live.items() if ok is True]
-@@ -234,29 +442,219 @@ def summarise(rest_ok: bool | None,
-             "failed — network?). Send the DIAG block back.")
- 
- 
--async def run_probe(key: str, model: str, *, session_version: str = "v1beta",
--                    transport: httpx.AsyncBaseTransport | None = None,
--                    live_base_uri: str = _LIVE_HOST,
--                    rest_url: str = REST_MODELS_URL) -> list[str]:
--    """All three checks, as Activity-Log lines. Never raises for a bad answer.
-+def _reading_facts(summary: dict) -> dict:
-+    """The Stage-3 branch inputs, computed once, plainly."""
-+    live = summary.get("live") or {}
-+    rest = summary.get("rest") or {}
-+    header_ok, query_ok, header_refused = [], [], False
-+    for (version, model, presentation), ok in live.items():
-+        if ok is True and presentation == "header":
-+            header_ok.append(f"{version} {model}")
-+        elif ok is True and presentation == "query":
-+            query_ok.append(f"{version} {model}")
-+        elif ok is False and presentation == "header":
-+            header_refused = True
-+    return {
-+        "header_ok": header_ok,
-+        "query_ok": query_ok,
-+        "header_refused": header_refused,
-+        "rest_ok_versions": [v for v, r in rest.items() if r.get("ok") is True],
-+        "rest_refused_all": bool(rest)
-+            and all(r.get("ok") is False for r in rest.values()),
-+        "live_listed": any(r.get("live") for r in rest.values()
-+                           if r.get("ok") is True),
-+        "generate": summary.get("generate"),
-+    }
-+
-+
-+def _reading_minimal(facts: dict) -> str | None:
-+    if not facts["header_ok"]:
-+        return None
-+    return ("reading: a minimal Live handshake worked "
-+            f"({'; '.join(facts['header_ok'])}) — the key, transport and model "
-+            "are fine; what the app itself sends beyond the minimum setup "
-+            "must be what the server refuses. Send the DIAG block back.")
-+
-+
-+def _reading_query_only(facts: dict) -> str | None:
-+    if not facts["query_ok"] or not facts["header_refused"]:
-+        return None
-+    return ("reading: Live accepted this key only with the key in the URL "
-+            f"({'; '.join(facts['query_ok'])}), not in the header — "
-+            "presentation-specific. Send the DIAG block back.")
-+
-+
-+def _reading_rest_refused(facts: dict) -> str | None:
-+    if not facts["rest_refused_all"]:
-+        return None
-+    extra = (" A plain text call was refused too."
-+             if facts["generate"] is False else "")
-+    return ("reading: REST refused this key too — the problem is the key "
-+            "or its project, not Live transport. Re-copy the full key "
-+            "from its details page (the list view is masked), or make a "
-+            "fresh key in the correct project." + extra
-+            + " Send the DIAG block back.")
-+
-+
-+def _reading_no_live_listed(facts: dict) -> str | None:
-+    if not facts["rest_ok_versions"] or facts["live_listed"]:
-+        return None
-+    return ("reading: REST accepts this key, but no Live model is listed "
-+            "for it on any version that answered — the key/project has no "
-+            "Live access as Google sees it. Check the project in AI "
-+            "Studio (right project? billing linked?). Send the DIAG block back.")
-+
-+
-+def _reading_live_refused(facts: dict) -> str | None:
-+    if not (facts["rest_ok_versions"] and facts["live_listed"]
-+            and facts["header_refused"]):
-+        return None
-+    extra = (" A plain text call with this key works."
-+             if facts["generate"] is True else "")
-+    return ("reading: REST accepts this key and lists Live models, but "
-+            "every minimal Live handshake was refused — a Live-specific "
-+            "refusal for this key (Google-side Live entitlement)."
-+            + extra + " Send the DIAG block back.")
-+
-+
-+_READING_RULES = (_reading_minimal, _reading_query_only, _reading_rest_refused,
-+                  _reading_no_live_listed, _reading_live_refused)
-+
-+
-+def summarise_results(summary: dict) -> str:
-+    """The reading line for a full detailed probe, branch by branch.
-+
-+    Facts only: each rule states what the answers jointly mean and nothing
-+    stronger. In particular "minimal handshake fine" does not claim the app's
-+    own session will succeed — it claims the *key and transport* are not what
-+    refused it, which is the narrower, provable statement.
-+    """
-+    facts = _reading_facts(summary)
-+    for rule in _READING_RULES:
-+        text = rule(facts)
-+        if text:
-+            return text
-+    return ("reading: the checks above could not settle it (a check itself "
-+            "failed — network?). Send the DIAG block back.")
- 
--    The session's own API version is probed first (that is the one that just
--    refused the app), then the other, so a version-specific refusal reads in
--    order. `transport`/`live_base_uri` exist for tests against a local server.
-+
-+def _live_ok(summary: dict) -> bool:
-+    """Did any header-presentation handshake reach setupComplete?"""
-+    return any(ok is True and p == "header"
-+               for (_v, _m, p), ok in (summary.get("live") or {}).items())
-+
-+
-+def append_diag_log(lines: list[str], path: Path) -> None:
-+    """Persist one DIAG block to `logs/live_diag.log`, best-effort, never raises.
-+
-+    A failed save is *noted* (`core/failures.py`), not swallowed: losing the
-+    evidence silently is how the next diagnosis starts from zero again.
-+    """
-+    try:
-+        path.parent.mkdir(parents=True, exist_ok=True)
-+        with open(path, "a", encoding="utf-8") as handle:
-+            handle.write("\n".join(lines) + "\n\n")
-+    except Exception as error:                                    # noqa: BLE001
-+        from core import failures
-+        failures.note("live_probe.append_diag_log", error)
-+
-+
-+_LOG_DEFAULT = object()
-+
-+
-+async def _live_leg(key: str, model: str, order: list[str], rest: dict,
-+                    live_base_uri: str, lines: list[str], summary: dict) -> None:
-+    """Header handshakes: session version first, app model then one listed other."""
-+    for version in order:
-+        listed = rest.get(version, {}).get("live") or []
-+        extra = next((name for name in listed if name != model), None)
-+        candidates = [model] + ([extra] if extra else [])
-+        for candidate in candidates:
-+            ok, line = await probe_live(key, version, candidate,
-+                                        base_uri=live_base_uri)
-+            summary["live"][(version, candidate, "header")] = ok
-+            lines.append(f"DIAG: {line}")
-+
-+
-+async def _query_leg(key: str, model: str, session_version: str,
-+                     transport: httpx.AsyncBaseTransport | None,
-+                     live_base_uri: str, lines: list[str], summary: dict) -> None:
-+    """The diagnostic-only `?key=` comparison: one REST listing, one handshake."""
-+    _ok, line, _live, _total, _text = await probe_models(
-+        key, "v1beta", transport=transport, presentation="query")
-+    lines.append(f"DIAG: {line}")
-+    ok, line = await probe_live(key, session_version, model,
-+                                base_uri=live_base_uri, presentation="query")
-+    summary["live"][(session_version, model, "query")] = ok
-+    lines.append(f"DIAG: {line}")
-+
-+
-+async def run_probe_detailed(key: str, model: str, *, session_version: str = "v1beta",
-+                             transport: httpx.AsyncBaseTransport | None = None,
-+                             live_base_uri: str = _LIVE_HOST,
-+                             log_path: object = _LOG_DEFAULT,
-+                             include_query: bool = True) -> tuple[list[str], dict]:
-+    """All checks, structured. Returns (DIAG lines, summary dict). Never raises
-+    for a bad answer; the lines are safe to log and to persist.
-+
-+    `transport`/`live_base_uri` exist for tests against a local server.
-+    `log_path` defaults to `logs/live_diag.log`; pass None to skip persisting.
-     """
-+    _quiet_loud_loggers()
-     key = str(key or "").strip()
-+    summary: dict = {"rest": {}, "generate": None, "live": {}}
-     lines = [f"DIAG: Live key check for {preview(key)} — model {model} "
--             "(safe to share; the key itself is never printed)"]
-+             "(safe to share; the key itself is never printed)",
-+             f"DIAG: {env_report()}"]
-     if not key:
-         lines.append("DIAG: no key is saved, so there was nothing to check.")
--        return lines
--    rest_ok, rest_line = await probe_rest(key, transport=transport, url=rest_url)
--    lines.append(f"DIAG: {rest_line}")
-+        return lines, summary
-+
-     order = [session_version] + [v for v in _VERSIONS if v != session_version]
--    live: dict[str, bool | None] = {}
-+    text_model: tuple[str, str] | None = None      # (version, model) for the control call
-     for version in order:
--        ok, line = await probe_live(key, version, model, base_uri=live_base_uri)
--        live[version] = ok
-+        ok, line, live_models, total, first_text = await probe_models(
-+            key, version, transport=transport)
-+        summary["rest"][version] = {
-+            "ok": ok, "live": live_models, "total": total}
-         lines.append(f"DIAG: {line}")
--    lines.append(f"DIAG: {summarise(rest_ok, live)}")
-+        if text_model is None and first_text:
-+            text_model = (version, first_text)
-+
-+    if text_model is not None:
-+        ok, line = await probe_generate(key, text_model[0], text_model[1],
-+                                        transport=transport)
-+        summary["generate"] = ok
-+        lines.append(f"DIAG: {line}")
-+    elif any(r["ok"] is True for r in summary["rest"].values()):
-+        lines.append("DIAG: generateContent control → skipped (no text model listed)")
-+
-+    await _live_leg(key, model, order, summary["rest"], live_base_uri, lines, summary)
-+    if include_query:
-+        await _query_leg(key, model, session_version, transport,
-+                         live_base_uri, lines, summary)
-+
-+    lines.append(f"DIAG: {summarise_results(summary)}")
-+    path = diag_log_path() if log_path is _LOG_DEFAULT else log_path
-+    if path is not None:
-+        append_diag_log(lines, Path(path))
-+    return lines, summary
-+
-+
-+async def run_probe(key: str, model: str, *, session_version: str = "v1beta",
-+                    transport: httpx.AsyncBaseTransport | None = None,
-+                    live_base_uri: str = _LIVE_HOST,
-+                    rest_url: str = REST_MODELS_URL,
-+                    log_path: object = _LOG_DEFAULT) -> list[str]:
-+    """All three checks, as Activity-Log lines. Never raises for a bad answer.
-+
-+    The session's own API version is probed first (that is the one that just
-+    refused the app), then the other, so a version-specific refusal reads in
-+    order. `transport`/`live_base_uri` exist for tests against a local server.
-+    `rest_url` is accepted for compatibility and unused — the detailed probe
-+    lists both versions itself.
-+    """
-+    lines, _summary = await run_probe_detailed(
-+        key, model, session_version=session_version, transport=transport,
-+        live_base_uri=live_base_uri, log_path=log_path)
-     return lines
+     responses = []
+     for fc in call_list:
+-        decision = policy.decide(fc.name, getattr(fc, "args", None))
++        decision = _decide(fc.name, getattr(fc, "args", None))
+         if batch_needs_confirm and decision.allow and decision.tier is not policy.Tier.OBSERVE:
+             responses.append(
+                 response_factory(
+diff --git a/docs/INDEX.md b/docs/INDEX.md
+index 35577f4..7d349a5 100644
+--- a/docs/INDEX.md
++++ b/docs/INDEX.md
+@@ -104,6 +104,7 @@ Ultron's source is split by responsibility. This page groups guides by task; the
+ | [`../log.txt`](../log.txt) | Append-only build and investigation log |
+ | [`engineering/HISTORICAL_JOURNEY.md`](engineering/HISTORICAL_JOURNEY.md) | Owner-facing project journey, including defects and corrections |
+ | [`engineering/SESSION_LOG.md`](engineering/SESSION_LOG.md) | Dated task and handoff notes |
++| [`engineering/POLICY_PATCH_PROPOSAL.md`](engineering/POLICY_PATCH_PROPOSAL.md) | Owner-review proposal for the protected `core/policy.py` correction (#178/#177); not yet applied |
+ | [`MAINTAINERS.md`](MAINTAINERS.md) | Owner's recorded preferences and unresolved prompts |
+ | [`engineering/PREVIOUS_HANDOVER.md`](engineering/PREVIOUS_HANDOVER.md) | Superseded older handover, preserved as history |
+ | [`audits/reload-review-follow-up.md`](audits/reload-review-follow-up.md) | Follow-up notes to the module-reload review audit |
 diff --git a/docs/MAP.md b/docs/MAP.md
-index 5816607..557dc68 100644
+index 557dc68..23c9303 100644
 --- a/docs/MAP.md
 +++ b/docs/MAP.md
 @@ -3,7 +3,7 @@
  Generated by `python scripts/map.py --write`. Do not edit by hand;
  edit the module docstring instead and run it again.
  
--## `core/` — 99 modules, 29,114 lines
-+## `core/` — 99 modules, 29,514 lines
+-## `core/` — 99 modules, 29,514 lines
++## `core/` — 99 modules, 29,680 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
-@@ -40,7 +40,7 @@ edit the module docstring instead and run it again.
+@@ -27,15 +27,15 @@ edit the module docstring instead and run it again.
+ | `bridges.py` | 385 | core/bridges.py — talking to big external tools without pretending to own them. | test_health_center, test_suite_providers |
+ | `close_codes.py` | 87 | core/close_codes.py — reading a provider's close message without guessing. | test_live_probe, test_provider_schema |
+ | `code_checks.py` | 769 | What the coding agent knows about ANY project before it writes, and how it | test_removed_features |
+-| `confirm.py` | 162 | core/confirm.py — a confirmation the model cannot forge. | test_architecture_boundaries, test_ast_guardian_bypasses, test_batch_gate, test_boot_guard, test_gate_holds_input, test_mark_integration, test_memory_safety, test_mental, test_policy, test_prompt_editor, test_prompt_gate, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_suite_safety, test_ui_action |
++| `confirm.py` | 162 | core/confirm.py — a confirmation the model cannot forge. | test_architecture_boundaries, test_ast_guardian_bypasses, test_batch_gate, test_boot_guard, test_boundary_guard, test_gate_holds_input, test_mark_integration, test_memory_safety, test_mental, test_policy, test_prompt_editor, test_prompt_gate, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_suite_safety, test_ui_action |
+ | `conversation_context.py` | 64 | Bounded transcript carry-over for session changes that cannot resume server state. | test_conversation_context, test_local_context_support |
+ | `cost_accounting.py` | 271 | Explicit-price token cost estimates; never guess provider prices. | test_cost_accounting |
+-| `crash.py` | 467 | core/crash.py — a crash that leaves a record, instead of a window that vanishes. | test_api_key_detect, test_bugfix_pass, test_child_output, test_crash, test_dispatch_smoke, test_edge_cases, test_launch_guard, test_ledger_selfcheck, test_memory_safety, test_native_watch, test_piper_download, test_provider_schema, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_selfimprove, test_tool_contract, test_verify_script, test_video_player, test_wake_word, test_web_platforms |
++| `crash.py` | 467 | core/crash.py — a crash that leaves a record, instead of a window that vanishes. | test_api_key_detect, test_bugfix_pass, test_child_output, test_crash, test_dispatch_smoke, test_edge_cases, test_launch_guard, test_ledger_selfcheck, test_memory_safety, test_native_watch, test_piper_download, test_provider_schema, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_selfimprove, test_tool_contract, test_ui_diagnostics, test_verify_script, test_video_player, test_wake_word, test_web_platforms |
+ | `curriculum.py` | 252 | core/curriculum.py — the eight subjects Ultron holds, from basics to advanced. | test_curriculum, test_mental |
+-| `custom_gate.py` | 165 | Human-only, fail-closed action gate for both MARK voice engines. | test_architecture_boundaries, test_batch_gate, test_display_text, test_gate_holds_input, test_mark_integration, test_policy |
++| `custom_gate.py` | 331 | Human-only, fail-closed action gate for both MARK voice engines. | test_architecture_boundaries, test_batch_gate, test_boundary_guard, test_display_text, test_gate_holds_input, test_mark_integration, test_policy |
+ | `digest.py` | 221 | core/digest.py — the daily digest: it tells you, and it does nothing else. | test_background_loops, test_crash, test_plugins_bundle, test_proof_gate, test_self_change, test_suite_assistant |
+ | `display_text.py` | 93 | core/display_text.py — text that is shown to the owner for a decision, shown as it is. | test_display_text |
+-| `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_bootstrap, test_hybrid_ipc, test_live_probe, test_live_transport, test_setup_overlay_detect, test_workflow_hygiene |
++| `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_bootstrap, test_boundary_guard, test_hybrid_ipc, test_live_probe, test_live_transport, test_setup_overlay_detect, test_workflow_hygiene |
+ | `evolution_rubrics.py` | 99 | Dynamic rubric generation and multi-paradigm architecture tournament for Ultron. | test_evolution_rubrics |
  | `expression.py` | 293 | core/expression.py — what the face is feeling, as numbers. | test_expression, test_launchers, test_plugins_bundle, test_upstream_sync |
  | `failures.py` | 130 | Where a failure goes when nothing can be done about it. | test_background_loops, test_child_output, test_computer_capability, test_config_safety, test_crash, test_dispatch_smoke, test_file_controller_hardening, test_gemini_resilience, test_health_center, test_hybrid_ipc, test_installer, test_leaf_generations, test_memory_safety, test_native_watch, test_providers_panel_reports, test_self_change, test_suite_assistant, test_tool_contract, test_tool_gateway, test_triggers, test_tts_fallback, test_video_player, test_wake_word |
- | `fuzzy.py` | 488 | core/fuzzy.py — matching what somebody said to what is actually installed. | test_fuzzy |
--| `gemini.py` | 1,022 | One place where the assistant's one-shot Gemini calls are made. | test_api_key_detect, test_gemini_api_version, test_gemini_local_auto_fallback, test_gemini_resilience, test_live_probe, test_local_fallback, test_routing_runtime, test_suite_assistant, test_suite_providers |
-+| `gemini.py` | 1,024 | One place where the assistant's one-shot Gemini calls are made. | test_api_key_detect, test_gemini_api_version, test_gemini_local_auto_fallback, test_gemini_resilience, test_live_probe, test_local_fallback, test_routing_runtime, test_suite_assistant, test_suite_providers |
- | `github.py` | 202 | core/github.py — GitHub, natively, with the token kept where tokens belong. | test_boot_guard, test_dependency_policy, test_file_controller_hardening, test_hybrid_ipc, test_lint_ratchet, test_native_build_check, test_native_watch, test_pr_readiness, test_readme, test_removed_features, test_schedule_packs, test_self_change, test_suite_algorithms, test_suite_safety, test_supervisor_source, test_upstream_sync, test_web_platforms, test_workflow_hygiene |
- | `heartbeat.py` | 108 | core/heartbeat.py — Client-side heartbeat emitter for ULTRON. | test_dispatch_smoke, test_hybrid_ipc, test_native_build_check, test_native_watch |
- | `hotkey.py` | 185 | Push-to-talk — hold a key, speak, release. | test_ui_ladder |
 @@ -52,7 +52,7 @@ edit the module docstring instead and run it again.
  | `launch_guard.py` | 130 | Stop a startup with a sentence, not a traceback. | test_launch_guard, test_readme |
  | `lazyimport.py` | 151 | core/lazyimport.py — third-party imports that are paid only if they are used. | test_gemini_api_version, test_suite_providers |
  | `leaf_generations.py` | 201 | Transactional generations for reloadable action and plugin leaves. | test_leaf_generations, test_leaf_reload |
--| `live_probe.py` | 262 | core/live_probe.py — when Google refuses the key on Live, ask Google itself, in the open. | test_live_probe |
-+| `live_probe.py` | 660 | core/live_probe.py — when Google refuses the key on Live, ask Google itself, in the open. | test_live_probe |
+-| `live_probe.py` | 660 | core/live_probe.py — when Google refuses the key on Live, ask Google itself, in the open. | test_live_probe |
++| `live_probe.py` | 660 | core/live_probe.py — when Google refuses the key on Live, ask Google itself, in the open. | test_live_probe, test_ui_diagnostics |
  | `llm_client.py` | 404 | Local LLM client for MARK XL. | test_child_output |
  | `local_detector.py` | 515 | core/local_detector.py — Auto-detection and metadata extraction for local models. | test_gemini_local_auto_fallback, test_local_context_support, test_local_detector |
  | `local_ocr.py` | 49 | Optional local-only OCR. This module never opens a network connection. | test_local_ocr |
+@@ -67,16 +67,16 @@ edit the module docstring instead and run it again.
+ | `platform_support.py` | 175 | core/platform_support.py — what this particular machine can actually let the | test_core_foundation |
+ | `platforms.py` | 134 | core/platforms.py — the other technical platforms, read-only and honest. | test_api_key_detect, test_applescript_quoting, test_web_platforms |
+ | `plugin_loader.py` | 407 | Plugin discovery, validation, collision detection, and dispatch. | test_dispatch_smoke, test_fast_gate_groups, test_leaf_reload, test_plugins_bundle, test_provider_schema, test_suite_safety, test_tool_contract |
+-| `policy.py` | 480 | core/policy.py — risk tiers that decide whether an action needs a human. | test_action_audit, test_architecture_boundaries, test_ast_guardian, test_ast_guardian_bypasses, test_bugfix_pass, test_fast_gate_groups, test_gate_holds_input, test_leaf_reload, test_local_detector, test_mcp_client, test_mental, test_policy, test_prompt_editor, test_prompt_gate, test_self_change, test_self_modify_gate, test_suite_assistant, test_suite_providers, test_suite_safety, test_tool_contract, test_update_releases, test_wallpaper_url |
++| `policy.py` | 480 | core/policy.py — risk tiers that decide whether an action needs a human. | test_action_audit, test_architecture_boundaries, test_ast_guardian, test_ast_guardian_bypasses, test_boundary_guard, test_bugfix_pass, test_fast_gate_groups, test_gate_holds_input, test_leaf_reload, test_local_detector, test_mcp_client, test_mental, test_policy, test_prompt_editor, test_prompt_gate, test_self_change, test_self_modify_gate, test_suite_assistant, test_suite_providers, test_suite_safety, test_tool_contract, test_update_releases, test_wallpaper_url |
+ | `process_watch.py` | 519 | core/process_watch.py — supervising the jobs Ultron did not start. | test_process_watch, test_sidecar |
+ | `prompt_store.py` | 409 | The system prompt, as a thing the owner can read and the assistant can edit. | test_prompt_editor, test_prompt_gate |
+ | `reconnect_policy.py` | 152 | core/reconnect_policy.py — why the session dropped, and what to do about it. | test_api_key_detect, test_suite_providers |
+ | `reputation.py` | 205 | core/reputation.py — how much to trust a tool, as a number with an error bar. | test_suite_algorithms |
+ | `routing.py` | 686 | core/routing.py — which provider and model answers which kind of request. | test_branch_report, test_edge_cases, test_routing, test_routing_runtime, test_self_healing, test_session_memory_search, test_setup_overlay_detect |
+ | `routing_runtime.py` | 374 | Runtime adapter from the pure routing table to configured LLM clients. | test_routing_runtime |
+-| `sandbox.py` | 156 | OS-level subprocess containment for ULTRON (Windows Job Objects + POSIX rlimit). | test_architecture_boundaries, test_native_claims, test_sandbox |
++| `sandbox.py` | 156 | OS-level subprocess containment for ULTRON (Windows Job Objects + POSIX rlimit). | test_architecture_boundaries, test_native_claims, test_sandbox, test_ui_diagnostics |
+ | `secret_store.py` | 136 | Reversible secret protection for ULTRON configuration stores. | test_architecture_boundaries, test_secret_store |
+-| `self_change.py` | 735 | core/self_change.py — Ultron changing its own body, one shown step at a time. | test_boot_guard, test_crash, test_health_center, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
++| `self_change.py` | 735 | core/self_change.py — Ultron changing its own body, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_health_center, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
+ | `selfimprove.py` | 408 | core/selfimprove.py — self-improvement that has to prove itself first. | test_selfimprove |
+ | `sidecar.py` | 209 | core/sidecar.py — the compiled supervisor, seen from the Python side. | test_atspi_sidecar, test_child_output, test_process_watch, test_proof_gate, test_routing_runtime, test_sidecar, test_suite_assistant |
+ | `situation.py` | 528 | core/situation.py - what is already on this machine, read as data. | test_process_watch, test_situation |
 @@ -116,7 +116,7 @@ edit the module docstring instead and run it again.
  | `autonomy_governor.py` | 122 | One shared, lock-protected session budget; never authorizes a tool. | test_autonomy_upgrades, test_decision_layers |
  | `brain.py` | 1,379 | Jarvis Brain - LLM reasoning, intent classification, and skill routing. | test_autonomy_upgrades, test_plan_state, test_setup_overlay_detect |
  | `compat.py` | 196 | Optional-dependency adapters; importing this module needs only Python. | test_autonomy_upgrades |
--| `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_local_detector, test_local_model, test_mcp_client, test_policy, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
-+| `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_live_probe, test_local_detector, test_local_model, test_mcp_client, test_policy, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
+-| `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_live_probe, test_local_detector, test_local_model, test_mcp_client, test_policy, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
++| `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_boundary_guard, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_live_probe, test_local_detector, test_local_model, test_mcp_client, test_policy, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
  | `evidence.py` | 203 | Bounded file verification and conflict-aware write backups. | test_autonomy_upgrades, test_bandit_weighted, test_crash, test_dependency_policy, test_doc_references, test_evolve_script, test_fuzzy, test_meta_tool_radar, test_plan_state, test_proof_gate, test_provider_schema, test_repair_judgment, test_suite_algorithms, test_suite_assistant, test_unified_undo |
  | `failure_memory.py` | 175 | Bounded local incident signatures and cooldowns, not an authorization policy. | test_autonomy_upgrades |
  | `goal_verifier.py` | 147 | Deterministic, workspace-confined assertions; never executes project code. | test_autonomy_upgrades |
-@@ -232,7 +232,7 @@ edit the module docstring instead and run it again.
- | `config_manager.py` | 1,070 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_native_watch, test_persona_switch_settings, test_philosophy, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
- | `memory_manager.py` | 802 | The long-term memory: what the user has asked Ultron to remember. | test_atomic_file, test_edge_cases, test_memory_changes, test_memory_safety, test_proof_gate, test_runtime_files_ignored, test_session_memory_search, test_suite_assistant, test_suite_safety, test_unified_undo, test_verify_script |
+@@ -134,7 +134,7 @@ edit the module docstring instead and run it again.
+ | `preflight.py` | 248 | Read-only preconditions, dependency-aware incidents and optimistic drift guards. | test_autonomy_upgrades |
+ | `repair_adapter.py` | 429 | A bounded Python-shaped argument adapter language, NOT arbitrary Python exec. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `repair_judgment.py` | 127 | Deterministic repair applicability, not model confidence or authorization. | test_repair_judgment |
+-| `runtime.py` | 181 | Explicit execution boundaries for the native command center. | test_architecture_boundaries, test_dispatch_smoke, test_health_center, test_repair_judgment, test_routing_runtime, test_self_healing, test_suite_providers |
++| `runtime.py` | 181 | Explicit execution boundaries for the native command center. | test_architecture_boundaries, test_boundary_guard, test_dispatch_smoke, test_health_center, test_repair_judgment, test_routing_runtime, test_self_healing, test_suite_providers |
+ | `schedule.py` | 153 | custom_jarvis/schedule.py — when to interrupt you, and when not to. | test_expression, test_schedule_packs, test_session_memory_search, test_suite_providers, test_upstream_sync |
+ | `self_healing.py` | 531 | Bounded, evidence-driven repair orchestration and explicit provider escalation. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `selfupdate.py` | 250 | custom_jarvis/selfupdate.py — update from GitHub without losing the session. | test_shipping |
+@@ -170,7 +170,7 @@ edit the module docstring instead and run it again.
+ | `tech_platforms.py` | 91 | tech_platforms — the technical world outside GitHub, in one tool. | test_web_platforms |
+ | `voicestudio_bridge.py` | 58 | voicestudio.py — bridge to VoiceStudio. | test_plugins_bundle, test_provider_schema, test_suite_safety |
  
--## `scripts/` — 33 modules, 11,627 lines
-+## `scripts/` — 34 modules, 11,702 lines
+-## `actions/` — 33 modules, 17,470 lines
++## `actions/` — 33 modules, 17,472 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
-@@ -247,6 +247,7 @@ edit the module docstring instead and run it again.
- | `check_mutations.py` | 224 | Targeted seeded mutation checks; not a comprehensive mutation score. | — |
- | `collect_install.py` | 444 | scripts/collect_install.py — find the DATA in an install folder, and prove it. | test_collect_install, test_launchers |
- | `deep_scan.py` | 548 | Read the whole tree and report what a reviewer would complain about. | test_api_key_detect, test_doc_references, test_suite_assistant |
-+| `diagnose_live_key.py` | 75 | scripts/diagnose_live_key.py — ask Google about a key, without the app. | test_live_probe |
- | `evolve.py` | 265 | scripts/evolve.py — the missing engine for core/selfimprove.py. | test_evolve_script, test_runtime_files_ignored |
- | `fake_provider.py` | 340 | A local stand-in for any OpenAI-compatible model server. | test_live_transport |
- | `fast_verify.py` | 400 | Fast, offline verification for every branch update. | test_fast_gate_groups, test_fast_verify |
-@@ -270,7 +271,7 @@ edit the module docstring instead and run it again.
+@@ -178,13 +178,13 @@ edit the module docstring instead and run it again.
+ | `browser_control.py` | 1,395 | The browser tool: opens, drives and reads web pages in a real browser through Playwright. | test_capability_guide, test_policy, test_proof_gate, test_suite_providers, test_tool_contract |
+ | `capability_guide.py` | 183 | Map a user's goal to existing tools and skills, including common synonyms. | test_capability_guide |
+ | `code_helper.py` | 715 | The coding helper tool: writes, edits, explains, runs, optimises and builds code, and debugs from a | test_tool_contract, test_unified_undo |
+-| `computer_control.py` | 858 | The desktop-control tool: moves the mouse, clicks, types, presses keys, scrolls, drags, uses the | test_applescript_quoting, test_batch_gate, test_capability_guide, test_computer_capability, test_gate_holds_input, test_policy, test_scroll_units, test_tool_contract, test_ui_control_action |
++| `computer_control.py` | 858 | The desktop-control tool: moves the mouse, clicks, types, presses keys, scrolls, drags, uses the | test_applescript_quoting, test_batch_gate, test_boundary_guard, test_capability_guide, test_computer_capability, test_gate_holds_input, test_policy, test_scroll_units, test_tool_contract, test_ui_control_action |
+ | `computer_settings.py` | 1,271 | Computer settings and window controls: volume, brightness, windows, tabs, scrolling, typing, | test_mute_state, test_policy, test_tool_contract |
+ | `curriculum.py` | 303 | core/curriculum.py — the syllabus Ultron holds, reachable by voice. | test_curriculum, test_mental |
+-| `desktop.py` | 682 | The desktop tool: the wallpaper, and tidying the Desktop folder, on Windows, macOS and Linux. | test_applescript_quoting, test_autonomy_upgrades, test_capability_guide, test_computer_capability, test_edge_cases, test_scroll_units, test_source_hygiene, test_ui_atspi, test_unified_undo, test_wallpaper_url |
++| `desktop.py` | 682 | The desktop tool: the wallpaper, and tidying the Desktop folder, on Windows, macOS and Linux. | test_applescript_quoting, test_autonomy_upgrades, test_boundary_guard, test_capability_guide, test_computer_capability, test_edge_cases, test_scroll_units, test_source_hygiene, test_ui_atspi, test_unified_undo, test_wallpaper_url |
+ | `dev_agent.py` | 1,852 | The coding tool: builds a new project from a description, or changes an existing folder, with the | test_pillar4_capabilities, test_policy, test_runtime_files_ignored, test_unified_undo |
+-| `file_controller.py` | 1,075 | The file tool: list, create, read, write, copy, move, rename, delete and search files and folders, | test_edge_cases, test_file_controller_hardening, test_file_controller_security, test_find_files_sensitive, test_mental, test_policy, test_suite_safety, test_tool_contract, test_tool_gateway, test_unified_undo |
+-| `file_processor.py` | 1,168 | file_processor.py — JARVIS Universal File Processor | test_capability_guide, test_dependency_policy, test_file_processor_safety, test_file_processor_undo, test_lint_ratchet, test_source_hygiene, test_unified_undo |
++| `file_controller.py` | 1,077 | The file tool: list, create, read, write, copy, move, rename, delete and search files and folders, | test_boundary_guard, test_edge_cases, test_file_controller_hardening, test_file_controller_security, test_find_files_sensitive, test_mental, test_policy, test_suite_safety, test_tool_contract, test_tool_gateway, test_unified_undo |
++| `file_processor.py` | 1,168 | file_processor.py — JARVIS Universal File Processor | test_boundary_guard, test_capability_guide, test_dependency_policy, test_file_processor_safety, test_file_processor_undo, test_lint_ratchet, test_source_hygiene, test_unified_undo |
+ | `flight_finder.py` | 451 | The flight search tool: opens Google Flights for a route and date through the browser tool, has | test_tool_usage_loop, test_triggers, test_unified_undo |
+ | `game_updater.py` | 1,226 | The game-updater tool: keeps Steam and Epic games updated, installs Steam games, and can shut the | test_policy |
+ | `health_center.py` | 158 | Detected issue inbox with persistent ignore controls and background repair proposals. | test_health_center |
+@@ -196,7 +196,7 @@ edit the module docstring instead and run it again.
+ | `reasoning.py` | 333 | Ultron thinking with the syllabus, out loud. | test_mental |
+ | `reminder.py` | 427 | The reminder tool: schedules a one-off desktop notification at a date and time with the operating | test_suite_assistant, test_tool_usage_loop, test_triggers, test_unified_undo |
+ | `screen_processor.py` | 219 | Screen & webcam capture for JARVIS vision. | test_config_safety, test_suite_providers, test_tool_contract |
+-| `self_change.py` | 385 | Changing its own source — reachable by voice, one shown step at a time. | test_boot_guard, test_crash, test_health_center, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
++| `self_change.py` | 385 | Changing its own source — reachable by voice, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_health_center, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
+ | `send_message.py` | 493 | The messaging tool: sends a message to a person in WhatsApp, Telegram, Signal, Discord, Instagram or | test_action_audit, test_policy, test_suite_providers |
+ | `situation_report.py` | 105 | actions/situation_report.py - the model asking what is on the machine now. | test_situation |
+ | `skill_guide.py` | 87 | actions/skill_guide.py - reading the written skills while the session runs. | test_skill_docs |
+@@ -271,7 +271,7 @@ edit the module docstring instead and run it again.
  | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
  | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
  
--## `tests/` — 158 modules, 42,129 lines
-+## `tests/` — 158 modules, 42,359 lines
+-## `tests/` — 158 modules, 42,359 lines
++## `tests/` — 160 modules, 42,748 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
-@@ -341,7 +342,7 @@ edit the module docstring instead and run it again.
- | `test_lint_ratchet.py` | 353 | `scripts/lint_ratchet.py`: the fast gate's lint step, compared with the base instead of with zero. | — |
- | `test_linux_launcher.py` | 139 | Regression tests for the sole approved Linux/Omarchy preview launcher. | — |
- | `test_live_config.py` | 402 | tests/test_live_config.py — can a session actually be configured, and does the | test_live_config |
--| `test_live_probe.py` | 200 | tests/test_live_probe.py — the Live key diagnostic, against a local server. | test_live_probe |
-+| `test_live_probe.py` | 430 | tests/test_live_probe.py — the Live key diagnostic, against a local server. | test_live_probe |
- | `test_live_transport.py` | 286 | tests/test_live_transport.py — the provider path over a real socket. | test_live_transport |
- | `test_local_context_support.py` | 95 | Context-length support: GGUF metadata reading, server hints, model-aware carryover. | — |
- | `test_local_detector.py` | 146 | Tests for the bounded, read-only local model inventory. | — |
+@@ -295,6 +295,7 @@ edit the module docstring instead and run it again.
+ | `test_batch_gate.py` | 40 | Tests for core/custom_gate.py dispatch_batch — preventing same-turn confirmation bypasses. | — |
+ | `test_boot_guard.py` | 739 | A change Ultron made to its own code has to survive a start, or it is put back. | — |
+ | `test_bootstrap.py` | 547 | tests/test_bootstrap.py — the double-click path. | test_bootstrap, test_suite_safety |
++| `test_boundary_guard.py` | 299 | Regression tests for the boundary guard in core/custom_gate.py (#178, #177). | — |
+ | `test_branch_report.py` | 53 | Tests for the branch report: parsing, grouping, and the shallow-clone note. | — |
+ | `test_bugfix_pass.py` | 717 | tests/test_bugfix_pass.py — defects found by reading the code, not by looking. | test_bugfix_pass |
+ | `test_capability_guide.py` | 97 | Routing checks for the capability guide. | — |
+@@ -418,6 +419,7 @@ edit the module docstring instead and run it again.
+ | `test_ui_atspi.py` | 459 | The Linux AT-SPI adapter is optional, semantic and safe by default. | — |
+ | `test_ui_bridge.py` | 142 | The accessibility bridge must never advertise a backend it cannot drive. | — |
+ | `test_ui_control_action.py` | 281 | tests/test_ui_control_action.py — the tool the model actually calls. | test_ui_control_action |
++| `test_ui_diagnostics.py` | 90 | Issue #175: the setup diagnostics worker must never touch Qt. | — |
+ | `test_ui_ladder.py` | 329 | tests/test_ui_ladder.py — the answer to "what if there is no button tree". | test_ui_ladder |
+ | `test_ui_settings_writes.py` | 145 | The window must save identity and persona choices through the settings module. | test_persona_switch_settings, test_ui_settings_writes |
+ | `test_ui_tree.py` | 297 | tests/test_ui_tree.py — the snapshot model, without an operating system. | test_ui_tree |
+diff --git a/docs/NEXT_CHECKPOINTS.md b/docs/NEXT_CHECKPOINTS.md
+index 1ceb53c..b6cd3f6 100644
+--- a/docs/NEXT_CHECKPOINTS.md
++++ b/docs/NEXT_CHECKPOINTS.md
+@@ -1,4 +1,31 @@
+-## Current continuation point — 2026-12-04
++## Current continuation point — 2026-12-29
++
++**Repository:** `tanushgargjanuary-bot/Ultron-Jarvis`
++**Base code commit:** `bf1353dc56193de3fea3c9eefd9e1a84c6888fe3` (PR #142 merged; AQ. diagnostics v2)
++**This round (in review, not yet merged):** boundary guard for issues #178/#177 + diagnostics mailbox for #175. `core/policy.py` untouched (protected referee file); the central policy correction is proposed in `docs/engineering/POLICY_PATCH_PROPOSAL.md` for owner review through `core/self_change.py`.
++
++### What changed in this round
++
++- `core/custom_gate.py`: `_decide` hardens `policy.decide` at the shared dispatch boundary both voice engines use. `file_processor run` always confirms; save/transform actions confirm outside approved workspace roots (conditional prompt-saves pass with `save` off or inside the roots; pure reads still run); unknown/empty `file_processor` actions fail closed; `desktop_control` passes only wallpaper/list/stats/current_wallpaper; `file_controller copy` confirms outside the roots. The guard only upgrades to the existing freeze-and-confirm flow; it never loosens a policy verdict.
++- `ui.py`: setup diagnostics worker no longer emits a Qt signal from its thread (issue #175). It appends `(generation, lines)` to a plain deque; the overlay's own QTimer drains it on the UI thread and discards stale generations.
++- `actions/file_controller.py`: the Windows Startup folder is now a sensitive path, refused outright even behind a confirmation.
++- Tests: `tests/test_boundary_guard.py`, `tests/test_ui_diagnostics.py`. Docs: `docs/engineering/POLICY_PATCH_PROPOSAL.md`, SESSION_LOG, log.txt MARK LVII, INDEX.
++
++### Evidence boundaries
++
++- Local (sandbox venv): neighbouring batch 133 tests OK (2 Qt functional tests skipped — no Qt libs in the sandbox; they run in CI), `scripts/fast_verify.py` 12/12, `TheCeilings` at baseline, architecture boundaries green. Exact-head hosted Linux/Windows checks remain the authority for Qt and platform paths.
++- Not proven here: real voice-session dispatch on the owner's machine (cannot run in the sandbox); the central `core/policy.py` verdicts (protected file — owner self-change approval pending, see the proposal). Issues #178/#177 remain open until that patch is integrated; #175 closes with this round's merge.
++- Unchanged from the previous round: AQ. key Stage-2 diagnostics still await owner-run output (RUN LIVE DIAGNOSTICS button or `scripts/diagnose_live_key.py`).
++
++**Next actions**
++1. Owner reviews/merges this round's Jarvis draft PR; optionally approves `docs/engineering/POLICY_PATCH_PROPOSAL.md` through the five-stage `core/self_change.py` path, then flips `CentralPolicyLimitationTests`.
++2. Policy cluster continues: #176 (computer_settings tier names), #179 (double confirmation), #180 (nine tools missing from policy tables).
++3. Owner runs the AQ. Live diagnostics and shares the sanitized DIAG block for the Stage-3 decision.
++4. Re-read live GitHub refs before acting; snapshots here are dated evidence, not live state.
++
++---
++
++## Previous operating snapshot — 2026-12-04
+ 
+ **Repository:** `tanushgargjanuary-bot/Ultron-Jarvis`
+ **Code merge commit:** `0f5e4486df1ff8cb14c23ca98f8d30a5316e3a44` (PR #76)
+diff --git a/docs/engineering/POLICY_PATCH_PROPOSAL.md b/docs/engineering/POLICY_PATCH_PROPOSAL.md
+new file mode 100644
+index 0000000..2be78a1
+--- /dev/null
++++ b/docs/engineering/POLICY_PATCH_PROPOSAL.md
+@@ -0,0 +1,135 @@
++# Proposed central correction to `core/policy.py` (owner review artifact)
++
++**Status:** proposed 2026-12-29, **not applied**. `core/policy.py` is a
++protected referee file (AGENTS.md): agents must never write it directly. This
++document is the minimal central correction prepared for the owner to apply
++through the five-stage `core/self_change.py` path (propose, rehearse in a
++copy, the owner's yes, the owner's CONFIRM press, apply — revert available).
++Until it is applied, `policy.decide` alone still returns the old verdicts
++this proposal fixes; `tests/test_boundary_guard.py`
++(`CentralPolicyLimitationTests`) pins that fact so integration cannot happen
++silently. Issues #178 and #177 stay open until this lands.
++
++## Why a separate proposal
++
++The runtime routes are already closed by the boundary guard in
++`core/custom_gate.py` (`_decide`, shipped 2026-12-29): both voice engines
++dispatch native tools through that module, and the guard upgrades the calls
++below to the existing freeze-and-confirm flow. What remains is the central
++truth: `policy.decide` is also consulted by status output and future
++callers, and its tables should classify these actions correctly in their
++own right. The guard can only *upgrade* (allow -> ask); some hunks below
++(complete `desktop_control` reads) would *loosen* routine-allowed reads
++that the guard currently confirms — that loosening is the owner's call,
++which is exactly why it belongs in self-change review.
++
++## Hunk 1 — `file_controller copy` gets the workspace destination rule (#177)
++
++Current (`_escalate`, the unconditional line):
++
++```python
++    if name == "file_controller" and action in ("copy",):
++        return Decision(Tier.ROUTINE, True, "copy leaves the original in place")
++```
++
++Proposed, mirroring the write-verb rule directly above it:
++
++```python
++    if name == "file_controller" and action in ("copy",):
++        # A copy is a write at the destination: routine only inside the
++        # approved workspace, guarded anywhere else — the same rule the
++        # write verbs above already follow.
++        for key in ("destination", "dest", "target"):
++            if key in args and _path_inside_workspace(args[key]):
++                return Decision(
++                    Tier.ROUTINE, True, "'copy' inside the approved workspace")
++        return Decision(
++            Tier.GUARDED, False, "'copy' outside the approved workspace")
++```
++
++Note: with no destination argument present this returns GUARDED where the
++boundary guard passes through to the handler's own refusal. Either is safe;
++the proposal keeps one simple rule ("no verifiable inside-workspace
++destination -> ask") and the handler still refuses a missing destination
++after any confirmation.
++
++## Hunk 2 — complete the `desktop_control` table (#178)
++
++Current table lists only `wallpaper` (routine) and a `screenshot` entry
++that names no real action (see #176 for the naming drift). Proposed
++additions to `_ACTION_TIERS["desktop_control"]`:
++
++```python
++    "desktop_control": {
++        "wallpaper": Tier.ROUTINE,
++        "current_wallpaper": Tier.ROUTINE,
++        "list": Tier.ROUTINE,
++        "stats": Tier.ROUTINE,
++        "wallpaper_url": Tier.GUARDED,
++        "organize": Tier.GUARDED,
++        "clean": Tier.GUARDED,
++    },
++```
++
++`list`/`stats`/`current_wallpaper` are pure reads (no file moves). Dropping
++the fake `screenshot` sensor entry belongs with #176; it is harmless here
++either way because no such action exists in `actions/desktop.py`.
++
++## Hunk 3 — `file_processor` execution and unconditional-save actions (#178)
++
++Current table lists only `read`/`summarise`/`summarize` (observe). Proposed
++additions — execution always guarded, and every action whose handler
++unconditionally writes an output file:
++
++```python
++        "run": Tier.GUARDED,
++        "resize": Tier.GUARDED, "compress": Tier.GUARDED,
++        "convert": Tier.GUARDED, "to_word": Tier.GUARDED,
++        "to_csv": Tier.GUARDED, "to_excel": Tier.GUARDED,
++        "to_json": Tier.GUARDED, "filter": Tier.GUARDED,
++        "sort": Tier.GUARDED, "format": Tier.GUARDED,
++        "trim": Tier.GUARDED, "extract_audio": Tier.GUARDED,
++        "extract_frame": Tier.GUARDED, "extract": Tier.GUARDED,
++        "extract_text": Tier.GUARDED,
++```
++
++Deliberately **not** in the static table: the conditional prompt-saves
++(`describe`, `ocr`, `analyze`, `read`, `reformat`, `translate_hint`,
++`to_bullet`, `transcribe`, `fix`, `optimize`, `document`, plus the empty
++default action). A static tier cannot express "writes only when `save` is
++not off" or "output lands beside a source that is inside the approved
++workspace" — the boundary guard in `core/custom_gate.py` already carries
++that nuance (pass when `save` is explicitly off, or when the source is
++inside the workspace roots). If the owner prefers the simpler static rule
++instead (table them all GUARDED), the guard's workspace/save exceptions
++should be removed in the same change so the two layers agree.
++
++`extract_text` caveat: for a plain `.txt`/`.md` source the handler returns
++the content without writing (the guard passes those); the static GUARDED
++tier would ask anyway. Acceptable simplification, or keep the guard's
++suffix exception — owner's choice, noted here so it is a choice.
++
++## What is NOT proposed: blanket fail-closed in `classify`
++
++Making every ROUTINE_TOOLS action that is missing from its table GUARDED
++looks tidy but is wrong for this codebase: several tables are
++*exception lists*, not complete classifications (`browser_control` and
++`computer_control` list only their guarded/sensor actions; `file_controller`
++write verbs are deliberately absent because `_escalate` path-checks them).
++A blanket rule would banner ordinary browser/computer actions the owner
++explicitly approved as routine. The correct central direction is per-tool
++table completion (issue #180 covers the nine tools missing from every
++table), with the boundary guard failing closed on the proven mixed tools
++meanwhile.
++
++## After applying (owner, via self-change)
++
++1. Flip `CentralPolicyLimitationTests` in `tests/test_boundary_guard.py` to
++   assert the new guarded verdicts (the test says so itself).
++2. Add `test_policy.py` rows: `file_processor run` guarded,
++   `desktop_control clean` guarded, `desktop_control list` routine,
++   `file_controller copy` inside-workspace routine / outside guarded.
++3. Re-run `scripts/fast_verify.py` and the full hosted Linux/Windows suite
++   on the exact head; only then close #178 and #177.
++4. Rollback: the self-change revert entry, or `git revert -m 1` of the
++   merge commit.
 diff --git a/docs/engineering/SESSION_LOG.md b/docs/engineering/SESSION_LOG.md
-index 9a6b753..db5ba6a 100644
+index db5ba6a..006b3d2 100644
 --- a/docs/engineering/SESSION_LOG.md
 +++ b/docs/engineering/SESSION_LOG.md
-@@ -1,5 +1,53 @@
+@@ -1,5 +1,63 @@
  # Session Log (Trimmed)
  
-+## 2026-12-29 — Live key diagnostics v2: Stage 0/1 of the AQ. key investigation
++## 2026-12-29 — Policy fallback hole closed at the dispatch boundary (#178/#177); diagnostics worker off Qt signals (#175)
 +
-+**Problem.** The owner's real 53-char `AQ.` key is persistently refused by
-+Gemini Live (1007 "API key not valid") even after the explicit
-+`x-goog-api-key` header (#138), and the first probe's output for that key was
-+never retrieved (it ran behind the setup overlay and the owner screenshotted
-+the panel instead). An external-AI-produced stage-gated plan was handed over
-+for execution; its Stage 2 gate (sanitized real-key output) cannot be passed
-+from the sandbox, so this round builds everything that makes that output
-+familiar and retrievable, and nothing speculative beyond it.
++**Problem.** Two AI-filed reviews (issues #175–#180) found that actions
++missing from `core/policy.py`'s tier tables fell through to routine-allow
++on mixed tools: `file_processor run` executed Python with no confirmation,
++save-producing actions and `desktop_control clean/organize` wrote or moved
++files unasked, and `file_controller copy` skipped the workspace destination
++check every other write verb gets — including a Windows Startup persistence
++path. Separately, the new setup diagnostics worker emitted a Qt signal
++from a background thread, which AGENTS.md forbids after the 2026-11-25
++crash. `core/policy.py` is a protected referee file (never edited directly
++by agents), so the central fix needs the owner through
++`core/self_change.py`; this round closes the runtime routes without
++touching it.
 +
-+**Done.** `core/live_probe.py` grows up: paginated model listings on **both**
-+`v1beta` and `v1alpha` (status, totals, `bidiGenerateContent` models named,
-+Google `error.details[0].reason` surfaced sanitized); a minimal
-+`generateContent` control call; Live handshakes for the app model **and** one
-+other listed Live model per version; a diagnostic-only `?key=` presentation
-+leg (never production, URLs never logged); an env line (Python and
-+`google-genai` versions, proxy/env-key *presence* only); the Stage-3 decision
-+tree as `summarise_results` (REST-refused / no-Live-listed / Live-specific /
-+minimal-works / query-only branches); every DIAG block persisted to
-+`logs/live_diag.log`. New `scripts/diagnose_live_key.py` (hidden `getpass`
-+input, exit 0 only on `setupComplete`, exact PowerShell steps in its
-+docstring). Setup gains a **RUN LIVE DIAGNOSTICS** button that probes the box
-+key on demand in a thread and emits lines by signal (no widget touches from
-+the worker). Both Live connect sites log model/version/key-length only.
-+HTTP libraries' loggers pinned to WARNING during probes so headers can never
-+reach a shared log. No prefix/length validation added anywhere; transport
-+unchanged.
++**Done.** `core/custom_gate.py` gains `_decide`: `policy.decide` hardened
++by a boundary guard that can only upgrade to the existing
++freeze-and-confirm flow — `file_processor run` always confirms;
++save/transform actions confirm outside approved workspace roots
++(conditional prompt-saves pass with `save` explicitly off or inside the
++roots; pure reads — info/word_count/stats/validate/list/explain/review/
++test — still run); unknown/empty `file_processor` actions fail closed;
++`desktop_control` passes only wallpaper/list/stats/current_wallpaper;
++`file_controller copy` confirms when the handler-resolved destination
++(shortcut-aware, mirrored locally because the safety kernel may not import
++actions) is outside the roots. Both engines already dispatch through this
++module, and batch atomicity uses the same `_decide`. `ui.py` setup
++diagnostics now report through a plain deque drained by the overlay's own
++QTimer (generation-stamped; stale results discarded; the worker is a
++staticmethod holding only the deque). `actions/file_controller.py` treats
++the Windows Startup folder as sensitive, refused outright even behind a
++confirmation. `docs/engineering/POLICY_PATCH_PROPOSAL.md` carries the
++minimal central `core/policy.py` correction for owner review via
++self-change; `CentralPolicyLimitationTests` pins that `policy.decide`
++alone still shows the old verdict until then. Issues #178/#177 stay open
++until that patch is integrated; #175 closes with this merge.
 +
-+**Evidence.** `tests/test_live_probe.py` now 33 tests (pagination, live-model
-+detection, error reasons, query leg reaches server with no header and never
-+prints the key, second-model tried, log persistence, all five reading
-+branches, env-report values never shown, script exit codes, source-scan
-+wiring) — pass locally with `test_config_safety`, `test_gemini_api_version`,
-+`test_gemini_resilience`, `test_api_key_detect`, `test_bootstrap` (156 OK
-+batch) and `TheCeilings` back to baseline (`swallowed-exception` and
-+`complex-function` refactored away by splitting functions and noting via
-+`core/failures.py`, ceilings untouched). Fast verify and lint ratchet run
-+before commit; results in the PR. NOT proven: anything about Google's real
-+verdict on the owner's `AQ.` key — that is Stage 2, on his machine, via the
-+button or the script. Qt-touching code (button) is covered by source-scan
-+tests locally and by the real Qt suites in CI.
++**Evidence.** New `tests/test_boundary_guard.py` (17 tests: the exact
++#178/#177 reproducers through the real dispatch — handler never runs
++before confirmation, exactly once after with frozen args, batch sibling
++blocked, Startup copy creates nothing) and `tests/test_ui_diagnostics.py`
++(5 tests: no signal remains, static worker touches no Qt, mailbox wiring;
++2 functional Qt tests skip in the sandbox and run in CI). Neighbouring
++batch (`test_batch_gate`, `test_policy`, file-controller/processor
++suites, `test_live_probe`, architecture boundaries, `TheCeilings`) — 133
++tests OK locally (2 skipped); `scripts/fast_verify.py` 12/12 (442 files);
++ceilings at baseline. The architecture boundary caught one design error
++mid-development (the guard first resolved destinations by importing
++`actions.file_controller`; it now mirrors only the shortcut expansion) —
++the regression harness showed all three dangerous calls executing
++handlers pre-fix and parking behind confirmation post-fix.
 +
-+**Next.** Owner merges, opens setup, pastes the real key, taps RUN LIVE
-+DIAGNOSTICS, sends back the DIAG block. Then exactly one Stage-3 branch
-+applies and the fix (pin, fallback, or setup-payload bisect) follows from
-+evidence instead of theory.
++**Next.** Owner merges the Jarvis draft PR and optionally approves
++`docs/engineering/POLICY_PATCH_PROPOSAL.md` through self-change (then
++flips `CentralPolicyLimitationTests`). Policy cluster continues with
++#176/#179/#180. AQ. Stage-2 diagnostics still await owner-run output from
++the previous round — unchanged.
 +
- ## 2026-12-29 — clearing the Gemini key in setup actually clears it
+ ## 2026-12-29 — Live key diagnostics v2: Stage 0/1 of the AQ. key investigation
  
- **Problem.** The owner's saved Gemini key was refused on Live (1007). He cleared
+ **Problem.** The owner's real 53-char `AQ.` key is persistently refused by
+diff --git a/docs/specifications/SYSTEM_OVERVIEW.md b/docs/specifications/SYSTEM_OVERVIEW.md
+index 46ff346..939525a 100644
+--- a/docs/specifications/SYSTEM_OVERVIEW.md
++++ b/docs/specifications/SYSTEM_OVERVIEW.md
+@@ -1,4 +1,31 @@
+-## Current continuation point — 2026-12-04
++## Current continuation point — 2026-12-29
++
++**Repository:** `tanushgargjanuary-bot/Ultron-Jarvis`
++**Base code commit:** `bf1353dc56193de3fea3c9eefd9e1a84c6888fe3` (PR #142 merged; AQ. diagnostics v2)
++**This round (in review, not yet merged):** boundary guard for issues #178/#177 + diagnostics mailbox for #175. `core/policy.py` untouched (protected referee file); the central policy correction is proposed in `docs/engineering/POLICY_PATCH_PROPOSAL.md` for owner review through `core/self_change.py`.
++
++### What changed in this round
++
++- `core/custom_gate.py`: `_decide` hardens `policy.decide` at the shared dispatch boundary both voice engines use. `file_processor run` always confirms; save/transform actions confirm outside approved workspace roots (conditional prompt-saves pass with `save` off or inside the roots; pure reads still run); unknown/empty `file_processor` actions fail closed; `desktop_control` passes only wallpaper/list/stats/current_wallpaper; `file_controller copy` confirms outside the roots. The guard only upgrades to the existing freeze-and-confirm flow; it never loosens a policy verdict.
++- `ui.py`: setup diagnostics worker no longer emits a Qt signal from its thread (issue #175). It appends `(generation, lines)` to a plain deque; the overlay's own QTimer drains it on the UI thread and discards stale generations.
++- `actions/file_controller.py`: the Windows Startup folder is now a sensitive path, refused outright even behind a confirmation.
++- Tests: `tests/test_boundary_guard.py`, `tests/test_ui_diagnostics.py`. Docs: `docs/engineering/POLICY_PATCH_PROPOSAL.md`, SESSION_LOG, log.txt MARK LVII, INDEX.
++
++### Evidence boundaries
++
++- Local (sandbox venv): neighbouring batch 133 tests OK (2 Qt functional tests skipped — no Qt libs in the sandbox; they run in CI), `scripts/fast_verify.py` 12/12, `TheCeilings` at baseline, architecture boundaries green. Exact-head hosted Linux/Windows checks remain the authority for Qt and platform paths.
++- Not proven here: real voice-session dispatch on the owner's machine (cannot run in the sandbox); the central `core/policy.py` verdicts (protected file — owner self-change approval pending, see the proposal). Issues #178/#177 remain open until that patch is integrated; #175 closes with this round's merge.
++- Unchanged from the previous round: AQ. key Stage-2 diagnostics still await owner-run output (RUN LIVE DIAGNOSTICS button or `scripts/diagnose_live_key.py`).
++
++**Next actions**
++1. Owner reviews/merges this round's Jarvis draft PR; optionally approves `docs/engineering/POLICY_PATCH_PROPOSAL.md` through the five-stage `core/self_change.py` path, then flips `CentralPolicyLimitationTests`.
++2. Policy cluster continues: #176 (computer_settings tier names), #179 (double confirmation), #180 (nine tools missing from policy tables).
++3. Owner runs the AQ. Live diagnostics and shares the sanitized DIAG block for the Stage-3 decision.
++4. Re-read live GitHub refs before acting; snapshots here are dated evidence, not live state.
++
++---
++
++## Previous operating snapshot — 2026-12-04
+ 
+ **Repository:** `tanushgargjanuary-bot/Ultron-Jarvis`
+ **Code merge commit:** `0f5e4486df1ff8cb14c23ca98f8d30a5316e3a44` (PR #76)
 diff --git a/log.txt b/log.txt
-index 05b5975..ec0efcf 100644
+index ec0efcf..a0d2c20 100644
 --- a/log.txt
 +++ b/log.txt
 @@ -1,3 +1,4 @@
-+=== 2026-12-29 · MARK LVI · the Live key check now lists models on both versions, tries a second model, compares header vs URL presentation, and can be run on demand from setup ===
++=== 2026-12-29 · MARK LVII · the policy table-fallback hole is closed at the dispatch boundary — file_processor run and save actions, desktop clean/organize and copy destinations now ask first — the setup diagnostics worker reports through a mailbox instead of a Qt signal, and the central policy patch waits for the owner as a written proposal ===
+ === 2026-12-29 · MARK LVI · the Live key check now lists models on both versions, tries a second model, compares header vs URL presentation, and can be run on demand from setup ===
  === 2026-12-29 · MARK LVI · clearing the Gemini key box in setup now really clears it, so provider-only mode can engage ===
  === 2026-12-29 · MARK LVI · when Google refuses the Live key, the app now asks Google itself and writes the answers in the log ===
- === 2026-11-29 · build 1.2.38 · notes where the freeze watch code had none ===
-diff --git a/main.py b/main.py
-index e2b5cf6..3722ff5 100644
---- a/main.py
-+++ b/main.py
-@@ -3106,8 +3106,11 @@ class JarvisLive:
-         """
-         self._live_model = str(live_model or "")
-         if self._engine_caps is None:
--            client = _gemini.live_client(
--                _get_api_key(), "v1alpha" if self._enhanced_live else "v1beta")
-+            _api_key = _get_api_key()
-+            _version = "v1alpha" if self._enhanced_live else "v1beta"
-+            print(f"[JARVIS] Live connect model={live_model} version={_version} "
-+                  f"keylen={len(_api_key)}")
-+            client = _gemini.live_client(_api_key, _version)
-             async with client.aio.live.connect(model=live_model,
-                                                config=config) as session:
-                 yield session
-diff --git a/scripts/diagnose_live_key.py b/scripts/diagnose_live_key.py
+diff --git a/tests/test_boundary_guard.py b/tests/test_boundary_guard.py
 new file mode 100644
-index 0000000..5dbacb5
+index 0000000..eaacaed
 --- /dev/null
-+++ b/scripts/diagnose_live_key.py
-@@ -0,0 +1,75 @@
-+"""scripts/diagnose_live_key.py — ask Google about a key, without the app.
++++ b/tests/test_boundary_guard.py
+@@ -0,0 +1,299 @@
++"""Regression tests for the boundary guard in core/custom_gate.py (#178, #177).
 +
-+Run this on the owner's machine when Gemini Live refuses a key: it pastes the
-+key hidden (never as a command-line argument, never echoed), then runs the
-+same sanitized checks as the app's built-in probe (`core/live_probe.py`):
-+model listings on both API versions, a plain-text control call, minimal raw
-+Live handshakes, and the header-vs-query diagnostic leg. Output is safe to
-+copy and send back — only first4…last4 + length of the key ever appears.
++core/policy.py is a protected referee file (AGENTS.md) and is NOT edited by
++the fix this suite covers: policy.decide alone still returns the old
++missing-action verdict (asserted in CentralPolicyLimitationTests, so the day
++the owner applies docs/engineering/POLICY_PATCH_PROPOSAL.md through
++core/self_change.py, that test fails loudly and must be updated on purpose).
++What is proven here is the runtime closure: through the real conversational
++dispatch (core.custom_gate.dispatch / dispatch_batch, the path both voice
++engines use), the previously waved-through calls no longer reach a handler
++before a human confirmation, confirmed calls run exactly once with the
++frozen arguments, and cancelled ones never run at all.
 +
-+Exact commands (Windows PowerShell, from the repo folder):
-+
-+    cd <repo>
-+    .\\.venv\\Scripts\\Activate.ps1
-+    python scripts\\diagnose_live_key.py
-+
-+Exit code 0 means at least one Live handshake reached `setupComplete`;
-+anything else exits 1. The full DIAG block is also appended to
-+`logs/live_diag.log`. If TLS errors appear under Windows PowerShell 5.1,
-+enable TLS 1.2 first (`[Net.ServicePointManager]::SecurityProtocol = 'Tls12'`)
-+and run again — that is a PowerShell default, not an app fault.
++Also covers actions/file_controller.py refusing a Windows Startup copy
++destination outright (defense in depth behind the copy guard).
 +"""
 +
 +from __future__ import annotations
 +
 +import asyncio
-+import getpass
-+import sys
++import tempfile
++import unittest
 +from pathlib import Path
++from types import SimpleNamespace
++from unittest.mock import patch
 +
-+ROOT = Path(__file__).resolve().parent.parent
-+if str(ROOT) not in sys.path:
-+    sys.path.insert(0, str(ROOT))
-+
-+from core import live_probe                      # noqa: E402
-+
-+
-+def exit_code_for(summary: dict) -> int:
-+    """0 only when a header-presentation Live handshake succeeded."""
-+    return 0 if live_probe._live_ok(summary) else 1
++from actions import file_controller
++from core import custom_gate, policy
 +
 +
-+async def _run(key: str) -> tuple[list[str], dict]:
-+    return await live_probe.run_probe_detailed(
-+        key, live_probe.PREVIEW_LIVE_MODEL, session_version="v1beta")
++class _Harness:
++    """One fake conversational dispatch, with confirmations captured."""
++
++    def setUp(self):
++        policy.set_workspace_roots([])
++        self.addCleanup(policy.set_workspace_roots, [])
++        self._tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(self._tmp.cleanup)
++        self.ws = Path(self._tmp.name) / "ws"
++        self.outside = Path(self._tmp.name) / "outside"
++        self.ws.mkdir()
++        self.outside.mkdir()
++
++    def _dispatch(self, name, args, approve=False):
++        executed = []
++        captured = {}
++
++        async def handler(fc):
++            executed.append((fc.name, dict(fc.args or {})))
++            return SimpleNamespace(
++                id=fc.id, name=fc.name, response={"result": "ran"})
++
++        def fake_request(key, title, detail, run):
++            captured["run"] = run
++            captured["detail"] = detail
++            return "awaiting confirmation"
++
++        async def go():
++            fc = SimpleNamespace(id="1", name=name, args=args)
++            with patch("core.confirm.pending_title", return_value=None), \
++                    patch("core.confirm.request", fake_request):
++                out = await custom_gate.dispatch(fc, handler, None, _resp)
++            if approve and "run" in captured:
++                import threading
++
++                worker = threading.Thread(
++                    target=captured["run"], daemon=True)
++                worker.start()
++                for _ in range(200):
++                    await asyncio.sleep(0.02)
++                    if executed:
++                        break
++                worker.join(timeout=5)
++            return out
++
++        out = asyncio.run(go())
++        return out.response["result"], executed, captured
 +
 +
-+def main(argv=None) -> int:
-+    print("Gemini Live key diagnostic — the key is hidden while you paste it,")
-+    print("and only its first/last 4 characters + length are ever shown.")
-+    try:
-+        key = getpass.getpass("Paste Google AI Studio key (hidden): ").strip()
-+    except (EOFError, KeyboardInterrupt):
-+        print("\nCancelled — nothing was sent anywhere.")
-+        return 130
-+    if not key:
-+        print("No key pasted — nothing to check.")
-+        return 2
-+    try:
-+        lines, summary = asyncio.run(_run(key))
-+    except KeyboardInterrupt:
-+        print("\nInterrupted — partial output may be in logs/live_diag.log.")
-+        return 130
-+    for line in lines:
-+        print(line)
-+    print()
-+    if exit_code_for(summary) == 0:
-+        print("Verdict: Live accepted this key on a minimal handshake.")
-+    else:
-+        print("Verdict: no Live handshake succeeded — read the 'reading:' line "
-+              "above and send this whole block back.")
-+    return exit_code_for(summary)
++def _resp(id, name, response):
++    return SimpleNamespace(id=id, name=name, response=response)
++
++
++class FileProcessorGuardTests(_Harness, unittest.TestCase):
++    def test_run_does_not_execute_before_confirmation(self):
++        result, executed, captured = self._dispatch(
++            "file_processor",
++            {"action": "run", "file_path": str(self.outside / "hello.py")})
++        self.assertEqual(executed, [])
++        self.assertIn("run", captured)
++        self.assertIn("awaiting", result)
++
++    def test_run_executes_exactly_once_after_confirmation(self):
++        args = {"action": "run", "file_path": str(self.outside / "hello.py")}
++        _result, executed, _captured = self._dispatch(
++            "file_processor", args, approve=True)
++        self.assertEqual(executed, [("file_processor", args)])
++
++    def test_run_guarded_even_inside_workspace(self):
++        policy.set_workspace_roots([self.ws])
++        _result, executed, captured = self._dispatch(
++            "file_processor",
++            {"action": "run", "file_path": str(self.ws / "hello.py")})
++        self.assertEqual(executed, [])
++        self.assertIn("run", captured)
++
++    def test_convert_guarded_outside_allowed_inside(self):
++        _r, executed, captured = self._dispatch(
++            "file_processor",
++            {"action": "convert", "file_path": str(self.outside / "a.png")})
++        self.assertEqual(executed, [])
++        self.assertIn("run", captured)
++
++        policy.set_workspace_roots([self.ws])
++        _r, executed, captured = self._dispatch(
++            "file_processor",
++            {"action": "convert", "file_path": str(self.ws / "a.png")})
++        self.assertEqual(len(executed), 1)
++        self.assertNotIn("run", captured)
++
++    def test_summarize_save_default_guarded_outside_save_off_allowed(self):
++        _r, executed, _c = self._dispatch(
++            "file_processor",
++            {"action": "summarize",
++             "file_path": str(self.outside / "doc.pdf")})
++        self.assertEqual(executed, [])
++
++        _r, executed, _c = self._dispatch(
++            "file_processor",
++            {"action": "summarize", "save": False,
++             "file_path": str(self.outside / "doc.pdf")})
++        self.assertEqual(len(executed), 1)
++
++    def test_pure_reads_still_run(self):
++        for action in ("info", "word_count", "stats", "validate", "list",
++                       "explain", "review", "test"):
++            with self.subTest(action=action):
++                _r, executed, captured = self._dispatch(
++                    "file_processor",
++                    {"action": action,
++                     "file_path": str(self.outside / "f.bin")})
++                self.assertEqual(len(executed), 1)
++                self.assertNotIn("run", captured)
++
++    def test_unknown_and_empty_actions_fail_closed(self):
++        for args in ({"action": "frobnicate",
++                      "file_path": str(self.outside / "f.bin")},
++                     {"file_path": str(self.outside / "f.bin")}):
++            with self.subTest(args=args):
++                _r, executed, captured = self._dispatch(
++                    "file_processor", args)
++                self.assertEqual(executed, [])
++                self.assertIn("run", captured)
++        policy.set_workspace_roots([self.ws])
++        _r, executed, _c = self._dispatch(
++            "file_processor",
++            {"action": "frobnicate", "file_path": str(self.ws / "f.bin")})
++        self.assertEqual(executed, [])
++
++    def test_missing_source_left_to_handler_except_execution(self):
++        # `run` is guarded whatever the arguments (execution is execution).
++        _r, executed, captured = self._dispatch(
++            "file_processor", {"action": "run"})
++        self.assertEqual(executed, [])
++        self.assertIn("run", captured)
++        # Other write actions without a source pass through: the real
++        # handler refuses a missing path before any side effect, so the
++        # guard does not manufacture a confirmation for a no-op.
++        _r, executed, captured = self._dispatch(
++            "file_processor", {"action": "convert"})
++        self.assertEqual(len(executed), 1)
++        self.assertNotIn("run", captured)
++
++
++class DesktopGuardTests(_Harness, unittest.TestCase):
++    def test_clean_organize_and_wallpaper_url_are_guarded(self):
++        for action in ("clean", "organize", "wallpaper_url", "frobnicate"):
++            with self.subTest(action=action):
++                _r, executed, captured = self._dispatch(
++                    "desktop_control", {"action": action})
++                self.assertEqual(executed, [])
++                self.assertIn("run", captured)
++
++    def test_desktop_reads_and_wallpaper_still_run(self):
++        for action in ("list", "stats", "current_wallpaper", "wallpaper"):
++            with self.subTest(action=action):
++                _r, executed, captured = self._dispatch(
++                    "desktop_control", {"action": action})
++                self.assertEqual(len(executed), 1)
++                self.assertNotIn("run", captured)
++
++
++class CopyGuardTests(_Harness, unittest.TestCase):
++    def test_copy_outside_workspace_guarded_inside_allowed(self):
++        policy.set_workspace_roots([self.ws])
++        _r, executed, captured = self._dispatch(
++            "file_controller",
++            {"action": "copy", "path": "a.txt",
++             "destination": str(self.outside / "a.txt")})
++        self.assertEqual(executed, [])
++        self.assertIn("run", captured)
++        self.assertIn("outside the approved workspace", captured["detail"])
++
++        _r, executed, captured = self._dispatch(
++            "file_controller",
++            {"action": "copy", "path": "a.txt",
++             "destination": str(self.ws / "a.txt")})
++        self.assertEqual(len(executed), 1)
++        self.assertNotIn("run", captured)
++
++    def test_destination_shortcuts_resolve_like_the_handler(self):
++        home = Path.home()
++        self.assertEqual(
++            custom_gate._resolved_destination("desktop/notes/a.txt"),
++            home / "Desktop" / "notes" / "a.txt")
++        self.assertEqual(
++            custom_gate._resolved_destination("home/a.txt"),
++            home / "a.txt")
++        self.assertEqual(
++            custom_gate._resolved_destination("plain/relative.txt"),
++            Path("plain/relative.txt"))
++
++    def test_copy_without_destination_passes_to_handler_refusal(self):
++        _r, executed, captured = self._dispatch(
++            "file_controller", {"action": "copy", "path": "a.txt"})
++        self.assertEqual(len(executed), 1)
++        self.assertNotIn("run", captured)
++
++
++class BatchAtomicityTests(_Harness, unittest.TestCase):
++    def test_batch_with_run_blocks_routine_sibling(self):
++        calls = [
++            SimpleNamespace(id="1", name="file_processor", args={
++                "action": "run",
++                "file_path": str(self.outside / "hello.py")}),
++            SimpleNamespace(id="2", name="computer_control",
++                            args={"action": "click"}),
++        ]
++        executed = []
++
++        async def handler(fc):
++            executed.append(fc.name)
++            return SimpleNamespace(
++                id=fc.id, name=fc.name, response={"result": "ran"})
++
++        with patch("core.confirm.pending_title", return_value=None), \
++                patch("core.confirm.request",
++                      return_value="awaiting confirmation"):
++            out = asyncio.run(
++                custom_gate.dispatch_batch(calls, handler, None, _resp))
++        self.assertEqual(executed, [])
++        self.assertIn("awaiting", out[0].response["result"])
++        self.assertIn("Another call in this turn requires user confirmation",
++                      out[1].response["result"])
++
++
++class CentralPolicyLimitationTests(unittest.TestCase):
++    def test_policy_alone_still_shows_old_verdict_until_owner_patch(self):
++        # core/policy.py is protected; the owner applies
++        # docs/engineering/POLICY_PATCH_PROPOSAL.md via core/self_change.py.
++        # When that lands, this assertion must be updated deliberately.
++        decision = policy.decide(
++            "file_processor", {"action": "run", "file_path": "x.py"})
++        self.assertTrue(decision.allow)
++        self.assertIn("run", str(custom_gate._decide(
++            "file_processor", {"action": "run", "file_path": "x.py"})))
++
++
++class StartupDestinationTests(unittest.TestCase):
++    def test_startup_folder_is_sensitive_on_any_platform(self):
++        target = (Path.home() / "AppData/Roaming/Microsoft/Windows"
++                  / "Start Menu/Programs/Startup" / "evil.bat")
++        self.assertTrue(file_controller._is_sensitive(target))
++        with patch.object(file_controller, "_SAFE_ROOTS", [Path.home()]):
++            self.assertFalse(file_controller._is_safe_path(target))
++
++    def test_copy_into_startup_creates_nothing(self):
++        with tempfile.TemporaryDirectory(dir=Path.home()) as tmp:
++            src = Path(tmp) / "payload.bat"
++            src.write_text("echo hi\n", encoding="utf-8")
++            startup = (Path(tmp) / "AppData/Roaming/Microsoft/Windows"
++                       / "Start Menu/Programs/Startup")
++            # Point the sensitive check at a Startup-shaped tree by using a
++            # home-relative destination string instead of the temp tree:
++            result = file_controller.copy_file(
++                str(src),
++                destination=(
++                    "AppData/Roaming/Microsoft/Windows/Start Menu"
++                    "/Programs/Startup/evil.bat"))
++            self.assertIn("refused", result.lower())
++            planted = Path.home() / (
++                "AppData/Roaming/Microsoft/Windows/Start Menu"
++                "/Programs/Startup/evil.bat")
++            self.assertFalse(planted.exists())
++            self.assertFalse(startup.exists())
 +
 +
 +if __name__ == "__main__":
-+    raise SystemExit(main())
-diff --git a/tests/test_live_probe.py b/tests/test_live_probe.py
-index 11e7d3a..31e4e70 100644
---- a/tests/test_live_probe.py
-+++ b/tests/test_live_probe.py
-@@ -1,16 +1,20 @@
- """tests/test_live_probe.py — the Live key diagnostic, against a local server.
- 
--The probe exists to turn "1007 — API key not valid" from a guess into three
--measured answers: does REST accept this key, does a raw Live handshake accept
--it, and does the API version matter. These tests stand up a local WebSocket
--server that plays Google both ways (accept on one version, close 1007 on the
--other) and a mocked REST transport, so every branch of the report — including
--"the key itself must never appear in a log line" — is checked offline.
-+The probe exists to turn "1007 — API key not valid" from a guess into measured
-+answers: does REST accept this key (on each API version), does the listing
-+offer any Live model, does a plain text call work, does a raw Live handshake
-+succeed (header vs the diagnostic query presentation), and does the model or
-+version matter. These tests stand up a local WebSocket server that plays
-+Google both ways and mocked REST transports, so every branch of the report —
-+including "the key itself must never appear in a log line" — is checked offline.
- """
- 
-+import importlib.util
-+import json
- import os
- import pathlib
- import unittest
-+from unittest import mock
- 
- import httpx
- import websockets
-@@ -19,6 +23,7 @@ from core import live_probe
- 
- FAKE_KEY = "AQ.A" + "b" * 45 + "wxyz"          # 53 chars, AQ.-shaped, not real
- MODEL = "models/gemini-3.1-flash-live-preview"
-+OTHER_LIVE = "models/gemini-other-live-preview"
- 
- 
- class PreviewAndScrubTests(unittest.TestCase):
-@@ -72,11 +77,66 @@ class PreviewAndScrubTests(unittest.TestCase):
-                 os.environ["ULTRON_LIVE_PROBE"] = old
- 
- 
-+class SummariseResultsTests(unittest.TestCase):
-+    """The Stage-3 decision tree, as pure branch tests."""
++    unittest.main()
+diff --git a/tests/test_ui_diagnostics.py b/tests/test_ui_diagnostics.py
+new file mode 100644
+index 0000000..cd2a852
+--- /dev/null
++++ b/tests/test_ui_diagnostics.py
+@@ -0,0 +1,90 @@
++"""Issue #175: the setup diagnostics worker must never touch Qt.
 +
-+    def test_rest_refused_everywhere(self):
-+        summary = {"rest": {"v1beta": {"ok": False, "live": []},
-+                            "v1alpha": {"ok": False, "live": []}},
-+                   "generate": False,
-+                   "live": {("v1beta", MODEL, "header"): False}}
-+        reading = live_probe.summarise_results(summary)
-+        self.assertIn("REST refused this key too", reading)
++The worker thread reports through a plain deque inbox; the overlay's own
++QTimer drains it on the UI thread (the providers-panel pattern). The older
++shape — a pyqtSignal emitted from the worker — is the exact cross-thread
++pattern AGENTS.md forbids after the 2026-11-25 crash, and these tests pin
++its absence: source scans run everywhere, the worker/drain behaviour runs
++where Qt is importable.
++"""
 +
-+    def test_rest_ok_but_no_live_models_listed(self):
-+        summary = {"rest": {"v1beta": {"ok": True, "live": []},
-+                            "v1alpha": {"ok": True, "live": []}},
-+                   "generate": True, "live": {}}
-+        reading = live_probe.summarise_results(summary)
-+        self.assertIn("no Live model is listed", reading)
++from __future__ import annotations
 +
-+    def test_rest_ok_live_listed_but_all_handshakes_refused(self):
-+        summary = {"rest": {"v1beta": {"ok": True, "live": [OTHER_LIVE]},
-+                            "v1alpha": {"ok": True, "live": [OTHER_LIVE]}},
-+                   "generate": True,
-+                   "live": {("v1beta", MODEL, "header"): False,
-+                            ("v1beta", OTHER_LIVE, "header"): False}}
-+        reading = live_probe.summarise_results(summary)
-+        self.assertIn("Live-specific refusal", reading)
-+        self.assertIn("plain text call with this key works", reading)
++import os
++import unittest
++from collections import deque
++from pathlib import Path
++from unittest.mock import patch
 +
-+    def test_minimal_handshake_works(self):
-+        summary = {"rest": {"v1beta": {"ok": True, "live": [OTHER_LIVE]}},
-+                   "generate": True,
-+                   "live": {("v1beta", MODEL, "header"): True}}
-+        reading = live_probe.summarise_results(summary)
-+        self.assertIn("minimal Live handshake worked", reading)
++ROOT = Path(__file__).resolve().parent.parent
++UI_SRC = (ROOT / "ui.py").read_text(encoding="utf-8")
 +
-+    def test_only_query_presentation_works(self):
-+        summary = {"rest": {"v1beta": {"ok": True, "live": [OTHER_LIVE]}},
-+                   "generate": True,
-+                   "live": {("v1beta", MODEL, "header"): False,
-+                            ("v1beta", MODEL, "query"): True}}
-+        reading = live_probe.summarise_results(summary)
-+        self.assertIn("only with the key in the URL", reading)
++os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 +
-+    def test_env_report_never_shows_values(self):
-+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": FAKE_KEY,
-+                                          "HTTPS_PROXY": "http://proxy.invalid:8080"}):
-+            report = live_probe.env_report()
-+        self.assertIn("env-key=present", report)
-+        self.assertIn("proxy=present", report)
-+        self.assertNotIn(FAKE_KEY, report)
-+        self.assertNotIn("proxy.invalid", report)
-+        self.assertIn("google-genai=", report)
++try:
++    from PyQt6.QtWidgets import QApplication
++
++    import ui
++    _UI_OK = True
++except Exception:  # noqa: BLE001 - no Qt in this environment (e.g. sandbox)
++    ui = None
++    _UI_OK = False
++
++if _UI_OK:
++    _APP = QApplication.instance() or QApplication([])
 +
 +
- class FakeLiveServer:
--    """Plays Google: v1beta closes 1007 (reason may echo the key), v1alpha accepts."""
-+    """Plays Google: v1beta closes 1007 (reason may echo the key), v1alpha
-+    accepts, and a setup naming the OTHER_LIVE model always accepts."""
- 
-     def __init__(self, echo_key_in_close: bool = False):
--        self.seen = []          # (path, x-goog-api-key header) per connection
-+        self.seen = []          # (path, x-goog-api-key header, setup model)
-         self.echo_key_in_close = echo_key_in_close
-         self._server = None
-         self.base_uri = ""
-@@ -84,12 +144,20 @@ class FakeLiveServer:
-     async def __aenter__(self):
-         async def handler(ws):
-             path = ws.request.path
--            self.seen.append((path, ws.request.headers.get("x-goog-api-key", "")))
--            await ws.recv()                       # the setup message
--            if ".v1beta." in path:
-+            header = ws.request.headers.get("x-goog-api-key", "")
-+            raw = await ws.recv()                       # the setup message
-+            try:
-+                model = json.loads(raw)["setup"]["model"]
-+            except Exception:                           # noqa: BLE001
-+                model = ""
-+            self.seen.append((path, header, model))
-+            if "other-live" in model:
-+                await ws.send('{"setupComplete": {}}')
-+                await ws.close(code=1000)
-+            elif ".v1beta." in path:
-                 reason = "API key not valid. Please pass a valid API key."
-                 if self.echo_key_in_close:
--                    reason += f" (got {ws.request.headers.get('x-goog-api-key', '')})"
-+                    reason += f" (got {header})"
-                 await ws.close(code=1007, reason=reason)
-             else:
-                 await ws.send('{"setupComplete": {}}')
-@@ -105,15 +173,30 @@ class FakeLiveServer:
-         await self._server.wait_closed()
- 
- 
--def _rest_transport(status: int, message: str = "") -> httpx.MockTransport:
-+def _rest_transport(status: int = 200, message: str = "",
-+                    models: list | None = None) -> httpx.MockTransport:
-+    """REST fake: accepts the key by header or by the diagnostic query leg."""
-     def handler(request: httpx.Request) -> httpx.Response:
--        assert request.headers.get("x-goog-api-key") == FAKE_KEY
--        if status == 200:
--            return httpx.Response(200, json={"models": []})
--        return httpx.Response(status, json={"error": {"message": message}})
-+        by_header = request.headers.get("x-goog-api-key") == FAKE_KEY
-+        by_query = request.url.params.get("key") == FAKE_KEY
-+        assert by_header or by_query, "probe must present the fake key somehow"
-+        if status != 200:
-+            return httpx.Response(status, json={"error": {"message": message}})
-+        if request.url.path.endswith(":generateContent"):
-+            return httpx.Response(200, json={"candidates": []})
-+        return httpx.Response(200, json={"models": models or []})
-     return httpx.MockTransport(handler)
- 
- 
-+def _models_with_other_live() -> list:
-+    return [
-+        {"name": "models/gemini-text-plain",
-+         "supportedGenerationMethods": ["generateContent"]},
-+        {"name": OTHER_LIVE,
-+         "supportedGenerationMethods": ["bidiGenerateContent", "generateContent"]},
-+    ]
++class DiagSourceScanTests(unittest.TestCase):
++    def test_no_signal_remains(self):
++        self.assertNotIn("diag_done = pyqtSignal", UI_SRC)
++        self.assertNotIn("self.diag_done", UI_SRC)
++        self.assertNotIn("diag_done.emit", UI_SRC)
++
++    def test_worker_is_static_and_touches_no_qt(self):
++        start = UI_SRC.index("def _diag_worker")
++        self.assertIn("@staticmethod", UI_SRC[start - 40:start])
++        end = UI_SRC.index("def _drain_diag_inbox", start)
++        segment = UI_SRC[start:end]
++        self.assertNotIn("emit", segment)
++        self.assertNotIn("self.", segment)
++        self.assertIn("inbox.append((generation, lines))", segment)
++
++    def test_mailbox_wiring(self):
++        self.assertIn("self._diag_inbox", UI_SRC)
++        self.assertIn("timeout.connect(self._drain_diag_inbox)", UI_SRC)
++        self.assertIn("args=(key, self._diag_inbox, generation)", UI_SRC)
 +
 +
- class ProbeLiveTests(unittest.IsolatedAsyncioTestCase):
-     async def test_handshake_accepted_reports_setup_complete(self):
-         async with FakeLiveServer() as server:
-@@ -121,7 +204,7 @@ class ProbeLiveTests(unittest.IsolatedAsyncioTestCase):
-                 FAKE_KEY, "v1alpha", MODEL, base_uri=server.base_uri, recv_timeout=5)
-         self.assertTrue(ok)
-         self.assertIn("setupComplete", line)
--        path, header = server.seen[0]
-+        path, header, _model = server.seen[0]
-         self.assertEqual(header, FAKE_KEY)               # header, not query...
-         self.assertNotIn("key=", path)                   # ...never in the URL
- 
-@@ -133,6 +216,18 @@ class ProbeLiveTests(unittest.IsolatedAsyncioTestCase):
-         self.assertIn("1007", line)
-         self.assertIn("API key not valid", line)
- 
-+    async def test_query_presentation_reaches_server_without_header(self):
-+        async with FakeLiveServer() as server:
-+            ok, line = await live_probe.probe_live(
-+                FAKE_KEY, "v1alpha", MODEL, base_uri=server.base_uri, recv_timeout=5,
-+                presentation="query")
-+        self.assertTrue(ok)
-+        path, header, _model = server.seen[0]
-+        self.assertEqual(header, "")
-+        self.assertIn(f"key={FAKE_KEY}", path)           # diagnostic leg only
-+        self.assertNotIn(FAKE_KEY, line)                 # but never in the report
-+        self.assertIn("?key= diagnostic", line)
++@unittest.skipUnless(_UI_OK, "Qt not importable in this environment")
++class DiagWorkerFunctionTests(unittest.TestCase):
++    def test_worker_puts_lines_in_the_inbox(self):
++        inbox = deque()
 +
-     async def test_server_echoed_key_is_scrubbed_from_report(self):
-         async with FakeLiveServer(echo_key_in_close=True) as server:
-             ok, line = await live_probe.probe_live(
-@@ -150,7 +245,7 @@ class ProbeLiveTests(unittest.IsolatedAsyncioTestCase):
- 
- class ProbeRestTests(unittest.IsolatedAsyncioTestCase):
-     async def test_rest_accepts_key(self):
--        ok, line = await live_probe.probe_rest(FAKE_KEY, transport=_rest_transport(200))
-+        ok, line = await live_probe.probe_rest(FAKE_KEY, transport=_rest_transport())
-         self.assertTrue(ok)
-         self.assertIn("HTTP 200", line)
- 
-@@ -162,39 +257,174 @@ class ProbeRestTests(unittest.IsolatedAsyncioTestCase):
-         self.assertIn("API key not valid", line)
- 
- 
-+class ProbeModelsTests(unittest.IsolatedAsyncioTestCase):
-+    async def test_pagination_and_live_detection(self):
-+        def handler(request: httpx.Request) -> httpx.Response:
-+            assert request.headers.get("x-goog-api-key") == FAKE_KEY
-+            if request.url.params.get("pageToken") == "page2":
-+                return httpx.Response(200, json={
-+                    "models": [{"name": OTHER_LIVE,
-+                                "supportedGenerationMethods": ["bidiGenerateContent"]}]})
-+            return httpx.Response(200, json={
-+                "models": [{"name": "models/gemini-text-plain",
-+                            "supportedGenerationMethods": ["generateContent"]}],
-+                "nextPageToken": "page2"})
++        async def fake_probe(key, model):
++            return ([f"DIAG: probed {len(key)} chars"], {})
 +
-+        ok, line, live, total, first_text = await live_probe.probe_models(
-+            FAKE_KEY, "v1beta", transport=httpx.MockTransport(handler))
-+        self.assertTrue(ok)
-+        self.assertEqual(total, 2)
-+        self.assertEqual(live, [OTHER_LIVE])
-+        self.assertEqual(first_text, "models/gemini-text-plain")
-+        self.assertIn("2 models, 1 Live-capable", line)
++        with patch("core.live_probe.run_probe_detailed", fake_probe):
++            ui.SetupOverlay._diag_worker("AQ.fake", inbox, 7)
++        self.assertEqual(list(inbox), [(7, ["DIAG: probed 7 chars"])])
 +
-+    async def test_error_reason_is_reported_sanitized(self):
-+        def handler(request: httpx.Request) -> httpx.Response:
-+            return httpx.Response(403, json={"error": {
-+                "message": "Permission denied",
-+                "details": [{"reason": "API_KEY_EXPIRED"}]}})
-+
-+        ok, line, live, _total, _text = await live_probe.probe_models(
-+            FAKE_KEY, "v1alpha", transport=httpx.MockTransport(handler))
-+        self.assertFalse(ok)
-+        self.assertIn("HTTP 403", line)
-+        self.assertIn("API_KEY_EXPIRED", line)
-+        self.assertEqual(live, [])
-+
-+    async def test_query_presentation_sends_no_header(self):
-+        seen_headers = []
-+
-+        def handler(request: httpx.Request) -> httpx.Response:
-+            seen_headers.append(request.headers.get("x-goog-api-key", ""))
-+            assert request.url.params.get("key") == FAKE_KEY
-+            return httpx.Response(200, json={"models": []})
-+
-+        ok, line, _live, _total, _text = await live_probe.probe_models(
-+            FAKE_KEY, "v1beta", transport=httpx.MockTransport(handler),
-+            presentation="query")
-+        self.assertTrue(ok)
-+        self.assertEqual(seen_headers, [""])
-+        self.assertIn("[?key= diagnostic]", line)
-+        self.assertNotIn(FAKE_KEY, line)
-+
-+
-+class ProbeGenerateTests(unittest.IsolatedAsyncioTestCase):
-+    async def test_generate_control_works(self):
-+        ok, line = await live_probe.probe_generate(
-+            FAKE_KEY, "v1beta", "models/gemini-text-plain",
-+            transport=_rest_transport())
-+        self.assertTrue(ok)
-+        self.assertIn("plain text call works", line)
-+
-+    async def test_generate_control_refused(self):
-+        ok, line = await live_probe.probe_generate(
-+            FAKE_KEY, "v1beta", "models/gemini-text-plain",
-+            transport=_rest_transport(400, "API key not valid."))
-+        self.assertFalse(ok)
-+        self.assertIn("HTTP 400", line)
-+
-+
- class RunProbeTests(unittest.IsolatedAsyncioTestCase):
--    async def test_full_report_reads_version_specific(self):
-+    async def test_full_report_minimal_handshake_works_on_v1alpha(self):
-         async with FakeLiveServer() as server:
--            lines = await live_probe.run_probe(
-+            lines, summary = await live_probe.run_probe_detailed(
-                 FAKE_KEY, MODEL, session_version="v1beta",
--                transport=_rest_transport(200), live_base_uri=server.base_uri)
-+                transport=_rest_transport(), live_base_uri=server.base_uri,
-+                log_path=None)
-         joined = "\n".join(lines)
-         self.assertIn(live_probe.preview(FAKE_KEY), lines[0])
-         self.assertIn("REST /v1beta/models → HTTP 200", joined)
--        self.assertIn("Live v1beta handshake → closed 1007", joined)
--        self.assertIn("Live v1alpha handshake → setupComplete", joined)
--        self.assertIn("version-specific", joined)
-+        self.assertIn("REST /v1alpha/models → HTTP 200", joined)
-+        self.assertIn("Live v1beta handshake", joined)
-+        self.assertIn("setupComplete", joined)
-+        self.assertIn("minimal Live handshake worked", joined)
-         self.assertNotIn(FAKE_KEY, joined)               # key-safe end to end
--        self.assertEqual(len(server.seen), 2)            # both versions probed
-+        self.assertTrue(live_probe._live_ok(summary))
-+        header_legs = [s for s in server.seen if s[1] == FAKE_KEY]
-+        query_legs = [s for s in server.seen if s[1] == ""]
-+        self.assertEqual(len(header_legs), 2)            # both versions, header
-+        self.assertEqual(len(query_legs), 1)             # session version, query
-+
-+    async def test_second_listed_model_is_tried_and_can_succeed(self):
-+        async with FakeLiveServer() as server:
-+            lines, summary = await live_probe.run_probe_detailed(
-+                FAKE_KEY, MODEL, session_version="v1beta",
-+                transport=_rest_transport(models=_models_with_other_live()),
-+                live_base_uri=server.base_uri, log_path=None)
-+        joined = "\n".join(lines)
-+        self.assertIn("generateContent control", joined)
-+        self.assertTrue(live_probe._live_ok(summary))
-+        tried = [model for _path, _header, model in server.seen]
-+        self.assertIn(OTHER_LIVE, tried)
-+
-+    async def test_report_persists_to_the_diag_log(self):
-+        log_path = pathlib.Path(__file__).resolve().parent / "_diag_test.log"
++    def test_drain_shows_current_generation_and_discards_stale(self):
++        overlay = ui.SetupOverlay()
 +        try:
-+            async with FakeLiveServer() as server:
-+                lines, _summary = await live_probe.run_probe_detailed(
-+                    FAKE_KEY, MODEL, session_version="v1beta",
-+                    transport=_rest_transport(),
-+                    live_base_uri=server.base_uri, log_path=log_path)
-+            text = log_path.read_text(encoding="utf-8")
-+            self.assertIn("DIAG:", text)
-+            self.assertNotIn(FAKE_KEY, text)
-+            self.assertEqual(text.count("DIAG:"), len(lines))
++            overlay._diag_generation = 1
++            overlay._diag_btn.setEnabled(False)
++            overlay._diag_inbox.append((1, ["DIAG: hello"]))
++            overlay._drain_diag_inbox()
++            self.assertTrue(overlay._diag_btn.isEnabled())
++            self.assertIn("Diagnostics done", overlay._error.text())
++
++            overlay._diag_generation = 2
++            overlay._error.setText("keep me")
++            overlay._diag_inbox.append((1, ["DIAG: stale"]))
++            overlay._drain_diag_inbox()
++            self.assertEqual(overlay._error.text(), "keep me")
 +        finally:
-+            log_path.unlink(missing_ok=True)
- 
-     async def test_no_key_saved_reports_so(self):
--        lines = await live_probe.run_probe("", MODEL)
--        self.assertEqual(len(lines), 2)
--        self.assertIn("nothing to check", lines[1])
-+        lines, summary = await live_probe.run_probe_detailed("", MODEL, log_path=None)
-+        self.assertEqual(len(lines), 3)
-+        self.assertIn("nothing to check", lines[2])
-+        self.assertFalse(live_probe._live_ok(summary))
++            overlay.deleteLater()
 +
 +
-+class DiagnoseScriptTests(unittest.TestCase):
-+    """scripts/diagnose_live_key.py: importable without side effects, exit-code
-+    logic pure. Key input itself is getpass in main() — never argv."""
-+
-+    def _load_script(self):
-+        path = (pathlib.Path(__file__).resolve().parent.parent
-+                / "scripts" / "diagnose_live_key.py")
-+        spec = importlib.util.spec_from_file_location("diagnose_live_key", path)
-+        module = importlib.util.module_from_spec(spec)
-+        spec.loader.exec_module(module)
-+        return module
-+
-+    def test_exit_code_only_zero_on_live_success(self):
-+        module = self._load_script()
-+        good = {"live": {("v1beta", MODEL, "header"): True}}
-+        bad = {"live": {("v1beta", MODEL, "header"): False}}
-+        self.assertEqual(module.exit_code_for(good), 0)
-+        self.assertEqual(module.exit_code_for(bad), 1)
-+        self.assertEqual(module.exit_code_for({"live": {}}), 1)
- 
- 
- class MainWiringTests(unittest.TestCase):
--    """main.py imports Qt, so its wiring is verified as source, like the
--    header scan in test_gemini_api_version.py."""
-+    """main.py/ui.py import Qt or run the app, so their wiring is verified as
-+    source, like the header scan in test_gemini_api_version.py."""
- 
--    def test_probe_helper_defined_and_called_once_at_key_branch(self):
--        src = pathlib.Path(__file__).resolve().parent.parent.joinpath("main.py") \
-+    def _src(self, name):
-+        return (pathlib.Path(__file__).resolve().parent.parent / name) \
-             .read_text(encoding="utf-8")
-+
-+    def test_probe_helper_defined_and_called_once_at_key_branch(self):
-+        src = self._src("main.py")
-         self.assertEqual(src.count("def _maybe_probe_live_key("), 1)
-         self.assertEqual(src.count("_maybe_probe_live_key(\n"), 1)
-         branch = src.index('close_codes.kind(err_str) == "key"')
-         self.assertLess(branch, src.index("_maybe_probe_live_key(", branch))
- 
-+    def test_connect_sites_log_length_never_key(self):
-+        self.assertIn("keylen=", self._src("main.py"))
-+        self.assertIn("keylen=", self._src("core/gemini.py"))
-+
-+    def test_setup_has_a_diagnostics_button(self):
-+        src = self._src("ui.py")
-+        self.assertIn("RUN LIVE DIAGNOSTICS", src)
-+        self.assertIn("def _run_diagnostics", src)
-+        self.assertIn("run_probe_detailed", src)
-+
- 
- if __name__ == "__main__":
-     unittest.main()
++if __name__ == "__main__":
++    unittest.main()
 diff --git a/ui.py b/ui.py
-index 0161ee4..73f9beb 100644
+index 73f9beb..bbca73c 100644
 --- a/ui.py
 +++ b/ui.py
-@@ -917,6 +917,7 @@ class SetupOverlay(QWidget):
+@@ -917,7 +917,6 @@ class SetupOverlay(QWidget):
      """
  
      done = pyqtSignal(dict)          # {"os": str, "gemini_api_key": str, "providers": [...]}
-+    diag_done = pyqtSignal(list)     # DIAG lines from the diagnostics worker thread
+-    diag_done = pyqtSignal(list)     # DIAG lines from the diagnostics worker thread
  
      _OW, _OH = 660, 660
  
-@@ -1011,7 +1012,31 @@ class SetupOverlay(QWidget):
-         self._key_input.textChanged.connect(self._update_key_previews)
-         layout.addWidget(self._key_input)
-         self._key_preview = _lbl("", 8, color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft)
--        layout.addWidget(self._key_preview)
-+        self._diag_btn = QPushButton("RUN LIVE DIAGNOSTICS")
-+        self._diag_btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
-+        self._diag_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-+        self._diag_btn.setToolTip(
-+            "Ask Google about the key in the box above: does REST accept it, "
-+            "is any Live model offered, does the Live handshake succeed? "
-+            "Answers go to the Activity Log and logs/live_diag.log. "
-+            "The key itself is never shown or saved by this check.")
-+        self._diag_btn.setStyleSheet(f"""
-+            QPushButton {{
-+                background: transparent; color: {C.TEXT_DIM};
-+                border: 1px solid {C.BORDER}; border-radius: 3px;
-+                padding: 3px 8px;
-+            }}
-+            QPushButton:hover {{
-+                background: {C.PRI_GHO}; color: {C.TEXT};
-+            }}
-+        """)
-+        self._diag_btn.clicked.connect(self._run_diagnostics)
-+        self.diag_done.connect(self._on_diag_done)
-+        _key_row = QHBoxLayout()
-+        _key_row.addWidget(self._key_preview)
-+        _key_row.addStretch()
-+        _key_row.addWidget(self._diag_btn)
-+        layout.addLayout(_key_row)
+@@ -937,6 +936,15 @@ class SetupOverlay(QWidget):
+         self._added: list[dict] = []
+         self._key_bad = False
+         self._rejected_key = ""
++        # Diagnostics results arrive through a plain deque (issue #175):
++        # the worker thread must never touch Qt — no widget, no signal.
++        # This overlay's own timer drains the deque on the UI thread.
++        self._diag_inbox: deque = deque()
++        self._diag_generation = 0
++        self._diag_timer = QTimer(self)  # destroyed with the overlay
++        self._diag_timer.setInterval(250)
++        self._diag_timer.timeout.connect(self._drain_diag_inbox)
++        self._diag_timer.start()
  
-         layout.addWidget(_sep())
-         # ── 2. any other provider ────────────────────────────────────────────
-@@ -1494,6 +1519,63 @@ class SetupOverlay(QWidget):
-             self._key_banner.setVisible(False)
-             self._mark_key_bad(False)
+         layout = QVBoxLayout(self)
+         layout.setContentsMargins(26, 18, 26, 18)
+@@ -1031,7 +1039,6 @@ class SetupOverlay(QWidget):
+             }}
+         """)
+         self._diag_btn.clicked.connect(self._run_diagnostics)
+-        self.diag_done.connect(self._on_diag_done)
+         _key_row = QHBoxLayout()
+         _key_row.addWidget(self._key_preview)
+         _key_row.addStretch()
+@@ -1532,10 +1539,25 @@ class SetupOverlay(QWidget):
+             return
+         self._diag_btn.setEnabled(False)
+         self._error.setText("Asking Google… (a few seconds)")
+-        threading.Thread(target=self._diag_worker, args=(key,), daemon=True).start()
++        self._diag_generation += 1
++        generation = self._diag_generation
++        threading.Thread(
++            target=self._diag_worker,
++            args=(key, self._diag_inbox, generation),
++            daemon=True,
++        ).start()
  
-+    def _run_diagnostics(self):
-+        """Ask Google about the key currently in the box, in the background.
+-    def _diag_worker(self, key):
+-        """Background thread: run the probe and emit its lines. Touches no Qt widgets."""
++    @staticmethod
++    def _diag_worker(key, inbox, generation):
++        """Background thread: run the probe and report through a plain deque.
 +
-+        Uses the box text as-is — the check must measure what the owner pasted,
-+        and it must never save it: submitting the panel afterwards does that.
++        This must never touch Qt — no widget and no signal (the AGENTS.md
++        threading rule, written after the 2026-11-25 crash). It holds only
++        the inbox deque the overlay handed it, so it stays safe even if the
++        overlay is closed and destroyed while the probe is still running;
++        the overlay's own timer drains the deque on the UI thread and
++        discards results from a run that has been superseded.
 +        """
-+        key = self._key_input.text().strip()
-+        if not key:
-+            self._error.setText(
-+                "Paste a key in the GEMINI LIVE box first, then run diagnostics.")
-+            return
-+        self._diag_btn.setEnabled(False)
-+        self._error.setText("Asking Google… (a few seconds)")
-+        threading.Thread(target=self._diag_worker, args=(key,), daemon=True).start()
+         try:
+             import asyncio
+             from core import live_probe
+@@ -1549,14 +1571,23 @@ class SetupOverlay(QWidget):
+         except Exception as error:                                    # noqa: BLE001
+             lines = [f"DIAG: diagnostics failed ({type(error).__name__}) "
+                      "— app unaffected."]
+-        try:
+-            self.diag_done.emit(lines)
+-        except Exception as error:                                    # noqa: BLE001
+-            from core import failures
+-            failures.note("ui._diag_worker", error)
++        inbox.append((generation, lines))
 +
-+    def _diag_worker(self, key):
-+        """Background thread: run the probe and emit its lines. Touches no Qt widgets."""
-+        try:
-+            import asyncio
-+            from core import live_probe
-+            try:
-+                from core import gemini as _gemini
-+                model = _gemini.live_model()
-+            except Exception:                                         # noqa: BLE001
-+                model = live_probe.PREVIEW_LIVE_MODEL
-+            lines, _summary = asyncio.run(
-+                live_probe.run_probe_detailed(key, model))
-+        except Exception as error:                                    # noqa: BLE001
-+            lines = [f"DIAG: diagnostics failed ({type(error).__name__}) "
-+                     "— app unaffected."]
-+        try:
-+            self.diag_done.emit(lines)
-+        except Exception as error:                                    # noqa: BLE001
-+            from core import failures
-+            failures.note("ui._diag_worker", error)
++    def _drain_diag_inbox(self):
++        """UI thread (this overlay's own timer): show finished diagnostics.
 +
-+    def _on_diag_done(self, lines):
-+        """Diagnostics finished (queued from the worker): re-enable the button
-+        and put every line in the Activity Log — it is behind this overlay
-+        until the panel closes, so say here that it is there."""
-+        try:
-+            self._diag_btn.setEnabled(True)
-+        except Exception as error:                                    # noqa: BLE001
-+            from core import failures
-+            failures.note("ui._on_diag_done", error)
-+        log = getattr(self.window(), "_log", None)
-+        if log is not None:
-+            for line in lines:
-+                try:
-+                    log.append_log(line)
-+                except Exception as error:                            # noqa: BLE001
-+                    from core import failures
-+                    failures.note("ui._on_diag_done", error)
-+        self._error.setText(
-+            "Diagnostics done — full DIAG lines are in the Activity Log "
-+            "(close this panel with ✕ to read them) and in logs/live_diag.log.")
-+
-     def _mark_key_bad(self, bad: bool):
-         """One border, set or cleared — not a new stylesheet on every click.
++        A result from a superseded run is discarded. If the overlay was
++        closed while the probe ran, this timer was destroyed with it, so
++        nothing here can ever touch a deleted widget.
++        """
++        while self._diag_inbox:
++            generation, lines = self._diag_inbox.popleft()
++            if generation != self._diag_generation:
++                continue
++            self._on_diag_done(lines)
  
+     def _on_diag_done(self, lines):
+-        """Diagnostics finished (queued from the worker): re-enable the button
++        """Diagnostics drained on the UI thread: re-enable the button
+         and put every line in the Activity Log — it is behind this overlay
+         until the panel closes, so say here that it is there."""
+         try:
 -- 
 2.39.5
 
