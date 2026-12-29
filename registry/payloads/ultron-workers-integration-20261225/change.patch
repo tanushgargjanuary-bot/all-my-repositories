@@ -1,243 +1,1437 @@
-From 8930bf6361af8b043a6edf9bc681507d239e4c9a Mon Sep 17 00:00:00 2001
+From b240b0753404d1911acce19467db047c9ef5937a Mon Sep 17 00:00:00 2001
 From: Tanush Garg <240938159+tanushgargjanuary-bot@users.noreply.github.com>
-Date: Tue, 29 Dec 2026 08:36:59 +0000
-Subject: [PATCH] fix: clearing the Gemini key in setup actually clears it
+Date: Tue, 29 Dec 2026 09:18:36 +0000
+Subject: [PATCH] =?UTF-8?q?feat:=20Live=20key=20diagnostics=20v2=20?=
+ =?UTF-8?q?=E2=80=94=20both-version=20model=20listing,=20on-demand=20butto?=
+ =?UTF-8?q?n,=20standalone=20script?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
 
-The setup key box is prefilled with the saved key, but a blank field was
-never written by apply_first_run ('blank means not typed'), so emptying the
-box and submitting with a provider added kept the refused key saved, kept
-mode on gemini, and looped every launch back into the same Live refusal.
-There was no way out of Gemini mode from the setup screen.
+Stage 0/1 of the AQ. key investigation: the probe now lists models
+(paginated) on v1beta and v1alpha with Live-capable models named and
+Google error reasons surfaced, runs a generateContent control, tries a
+second listed Live model, compares header vs ?key= presentation
+(diagnostic only), reports env presence (values never), persists every
+DIAG block to logs/live_diag.log, and reads out an explicit Stage-3
+branch. Setup gains a RUN LIVE DIAGNOSTICS button (thread + signal, box
+key measured as pasted, nothing saved by the check); scripts/
+diagnose_live_key.py runs the same checks standalone with hidden input.
+Both Live connect sites log model/version/key-length only. HTTP library
+loggers pinned to WARNING during probes. Transport and prefix logic
+untouched; ceilings unchanged (functions split, failures noted).
 
-apply_first_run gains clear_gemini_key (default False: every other caller
-keeps the blank-preserves contract). _on_setup_done passes it whenever the
-submitted box is empty -- empty at submit from a prefilled box is a
-deliberate clear. With the key gone, the existing save logic selects
-pipeline mode and the first added provider as its LLM.
-
-Tests: test_config_safety locks blank-preserves-by-default, the clear ->
-pipeline selection, and the ui.py wiring (source scan). Local: 43 OK across
-test_config_safety/test_live_probe/test_gemini_api_version, fast_verify
-12/12, lint ratchet vs af89df7 clean. test_bugfix_pass skipped locally (no
-Qt libs in sandbox; CI runs it). Pipeline voice still needs a speech engine
-chosen in ENGINE & PROVIDERS; text on a provider works without one.
+Local: test_live_probe 33 OK, neighbouring suites green, TheCeilings at
+baseline, fast_verify 12/12, lint ratchet vs 906b072 clean. Stage 2
+(real-key verdict) runs only on the owner's machine via the button or
+the script; no root-cause fix is claimed until then.
 ---
- docs/MAP.md                     | 10 +++++-----
- docs/engineering/SESSION_LOG.md | 30 ++++++++++++++++++++++++++++
- log.txt                         |  1 +
- memory/config_manager.py        | 18 +++++++++++++----
- tests/test_config_safety.py     | 35 +++++++++++++++++++++++++++++++++
- ui.py                           |  7 ++++++-
- 6 files changed, 91 insertions(+), 10 deletions(-)
+ core/gemini.py                  |   2 +
+ core/live_probe.py              | 530 ++++++++++++++++++++++++++++----
+ docs/MAP.md                     |  15 +-
+ docs/engineering/SESSION_LOG.md |  48 +++
+ log.txt                         |   1 +
+ main.py                         |   7 +-
+ scripts/diagnose_live_key.py    |  75 +++++
+ tests/test_live_probe.py        | 296 ++++++++++++++++--
+ ui.py                           |  84 ++++-
+ 9 files changed, 949 insertions(+), 109 deletions(-)
+ create mode 100644 scripts/diagnose_live_key.py
 
+diff --git a/core/gemini.py b/core/gemini.py
+index 1571ba5..1fd416b 100644
+--- a/core/gemini.py
++++ b/core/gemini.py
+@@ -562,6 +562,8 @@ async def _live_turn(parts: list, system: str, key: str, timeout_s: float) -> st
+     """
+     from google.genai import types as gtypes
+ 
++    print(f"[JARVIS] Live connect (one-shot) model={_live_model()} "
++          f"version={API_VERSION} keylen={len(str(key or '').strip())}")
+     cl = live_client(key, API_VERSION)
+     # Silence the persona, or it answers instead of complying.
+     #
+diff --git a/core/live_probe.py b/core/live_probe.py
+index 3f8a61a..6e4b223 100644
+--- a/core/live_probe.py
++++ b/core/live_probe.py
+@@ -5,52 +5,70 @@ WHY THIS EXISTS
+ "1007 — API key not valid" from the Live API is three different failures wearing one
+ coat, and from a screenshot none of them can be told apart:
+ 
+-1. The key is refused *everywhere* (REST says 401 too) — a key/project problem:
++1. The key is refused *everywhere* (REST says so too) — a key/project problem:
+    a truncated paste, a key from the wrong project, a key Google has not finished
+-   provisioning, or an AQ. Auth key whose service account is not entitled.
+-2. REST accepts the key but every Live handshake is refused — the key is fine for
+-   the ordinary API and Google will not let it open a Live session.
+-3. A raw handshake succeeds but the app's session is refused — the key and the
++   provisioning, or an `AQ.` Auth key whose bound service account is not entitled.
++2. REST accepts the key but no Live model is listed for it — the key works, the
++   project simply has no Live access (or the key is in the wrong project/mode).
++3. REST accepts the key, Live models are listed, and every minimal Live handshake
++   is still refused — a Live-specific refusal for this key.
++4. A minimal handshake succeeds but the app's own session is refused — the key and
+    transport are fine, and the difference is something the app sends in its
+    session setup (tools, tuning fields, model string).
+ 
+-Each reading has a different fix, so this module stops guessing. The first time a
+-Live session is refused *for the key* (`core/close_codes.kind(...) == "key"`), the
+-app runs three small, independent checks with the very key that was refused:
+-
+-- REST: `GET /v1beta/models` with the `x-goog-api-key` header. Answers "does
+-  Google accept this key at all?"
+-- Live handshake on the API version the session used, and on the other one
+-  (`v1beta` / `v1alpha`): a raw WebSocket carrying the same header and the
+-  smallest legal setup. Answers "will Google let this key open a Live session,
+-  and does the version matter?"
+-
+-The results are written to the Activity Log as `DIAG:` lines the owner can copy
+-and send back. From those three lines the next step is mechanical: REST refused
+-too means fix the key; REST fine + Live refused means it is Google-side Live
+-entitlement for that key; raw handshake fine means look at what the app sends.
++Each reading has a different fix, so this module stops guessing. It runs three
++kinds of small, independent checks with the very key that was refused:
++
++- REST model listing on **both** API versions (`v1beta`, `v1alpha`), paginated:
++  status, total count, how many models list `bidiGenerateContent`, and a few of
++  their names. Plus one minimal `generateContent` control call when REST accepts
++  the key, to confirm plain text calls work. Answers "does Google accept this
++  key at all, and does it offer this key any Live model?"
++- Raw WebSocket Live handshakes the same way: the session's API version first,
++  then the other; the app's model first, then one other Live model if REST listed
++  one. Header auth, smallest legal setup, no SDK (the SDK's wire transformer is
++  not trusted to build the diagnostic's own frame). Answers "will Google let this
++  key open a Live session, on which version, with which model?"
++- A header-vs-query comparison leg (diagnostic only, never production): the same
++  REST listing and one Live handshake with the key in the URL instead of the
++  header, URLs always redacted in output. Answers "does `AQ.` care how the key
++  is presented?" — reported as a fact, never acted on automatically.
++
++Results are `DIAG:` lines for the Activity Log (safe to copy back), a plain
++reading of what they jointly mean, and an appended copy in
++`logs/live_diag.log` so the evidence survives the setup panel reopening over
++the log that produced it. The probe runs automatically on the first key-refusal
++of each distinct pasted key, on demand from the setup screen's diagnostics
++button, and standalone via `scripts/diagnose_live_key.py`.
+ 
+ KEY SAFETY
+ 
+-The key appears in exactly two places: the header of these outbound requests, and
+-nowhere else. Report lines show only the same first-four/last-four-plus-length
+-preview the key fields already show (`ui.py` `_key_preview_text`). Anything the
+-server sends back is scrubbed of the key and of credential-shaped tokens before
+-it is logged, because a server error message is untrusted text and this log is
+-meant to be shared.
+-
+-The probe never retries in a loop, never blocks the reconnect loop (the caller
+-schedules it as a task), and its own failures are reported as one `DIAG:` line,
+-not raised. `ULTRON_LIVE_PROBE=0` turns it off.
++The key appears in exactly two places: the header (or, for the one diagnostic
++leg, the query) of these outbound requests, and nowhere else. Report lines show
++only the same first-four/last-four-plus-length preview the key fields already
++show (`ui.py` `_key_preview_text`). Anything the server sends back is scrubbed
++of the key and of credential-shaped tokens before it is logged, because a server
++error message is untrusted text and this log is meant to be shared. Environment
++variables are reported as present/absent only — never their values, which may
++themselves be secrets or carry proxy credentials.
++
++Nothing here may block startup or the reconnect loop: callers schedule it as a
++background task/thread, every check has a timeout of at most 15 seconds, every
++failure becomes one `DIAG:` line, and the loud HTTP libraries' loggers are never
++allowed to emit headers into the app log. `ULTRON_LIVE_PROBE=0` turns the
++automatic run off (on-demand runs still work: the owner asked for them).
+ """
+ 
+ from __future__ import annotations
+ 
+ import asyncio
+ import hashlib
++import importlib.metadata
+ import json
++import logging
+ import os
+ import re
++from pathlib import Path
+ 
+ import httpx
+ import websockets
+@@ -70,18 +88,33 @@ _VERSIONS = ("v1beta", "v1alpha")
+ 
+ _LIVE_HOST = f"wss://{_HOST}"
+ 
++# The model the app session uses; callers pass the live one, this is the
++# fallback for the standalone script and the setup-screen button.
++PREVIEW_LIVE_MODEL = "models/gemini-3.1-flash-live-preview"
++
++# One recv is normally all it takes: setupComplete, or the close that says no.
++_RECV_TIMEOUT_S = 12.0
++_REST_TIMEOUT_S = 10.0
++_GENERATE_TIMEOUT_S = 15.0
++# Model listing can paginate; three pages of 200 is far past any real project,
++# and caps the worst-case time a refused key can spend here.
++_MAX_MODEL_PAGES = 3
++# How many Live-capable names a DIAG line may carry.
++_MAX_LISTED_LIVE = 8
++
+ # Credential-shaped leftovers in server text. The same shapes the log scrubbers
+ # elsewhere use; the key itself is also replaced literally before this runs.
+ _CREDENTIAL_SHAPE = re.compile(
+     r"AQ\.[A-Za-z0-9_\-]{10,}|AIza[A-Za-z0-9_\-]{10,}|sk-[A-Za-z0-9_\-]{10,}")
+ 
+-# One recv is normally all it takes: setupComplete, or the close that says no.
+-_RECV_TIMEOUT_S = 12.0
+-_REST_TIMEOUT_S = 15.0
++
++def diag_log_path() -> Path:
++    """Where DIAG blocks persist: `<repo>/logs/live_diag.log` (git-ignored)."""
++    return Path(__file__).resolve().parent.parent / "logs" / "live_diag.log"
+ 
+ 
+ def enabled() -> bool:
+-    """Whether the probe may run. `ULTRON_LIVE_PROBE=0` opts out."""
++    """Whether the automatic probe may run. `ULTRON_LIVE_PROBE=0` opts out."""
+     return os.environ.get("ULTRON_LIVE_PROBE", "1") != "0"
+ 
+ 
+@@ -118,12 +151,135 @@ def _one_line(text: str, limit: int = 180) -> str:
+     return flat if len(flat) <= limit else flat[:limit - 1] + "…"
+ 
+ 
++def _quiet_loud_loggers() -> None:
++    """HTTP libraries must never log headers/URLs into the app log.
++
++    `httpx`/`httpcore` at DEBUG log full requests (headers included) and
++    `websockets` logs handshake lines; the app's log is meant to be shared, so
++    anything the probe touches is pinned to WARNING while it runs.
++    `setLevel` on a named logger does not fail, so there is no guard to swallow.
++    """
++    for name in ("httpx", "httpcore", "google_genai", "websockets"):
++        logging.getLogger(name).setLevel(logging.WARNING)
++
++
++def _error_detail(resp: httpx.Response, key: str) -> str:
++    """Sanitized one-line reason from a Google error body, reason included."""
++    message = ""
++    reason = ""
++    try:
++        error = resp.json().get("error", {}) or {}
++        message = str(error.get("message", "") or "")
++        details = error.get("details") or []
++        if details and isinstance(details[0], dict):
++            reason = str(details[0].get("reason", "") or "")
++    except Exception:                                                 # noqa: BLE001
++        message = resp.text or ""
++    text = message
++    if reason and reason not in text:
++        text = f"{text} ({reason})".strip()
++    return _one_line(scrub(text, key))
++
++
++def _is_live_capable(entry: dict) -> bool:
++    """Does this models-list entry offer the Live (bidi) method?"""
++    methods = entry.get("supportedGenerationMethods") or []
++    if "bidiGenerateContent" in methods:
++        return True
++    if methods:
++        return False
++    return "live" in str(entry.get("name", "")).lower()
++
++
++def _is_text_capable(entry: dict) -> bool:
++    methods = entry.get("supportedGenerationMethods") or []
++    return "generateContent" in methods
++
++
++async def _fetch_listing(key: str, version: str,
++                       transport: httpx.AsyncBaseTransport | None,
++                       presentation: str) -> tuple[bool | None, list | None, str | None]:
++    """Fetch every models page. (accepted, entries, error_line): on failure the
++    entries are None and the line is already formatted; on success line is None."""
++    tag = f"REST /{version}/models"
++    if presentation == "query":
++        tag += " [?key= diagnostic]"
++    url = f"https://{_HOST}/{version}/models"
++    headers = {"x-goog-api-key": key} if presentation == "header" else {}
++    entries: list = []
++    try:
++        async with httpx.AsyncClient(
++                headers=headers, timeout=_REST_TIMEOUT_S,
++                transport=transport) as client:
++            token = ""
++            for _page in range(_MAX_MODEL_PAGES):
++                params: dict[str, str] = {"pageSize": "200"}
++                if presentation == "query":
++                    params["key"] = key
++                if token:
++                    params["pageToken"] = token
++                resp = await client.get(url, params=params)
++                if resp.status_code != 200:
++                    detail = _error_detail(resp, key)
++                    line = f"{tag} → HTTP {resp.status_code} (key refused)"
++                    if detail:
++                        line += f": {detail}"
++                    return False, None, line
++                body = resp.json()
++                entries.extend(entry for entry in (body.get("models") or [])
++                               if isinstance(entry, dict))
++                token = str(body.get("nextPageToken", "") or "")
++                if not token:
++                    break
++    except Exception as error:                                    # noqa: BLE001
++        return None, None, f"{tag} → could not ask ({type(error).__name__})"
++    return True, entries, None
++
++
++def _tally_entries(entries: list) -> tuple[int, list[str], str | None]:
++    """(total, up to `_MAX_LISTED_LIVE` Live-capable names, first text model)."""
++    live: list[str] = []
++    first_text: str | None = None
++    for entry in entries:
++        name = str(entry.get("name", "") or "")
++        if first_text is None and _is_text_capable(entry):
++            first_text = name or None
++        if _is_live_capable(entry) and len(live) < _MAX_LISTED_LIVE:
++            live.append(name)
++    return len(entries), live, first_text
++
++
++async def probe_models(key: str, version: str, *,
++                       transport: httpx.AsyncBaseTransport | None = None,
++                       presentation: str = "header") -> tuple[bool | None, str, list[str], int, str | None]:
++    """List `/<version>/models` with this key. Returns (accepted, line, live, total, first_text).
++
++    `accepted` is True/False, or None when the check itself could not be made
++    (no network, timeout) — "could not ask" must not be reported as "refused".
++    `live` holds up to `_MAX_LISTED_LIVE` Live-capable model names; `first_text`
++    is the first listed model offering `generateContent` (the control-call pick).
++    `presentation="query"` is the diagnostic-only `?key=` variant; its URL is
++    never logged.
++    """
++    ok, entries, error_line = await _fetch_listing(key, version, transport, presentation)
++    if entries is None:
++        return ok, error_line or "", [], 0, None
++    total, live, first_text = _tally_entries(entries)
++    tag = f"REST /{version}/models"
++    if presentation == "query":
++        tag += " [?key= diagnostic]"
++    shown = f": {', '.join(live)}" if live else ""
++    line = (f"{tag} → HTTP 200 (key accepted; {total} models, "
++            f"{len(live)} Live-capable{shown})")
++    return True, line, live, total, first_text
++
++
+ async def probe_rest(key: str, *, transport: httpx.AsyncBaseTransport | None = None,
+                      url: str = REST_MODELS_URL) -> tuple[bool | None, str]:
+     """Does Google's ordinary API accept this key? Returns (accepted, line).
+ 
+-    `accepted` is True/False, or None when the check itself could not be made
+-    (no network, timeout) — "could not ask" must not be reported as "refused".
++    Kept as the single-shot check it was born as; the detailed probe uses
++    `probe_models` (both versions, paginated, Live-aware) instead.
+     """
+     try:
+         async with httpx.AsyncClient(
+@@ -134,14 +290,38 @@ async def probe_rest(key: str, *, transport: httpx.AsyncBaseTransport | None = N
+         return None, f"REST /v1beta/models → could not ask ({type(error).__name__})"
+     if resp.status_code == 200:
+         return True, "REST /v1beta/models → HTTP 200 (key accepted)"
+-    detail = ""
+-    try:
+-        detail = str(resp.json().get("error", {}).get("message", ""))
+-    except Exception:                                             # noqa: BLE001
+-        detail = resp.text or ""
++    detail = _error_detail(resp, key)
+     line = f"REST /v1beta/models → HTTP {resp.status_code} (key refused)"
+     if detail:
+-        line += f": {_one_line(scrub(detail, key))}"
++        line += f": {detail}"
++    return False, line
++
++
++async def probe_generate(key: str, version: str, model: str, *,
++                         transport: httpx.AsyncBaseTransport | None = None) -> tuple[bool | None, str]:
++    """One minimal plain-text call: does this key work for non-Live calls?
++
++    Separates "key dead everywhere" from "key fine for text, refused on Live"
++    without depending on the models listing alone.
++    """
++    tag = f"generateContent control ({model})"
++    url = f"https://{_HOST}/{version}/{model}:generateContent"
++    payload = {"contents": [{"parts": [{"text": "ping"}]}],
++               "generationConfig": {"maxOutputTokens": 16}}
++    try:
++        async with httpx.AsyncClient(
++                headers={"x-goog-api-key": key,
++                         "Content-Type": "application/json"},
++                timeout=_GENERATE_TIMEOUT_S, transport=transport) as client:
++            resp = await client.post(url, json=payload)
++    except Exception as error:                                    # noqa: BLE001
++        return None, f"{tag} → could not ask ({type(error).__name__})"
++    if resp.status_code == 200:
++        return True, f"{tag} → HTTP 200 (plain text call works)"
++    detail = _error_detail(resp, key)
++    line = f"{tag} → HTTP {resp.status_code} (refused)"
++    if detail:
++        line += f": {detail}"
+     return False, line
+ 
+ 
+@@ -162,22 +342,34 @@ def _close_detail(error: Exception) -> tuple[int | None, str]:
+ 
+ async def probe_live(key: str, version: str, model: str, *,
+                      base_uri: str = _LIVE_HOST,
+-                     recv_timeout: float = _RECV_TIMEOUT_S) -> tuple[bool | None, str]:
++                     recv_timeout: float = _RECV_TIMEOUT_S,
++                     presentation: str = "header") -> tuple[bool | None, str]:
+     """One raw Live handshake: header auth + smallest legal setup.
+ 
+     True only when the server answers `setupComplete` — the exact step the app
+     session never reaches when the key is refused. False means Google closed
+     the socket and the line carries its code and reason. None means the check
+     itself failed (network), which is reported as such, never as a refusal.
++
++    `presentation="query"` is the diagnostic-only variant (key in the URL, no
++    header) used to learn whether presentation itself matters; the URL is
++    never logged either way.
+     """
+     uri = (f"{base_uri}/ws/google.ai.generativelanguage.{version}"
+            ".GenerativeService.BidiGenerateContent")
++    headers = {}
++    if presentation == "query":
++        uri = f"{uri}?key={key}"
++    else:
++        headers = {"x-goog-api-key": key}
+     setup = {"setup": {"model": model,
+                        "generationConfig": {"responseModalities": ["AUDIO"]}}}
+-    tag = f"Live {version} handshake"
++    tag = f"Live {version} handshake ({model})"
++    if presentation == "query":
++        tag += " [?key= diagnostic]"
+     try:
+         async with websockets.connect(
+-                uri, additional_headers={"x-goog-api-key": key},
++                uri, additional_headers=headers or None,
+                 open_timeout=recv_timeout, close_timeout=2) as ws:
+             try:
+                 await ws.send(json.dumps(setup))
+@@ -204,14 +396,30 @@ async def probe_live(key: str, version: str, model: str, *,
+         return False, f"{tag} → failed: {detail or type(error).__name__}"
+ 
+ 
++def env_report() -> str:
++    """What runs this probe, sanitized: versions and presence flags only."""
++    try:
++        sdk = importlib.metadata.version("google-genai")
++    except Exception:                                             # noqa: BLE001
++        sdk = "unknown"
++    proxy = any(os.environ.get(name) for name in
++                ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"))
++    env_key = any(os.environ.get(name) for name in
++                  ("GEMINI_API_KEY", "GOOGLE_API_KEY"))
++    import sys
++    py = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
++    return (f"env python={py} google-genai={sdk} "
++            f"proxy={'present' if proxy else 'none'} "
++            f"env-key={'present' if env_key else 'none'}")
++
++
+ def summarise(rest_ok: bool | None,
+               live: dict[str, bool | None]) -> str:
+-    """The one line that turns three results into a next step.
++    """The one line that turns three results into a next step (simple form).
+ 
+-    Facts only: each branch states what the three answers jointly mean and
+-    nothing stronger. In particular "raw handshake fine" does not claim the
+-    app's own session will succeed — it claims the *key and transport* are not
+-    what refused it, which is the narrower, provable statement.
++    Kept for callers that only have the simple REST+handshake verdicts; the
++    detailed probe uses `summarise_results`, which can also say "no Live
++    models listed" and "only the query presentation worked".
+     """
+     refused = [v for v, ok in live.items() if ok is False]
+     accepted = [v for v, ok in live.items() if ok is True]
+@@ -234,29 +442,219 @@ def summarise(rest_ok: bool | None,
+             "failed — network?). Send the DIAG block back.")
+ 
+ 
+-async def run_probe(key: str, model: str, *, session_version: str = "v1beta",
+-                    transport: httpx.AsyncBaseTransport | None = None,
+-                    live_base_uri: str = _LIVE_HOST,
+-                    rest_url: str = REST_MODELS_URL) -> list[str]:
+-    """All three checks, as Activity-Log lines. Never raises for a bad answer.
++def _reading_facts(summary: dict) -> dict:
++    """The Stage-3 branch inputs, computed once, plainly."""
++    live = summary.get("live") or {}
++    rest = summary.get("rest") or {}
++    header_ok, query_ok, header_refused = [], [], False
++    for (version, model, presentation), ok in live.items():
++        if ok is True and presentation == "header":
++            header_ok.append(f"{version} {model}")
++        elif ok is True and presentation == "query":
++            query_ok.append(f"{version} {model}")
++        elif ok is False and presentation == "header":
++            header_refused = True
++    return {
++        "header_ok": header_ok,
++        "query_ok": query_ok,
++        "header_refused": header_refused,
++        "rest_ok_versions": [v for v, r in rest.items() if r.get("ok") is True],
++        "rest_refused_all": bool(rest)
++            and all(r.get("ok") is False for r in rest.values()),
++        "live_listed": any(r.get("live") for r in rest.values()
++                           if r.get("ok") is True),
++        "generate": summary.get("generate"),
++    }
++
++
++def _reading_minimal(facts: dict) -> str | None:
++    if not facts["header_ok"]:
++        return None
++    return ("reading: a minimal Live handshake worked "
++            f"({'; '.join(facts['header_ok'])}) — the key, transport and model "
++            "are fine; what the app itself sends beyond the minimum setup "
++            "must be what the server refuses. Send the DIAG block back.")
++
++
++def _reading_query_only(facts: dict) -> str | None:
++    if not facts["query_ok"] or not facts["header_refused"]:
++        return None
++    return ("reading: Live accepted this key only with the key in the URL "
++            f"({'; '.join(facts['query_ok'])}), not in the header — "
++            "presentation-specific. Send the DIAG block back.")
++
++
++def _reading_rest_refused(facts: dict) -> str | None:
++    if not facts["rest_refused_all"]:
++        return None
++    extra = (" A plain text call was refused too."
++             if facts["generate"] is False else "")
++    return ("reading: REST refused this key too — the problem is the key "
++            "or its project, not Live transport. Re-copy the full key "
++            "from its details page (the list view is masked), or make a "
++            "fresh key in the correct project." + extra
++            + " Send the DIAG block back.")
++
++
++def _reading_no_live_listed(facts: dict) -> str | None:
++    if not facts["rest_ok_versions"] or facts["live_listed"]:
++        return None
++    return ("reading: REST accepts this key, but no Live model is listed "
++            "for it on any version that answered — the key/project has no "
++            "Live access as Google sees it. Check the project in AI "
++            "Studio (right project? billing linked?). Send the DIAG block back.")
++
++
++def _reading_live_refused(facts: dict) -> str | None:
++    if not (facts["rest_ok_versions"] and facts["live_listed"]
++            and facts["header_refused"]):
++        return None
++    extra = (" A plain text call with this key works."
++             if facts["generate"] is True else "")
++    return ("reading: REST accepts this key and lists Live models, but "
++            "every minimal Live handshake was refused — a Live-specific "
++            "refusal for this key (Google-side Live entitlement)."
++            + extra + " Send the DIAG block back.")
++
++
++_READING_RULES = (_reading_minimal, _reading_query_only, _reading_rest_refused,
++                  _reading_no_live_listed, _reading_live_refused)
++
++
++def summarise_results(summary: dict) -> str:
++    """The reading line for a full detailed probe, branch by branch.
++
++    Facts only: each rule states what the answers jointly mean and nothing
++    stronger. In particular "minimal handshake fine" does not claim the app's
++    own session will succeed — it claims the *key and transport* are not what
++    refused it, which is the narrower, provable statement.
++    """
++    facts = _reading_facts(summary)
++    for rule in _READING_RULES:
++        text = rule(facts)
++        if text:
++            return text
++    return ("reading: the checks above could not settle it (a check itself "
++            "failed — network?). Send the DIAG block back.")
+ 
+-    The session's own API version is probed first (that is the one that just
+-    refused the app), then the other, so a version-specific refusal reads in
+-    order. `transport`/`live_base_uri` exist for tests against a local server.
++
++def _live_ok(summary: dict) -> bool:
++    """Did any header-presentation handshake reach setupComplete?"""
++    return any(ok is True and p == "header"
++               for (_v, _m, p), ok in (summary.get("live") or {}).items())
++
++
++def append_diag_log(lines: list[str], path: Path) -> None:
++    """Persist one DIAG block to `logs/live_diag.log`, best-effort, never raises.
++
++    A failed save is *noted* (`core/failures.py`), not swallowed: losing the
++    evidence silently is how the next diagnosis starts from zero again.
++    """
++    try:
++        path.parent.mkdir(parents=True, exist_ok=True)
++        with open(path, "a", encoding="utf-8") as handle:
++            handle.write("\n".join(lines) + "\n\n")
++    except Exception as error:                                    # noqa: BLE001
++        from core import failures
++        failures.note("live_probe.append_diag_log", error)
++
++
++_LOG_DEFAULT = object()
++
++
++async def _live_leg(key: str, model: str, order: list[str], rest: dict,
++                    live_base_uri: str, lines: list[str], summary: dict) -> None:
++    """Header handshakes: session version first, app model then one listed other."""
++    for version in order:
++        listed = rest.get(version, {}).get("live") or []
++        extra = next((name for name in listed if name != model), None)
++        candidates = [model] + ([extra] if extra else [])
++        for candidate in candidates:
++            ok, line = await probe_live(key, version, candidate,
++                                        base_uri=live_base_uri)
++            summary["live"][(version, candidate, "header")] = ok
++            lines.append(f"DIAG: {line}")
++
++
++async def _query_leg(key: str, model: str, session_version: str,
++                     transport: httpx.AsyncBaseTransport | None,
++                     live_base_uri: str, lines: list[str], summary: dict) -> None:
++    """The diagnostic-only `?key=` comparison: one REST listing, one handshake."""
++    _ok, line, _live, _total, _text = await probe_models(
++        key, "v1beta", transport=transport, presentation="query")
++    lines.append(f"DIAG: {line}")
++    ok, line = await probe_live(key, session_version, model,
++                                base_uri=live_base_uri, presentation="query")
++    summary["live"][(session_version, model, "query")] = ok
++    lines.append(f"DIAG: {line}")
++
++
++async def run_probe_detailed(key: str, model: str, *, session_version: str = "v1beta",
++                             transport: httpx.AsyncBaseTransport | None = None,
++                             live_base_uri: str = _LIVE_HOST,
++                             log_path: object = _LOG_DEFAULT,
++                             include_query: bool = True) -> tuple[list[str], dict]:
++    """All checks, structured. Returns (DIAG lines, summary dict). Never raises
++    for a bad answer; the lines are safe to log and to persist.
++
++    `transport`/`live_base_uri` exist for tests against a local server.
++    `log_path` defaults to `logs/live_diag.log`; pass None to skip persisting.
+     """
++    _quiet_loud_loggers()
+     key = str(key or "").strip()
++    summary: dict = {"rest": {}, "generate": None, "live": {}}
+     lines = [f"DIAG: Live key check for {preview(key)} — model {model} "
+-             "(safe to share; the key itself is never printed)"]
++             "(safe to share; the key itself is never printed)",
++             f"DIAG: {env_report()}"]
+     if not key:
+         lines.append("DIAG: no key is saved, so there was nothing to check.")
+-        return lines
+-    rest_ok, rest_line = await probe_rest(key, transport=transport, url=rest_url)
+-    lines.append(f"DIAG: {rest_line}")
++        return lines, summary
++
+     order = [session_version] + [v for v in _VERSIONS if v != session_version]
+-    live: dict[str, bool | None] = {}
++    text_model: tuple[str, str] | None = None      # (version, model) for the control call
+     for version in order:
+-        ok, line = await probe_live(key, version, model, base_uri=live_base_uri)
+-        live[version] = ok
++        ok, line, live_models, total, first_text = await probe_models(
++            key, version, transport=transport)
++        summary["rest"][version] = {
++            "ok": ok, "live": live_models, "total": total}
+         lines.append(f"DIAG: {line}")
+-    lines.append(f"DIAG: {summarise(rest_ok, live)}")
++        if text_model is None and first_text:
++            text_model = (version, first_text)
++
++    if text_model is not None:
++        ok, line = await probe_generate(key, text_model[0], text_model[1],
++                                        transport=transport)
++        summary["generate"] = ok
++        lines.append(f"DIAG: {line}")
++    elif any(r["ok"] is True for r in summary["rest"].values()):
++        lines.append("DIAG: generateContent control → skipped (no text model listed)")
++
++    await _live_leg(key, model, order, summary["rest"], live_base_uri, lines, summary)
++    if include_query:
++        await _query_leg(key, model, session_version, transport,
++                         live_base_uri, lines, summary)
++
++    lines.append(f"DIAG: {summarise_results(summary)}")
++    path = diag_log_path() if log_path is _LOG_DEFAULT else log_path
++    if path is not None:
++        append_diag_log(lines, Path(path))
++    return lines, summary
++
++
++async def run_probe(key: str, model: str, *, session_version: str = "v1beta",
++                    transport: httpx.AsyncBaseTransport | None = None,
++                    live_base_uri: str = _LIVE_HOST,
++                    rest_url: str = REST_MODELS_URL,
++                    log_path: object = _LOG_DEFAULT) -> list[str]:
++    """All three checks, as Activity-Log lines. Never raises for a bad answer.
++
++    The session's own API version is probed first (that is the one that just
++    refused the app), then the other, so a version-specific refusal reads in
++    order. `transport`/`live_base_uri` exist for tests against a local server.
++    `rest_url` is accepted for compatibility and unused — the detailed probe
++    lists both versions itself.
++    """
++    lines, _summary = await run_probe_detailed(
++        key, model, session_version=session_version, transport=transport,
++        live_base_uri=live_base_uri, log_path=log_path)
+     return lines
 diff --git a/docs/MAP.md b/docs/MAP.md
-index eed3a6f..5816607 100644
+index 5816607..557dc68 100644
 --- a/docs/MAP.md
 +++ b/docs/MAP.md
-@@ -225,11 +225,11 @@ edit the module docstring instead and run it again.
- | `tts_piper.py` | 535 | Piper — a neural voice that runs on this machine, in about fifty languages. | test_piper_download, test_providers_panel_reports, test_providers_panel_threads, test_suite_providers |
- | `tts_system.py` | 468 | Speech synthesis through the operating system's own voices. | test_providers_panel_reports, test_providers_panel_threads, test_tts_fallback |
+@@ -3,7 +3,7 @@
+ Generated by `python scripts/map.py --write`. Do not edit by hand;
+ edit the module docstring instead and run it again.
  
--## `memory/` — 2 modules, 1,862 lines
-+## `memory/` — 2 modules, 1,872 lines
+-## `core/` — 99 modules, 29,114 lines
++## `core/` — 99 modules, 29,514 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
--| `config_manager.py` | 1,060 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_native_watch, test_persona_switch_settings, test_philosophy, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
-+| `config_manager.py` | 1,070 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_native_watch, test_persona_switch_settings, test_philosophy, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
+@@ -40,7 +40,7 @@ edit the module docstring instead and run it again.
+ | `expression.py` | 293 | core/expression.py — what the face is feeling, as numbers. | test_expression, test_launchers, test_plugins_bundle, test_upstream_sync |
+ | `failures.py` | 130 | Where a failure goes when nothing can be done about it. | test_background_loops, test_child_output, test_computer_capability, test_config_safety, test_crash, test_dispatch_smoke, test_file_controller_hardening, test_gemini_resilience, test_health_center, test_hybrid_ipc, test_installer, test_leaf_generations, test_memory_safety, test_native_watch, test_providers_panel_reports, test_self_change, test_suite_assistant, test_tool_contract, test_tool_gateway, test_triggers, test_tts_fallback, test_video_player, test_wake_word |
+ | `fuzzy.py` | 488 | core/fuzzy.py — matching what somebody said to what is actually installed. | test_fuzzy |
+-| `gemini.py` | 1,022 | One place where the assistant's one-shot Gemini calls are made. | test_api_key_detect, test_gemini_api_version, test_gemini_local_auto_fallback, test_gemini_resilience, test_live_probe, test_local_fallback, test_routing_runtime, test_suite_assistant, test_suite_providers |
++| `gemini.py` | 1,024 | One place where the assistant's one-shot Gemini calls are made. | test_api_key_detect, test_gemini_api_version, test_gemini_local_auto_fallback, test_gemini_resilience, test_live_probe, test_local_fallback, test_routing_runtime, test_suite_assistant, test_suite_providers |
+ | `github.py` | 202 | core/github.py — GitHub, natively, with the token kept where tokens belong. | test_boot_guard, test_dependency_policy, test_file_controller_hardening, test_hybrid_ipc, test_lint_ratchet, test_native_build_check, test_native_watch, test_pr_readiness, test_readme, test_removed_features, test_schedule_packs, test_self_change, test_suite_algorithms, test_suite_safety, test_supervisor_source, test_upstream_sync, test_web_platforms, test_workflow_hygiene |
+ | `heartbeat.py` | 108 | core/heartbeat.py — Client-side heartbeat emitter for ULTRON. | test_dispatch_smoke, test_hybrid_ipc, test_native_build_check, test_native_watch |
+ | `hotkey.py` | 185 | Push-to-talk — hold a key, speak, release. | test_ui_ladder |
+@@ -52,7 +52,7 @@ edit the module docstring instead and run it again.
+ | `launch_guard.py` | 130 | Stop a startup with a sentence, not a traceback. | test_launch_guard, test_readme |
+ | `lazyimport.py` | 151 | core/lazyimport.py — third-party imports that are paid only if they are used. | test_gemini_api_version, test_suite_providers |
+ | `leaf_generations.py` | 201 | Transactional generations for reloadable action and plugin leaves. | test_leaf_generations, test_leaf_reload |
+-| `live_probe.py` | 262 | core/live_probe.py — when Google refuses the key on Live, ask Google itself, in the open. | test_live_probe |
++| `live_probe.py` | 660 | core/live_probe.py — when Google refuses the key on Live, ask Google itself, in the open. | test_live_probe |
+ | `llm_client.py` | 404 | Local LLM client for MARK XL. | test_child_output |
+ | `local_detector.py` | 515 | core/local_detector.py — Auto-detection and metadata extraction for local models. | test_gemini_local_auto_fallback, test_local_context_support, test_local_detector |
+ | `local_ocr.py` | 49 | Optional local-only OCR. This module never opens a network connection. | test_local_ocr |
+@@ -116,7 +116,7 @@ edit the module docstring instead and run it again.
+ | `autonomy_governor.py` | 122 | One shared, lock-protected session budget; never authorizes a tool. | test_autonomy_upgrades, test_decision_layers |
+ | `brain.py` | 1,379 | Jarvis Brain - LLM reasoning, intent classification, and skill routing. | test_autonomy_upgrades, test_plan_state, test_setup_overlay_detect |
+ | `compat.py` | 196 | Optional-dependency adapters; importing this module needs only Python. | test_autonomy_upgrades |
+-| `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_local_detector, test_local_model, test_mcp_client, test_policy, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
++| `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_live_probe, test_local_detector, test_local_model, test_mcp_client, test_policy, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
+ | `evidence.py` | 203 | Bounded file verification and conflict-aware write backups. | test_autonomy_upgrades, test_bandit_weighted, test_crash, test_dependency_policy, test_doc_references, test_evolve_script, test_fuzzy, test_meta_tool_radar, test_plan_state, test_proof_gate, test_provider_schema, test_repair_judgment, test_suite_algorithms, test_suite_assistant, test_unified_undo |
+ | `failure_memory.py` | 175 | Bounded local incident signatures and cooldowns, not an authorization policy. | test_autonomy_upgrades |
+ | `goal_verifier.py` | 147 | Deterministic, workspace-confined assertions; never executes project code. | test_autonomy_upgrades |
+@@ -232,7 +232,7 @@ edit the module docstring instead and run it again.
+ | `config_manager.py` | 1,070 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_native_watch, test_persona_switch_settings, test_philosophy, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
  | `memory_manager.py` | 802 | The long-term memory: what the user has asked Ultron to remember. | test_atomic_file, test_edge_cases, test_memory_changes, test_memory_safety, test_proof_gate, test_runtime_files_ignored, test_session_memory_search, test_suite_assistant, test_suite_safety, test_unified_undo, test_verify_script |
  
- ## `scripts/` — 33 modules, 11,627 lines
-@@ -270,7 +270,7 @@ edit the module docstring instead and run it again.
+-## `scripts/` — 33 modules, 11,627 lines
++## `scripts/` — 34 modules, 11,702 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -247,6 +247,7 @@ edit the module docstring instead and run it again.
+ | `check_mutations.py` | 224 | Targeted seeded mutation checks; not a comprehensive mutation score. | — |
+ | `collect_install.py` | 444 | scripts/collect_install.py — find the DATA in an install folder, and prove it. | test_collect_install, test_launchers |
+ | `deep_scan.py` | 548 | Read the whole tree and report what a reviewer would complain about. | test_api_key_detect, test_doc_references, test_suite_assistant |
++| `diagnose_live_key.py` | 75 | scripts/diagnose_live_key.py — ask Google about a key, without the app. | test_live_probe |
+ | `evolve.py` | 265 | scripts/evolve.py — the missing engine for core/selfimprove.py. | test_evolve_script, test_runtime_files_ignored |
+ | `fake_provider.py` | 340 | A local stand-in for any OpenAI-compatible model server. | test_live_transport |
+ | `fast_verify.py` | 400 | Fast, offline verification for every branch update. | test_fast_gate_groups, test_fast_verify |
+@@ -270,7 +271,7 @@ edit the module docstring instead and run it again.
  | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
  | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
  
--## `tests/` — 158 modules, 42,094 lines
-+## `tests/` — 158 modules, 42,129 lines
+-## `tests/` — 158 modules, 42,129 lines
++## `tests/` — 158 modules, 42,359 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
-@@ -301,7 +301,7 @@ edit the module docstring instead and run it again.
- | `test_child_output.py` | 230 | A background program's output is logged, not thrown away. | — |
- | `test_collect_install.py` | 206 | Offline tests for scripts/collect_install.py. | — |
- | `test_computer_capability.py` | 22 | Computer-control failures are recorded without running real desktop actions. | — |
--| `test_config_safety.py` | 340 | `memory/config_manager.py` must never lose the owner's keys. | test_config_safety |
-+| `test_config_safety.py` | 375 | `memory/config_manager.py` must never lose the owner's keys. | test_config_safety |
- | `test_conversation_context.py` | 32 | Tests that prior conversation is carried into a new session. | — |
- | `test_core_foundation.py` | 55 | Behavioral tests closing the remaining MAP.md module-coverage gaps: | — |
- | `test_cost_accounting.py` | 171 | Cost estimates use only explicit, source-documented owner pricing. | — |
-@@ -325,7 +325,7 @@ edit the module docstring instead and run it again.
- | `test_find_files_sensitive.py` | 62 | A folder search must not walk into a key store. | — |
- | `test_fuzzy.py` | 401 | tests/test_fuzzy.py — the matcher, measured as an accuracy, not a vibe. | test_fuzzy |
- | `test_gate_holds_input.py` | 120 | While the owner is being asked something, nothing but a read runs. | — |
--| `test_gemini_api_version.py` | 176 | Every Gemini client the program builds says which API version it wants. | test_live_probe |
-+| `test_gemini_api_version.py` | 176 | Every Gemini client the program builds says which API version it wants. | test_config_safety, test_live_probe |
- | `test_gemini_local_auto_fallback.py` | 44 | Test automatic local model failover when cloud rungs are exhausted. | test_gemini_resilience |
- | `test_gemini_resilience.py` | 359 | `core/gemini.py`: what counts as an outage, which key is in use, and who may answer. | test_gemini_local_auto_fallback |
- | `test_glossary.py` | 150 | GLOSSARY.md: the words the owner reads, defined once, in plain words. | — |
+@@ -341,7 +342,7 @@ edit the module docstring instead and run it again.
+ | `test_lint_ratchet.py` | 353 | `scripts/lint_ratchet.py`: the fast gate's lint step, compared with the base instead of with zero. | — |
+ | `test_linux_launcher.py` | 139 | Regression tests for the sole approved Linux/Omarchy preview launcher. | — |
+ | `test_live_config.py` | 402 | tests/test_live_config.py — can a session actually be configured, and does the | test_live_config |
+-| `test_live_probe.py` | 200 | tests/test_live_probe.py — the Live key diagnostic, against a local server. | test_live_probe |
++| `test_live_probe.py` | 430 | tests/test_live_probe.py — the Live key diagnostic, against a local server. | test_live_probe |
+ | `test_live_transport.py` | 286 | tests/test_live_transport.py — the provider path over a real socket. | test_live_transport |
+ | `test_local_context_support.py` | 95 | Context-length support: GGUF metadata reading, server hints, model-aware carryover. | — |
+ | `test_local_detector.py` | 146 | Tests for the bounded, read-only local model inventory. | — |
 diff --git a/docs/engineering/SESSION_LOG.md b/docs/engineering/SESSION_LOG.md
-index faeead8..9a6b753 100644
+index 9a6b753..db5ba6a 100644
 --- a/docs/engineering/SESSION_LOG.md
 +++ b/docs/engineering/SESSION_LOG.md
-@@ -1,5 +1,35 @@
+@@ -1,5 +1,53 @@
  # Session Log (Trimmed)
  
-+## 2026-12-29 — clearing the Gemini key in setup actually clears it
++## 2026-12-29 — Live key diagnostics v2: Stage 0/1 of the AQ. key investigation
 +
-+**Problem.** The owner's saved Gemini key was refused on Live (1007). He cleared
-+the GEMINI LIVE box and submitted with Ollama added, expecting provider mode —
-+but `_apply_first_run_answers` treats a blank key as "not typed" and never
-+writes it, so the refused key stayed saved, the mode stayed "gemini", and every
-+launch looped back into the same refusal. There was no way out of Gemini mode
-+from the setup screen.
++**Problem.** The owner's real 53-char `AQ.` key is persistently refused by
++Gemini Live (1007 "API key not valid") even after the explicit
++`x-goog-api-key` header (#138), and the first probe's output for that key was
++never retrieved (it ran behind the setup overlay and the owner screenshotted
++the panel instead). An external-AI-produced stage-gated plan was handed over
++for execution; its Stage 2 gate (sanitized real-key output) cannot be passed
++from the sandbox, so this round builds everything that makes that output
++familiar and retrievable, and nothing speculative beyond it.
 +
-+**Done.** `apply_first_run(..., clear_gemini_key=True)` removes the saved key;
-+the default (`False`) keeps the blank-preserves contract for every other
-+caller. `ui.py` `_on_setup_done` passes it whenever the submitted box is empty
-+— the box is prefilled with the saved key, so empty at submit is a deliberate
-+clear, not an omission. With the key gone, the existing save logic selects
-+pipeline mode and the first added provider as its LLM.
++**Done.** `core/live_probe.py` grows up: paginated model listings on **both**
++`v1beta` and `v1alpha` (status, totals, `bidiGenerateContent` models named,
++Google `error.details[0].reason` surfaced sanitized); a minimal
++`generateContent` control call; Live handshakes for the app model **and** one
++other listed Live model per version; a diagnostic-only `?key=` presentation
++leg (never production, URLs never logged); an env line (Python and
++`google-genai` versions, proxy/env-key *presence* only); the Stage-3 decision
++tree as `summarise_results` (REST-refused / no-Live-listed / Live-specific /
++minimal-works / query-only branches); every DIAG block persisted to
++`logs/live_diag.log`. New `scripts/diagnose_live_key.py` (hidden `getpass`
++input, exit 0 only on `setupComplete`, exact PowerShell steps in its
++docstring). Setup gains a **RUN LIVE DIAGNOSTICS** button that probes the box
++key on demand in a thread and emits lines by signal (no widget touches from
++the worker). Both Live connect sites log model/version/key-length only.
++HTTP libraries' loggers pinned to WARNING during probes so headers can never
++reach a shared log. No prefix/length validation added anywhere; transport
++unchanged.
 +
-+**Evidence.** New tests in `tests/test_config_safety.py`: blank-preserves by
-+default locked; clear removes the key, selects pipeline mode and sets
-+`pipeline.llm`; source-scan wiring test for the `ui.py` flag.
-+`test_config_safety` + `test_live_probe` + `test_gemini_api_version` pass
-+locally (43 OK); lint ratchet vs `af89df7` clean (0 new findings).
-+`test_bugfix_pass` skipped locally (no Qt libraries in the sandbox; the module
-+skips by design) — CI runs it. NOT proven on owner hardware: voice in pipeline
-+mode still needs a speech engine chosen in ENGINE & PROVIDERS (the app log
-+says so in so many words); text on a provider works without it.
++**Evidence.** `tests/test_live_probe.py` now 33 tests (pagination, live-model
++detection, error reasons, query leg reaches server with no header and never
++prints the key, second-model tried, log persistence, all five reading
++branches, env-report values never shown, script exit codes, source-scan
++wiring) — pass locally with `test_config_safety`, `test_gemini_api_version`,
++`test_gemini_resilience`, `test_api_key_detect`, `test_bootstrap` (156 OK
++batch) and `TheCeilings` back to baseline (`swallowed-exception` and
++`complex-function` refactored away by splitting functions and noting via
++`core/failures.py`, ceilings untouched). Fast verify and lint ratchet run
++before commit; results in the PR. NOT proven: anything about Google's real
++verdict on the owner's `AQ.` key — that is Stage 2, on his machine, via the
++button or the script. Qt-touching code (button) is covered by source-scan
++tests locally and by the real Qt suites in CI.
 +
-+**Next.** Owner merges, clears the box, INITIALISE → pipeline mode on Ollama
-+for text. Still open if he wants Gemini Live back: the AQ. key's own DIAG
-+verdict (REST accepted vs refused) — send-back of the 53-char DIAG lines.
++**Next.** Owner merges, opens setup, pastes the real key, taps RUN LIVE
++DIAGNOSTICS, sends back the DIAG block. Then exactly one Stage-3 branch
++applies and the fix (pin, fallback, or setup-payload bisect) follows from
++evidence instead of theory.
 +
- ## 2026-12-29 — Live key diagnostic probe (`core/live_probe.py`)
+ ## 2026-12-29 — clearing the Gemini key in setup actually clears it
  
- **Problem.** The owner's Google `AQ.` Auth key is refused by the Live API with
+ **Problem.** The owner's saved Gemini key was refused on Live (1007). He cleared
 diff --git a/log.txt b/log.txt
-index f6d61b6..05b5975 100644
+index 05b5975..ec0efcf 100644
 --- a/log.txt
 +++ b/log.txt
 @@ -1,3 +1,4 @@
-+=== 2026-12-29 · MARK LVI · clearing the Gemini key box in setup now really clears it, so provider-only mode can engage ===
++=== 2026-12-29 · MARK LVI · the Live key check now lists models on both versions, tries a second model, compares header vs URL presentation, and can be run on demand from setup ===
+ === 2026-12-29 · MARK LVI · clearing the Gemini key box in setup now really clears it, so provider-only mode can engage ===
  === 2026-12-29 · MARK LVI · when Google refuses the Live key, the app now asks Google itself and writes the answers in the log ===
  === 2026-11-29 · build 1.2.38 · notes where the freeze watch code had none ===
- === 2026-11-28 · build 1.2.38 · replies for a ten-year-old ===
-diff --git a/memory/config_manager.py b/memory/config_manager.py
-index e8dca16..a5fef76 100644
---- a/memory/config_manager.py
-+++ b/memory/config_manager.py
-@@ -683,12 +683,18 @@ def has_a_brain() -> bool:
- 
- 
- def apply_first_run(*, os_name: str = "", gemini_api_key: str = "",
--                    providers: list | None = None, mode: str = "") -> dict:
-+                    providers: list | None = None, mode: str = "",
-+                    clear_gemini_key: bool = False) -> dict:
-     """Write the first-run answers without losing anything already set.
- 
-     `providers` is a list of {"id": "<provider>@<service>", "values": {...}}.
-     An empty key is never written — a blank field means "I did not type one",
--    not "delete the one I had". Returns the config as it stands afterwards.
-+    not "delete the one I had". `clear_gemini_key=True` is the one deliberate
-+    exception, for the setup screen only: its key box is prefilled with the
-+    saved key, so an empty box at submit there means "remove it", and without
-+    the flag a refused key could never be cleared from setup — the provider
-+    mode that replaces it would never engage, and every launch looped back
-+    into the same refusal. Returns the config as it stands afterwards.
-     """
-     # One transaction: the old version read with load_api_keys() and wrote the
-     # WHOLE config back with _patch_config(**cfg), so any setting saved between
-@@ -698,18 +704,22 @@ def apply_first_run(*, os_name: str = "", gemini_api_key: str = "",
-     # write must raise instead of returning a config that is not on disk.
-     with _config_txn(strict=True) as cfg:
-         _apply_first_run_answers(cfg, os_name=os_name, gemini_api_key=gemini_api_key,
--                                 providers=providers, mode=mode)
-+                                 providers=providers, mode=mode,
-+                                 clear_gemini_key=clear_gemini_key)
-     return dict(cfg)
- 
- 
- def _apply_first_run_answers(cfg: dict, *, os_name: str, gemini_api_key: str,
--                             providers: list | None, mode: str) -> None:
-+                             providers: list | None, mode: str,
-+                             clear_gemini_key: bool = False) -> None:
-     """Merge the first-run answers into `cfg` in place (see `apply_first_run`)."""
-     if str(os_name or "").strip():
-         cfg["os_system"] = str(os_name).strip()
-     key = str(gemini_api_key or "").strip()
-     if key:
-         cfg["gemini_api_key"] = key
-+    elif clear_gemini_key:
-+        cfg.pop("gemini_api_key", None)
- 
-     block = cfg.get("providers")
-     block = dict(block) if isinstance(block, dict) else {}
-diff --git a/tests/test_config_safety.py b/tests/test_config_safety.py
-index e6ab6b3..2fa9731 100644
---- a/tests/test_config_safety.py
-+++ b/tests/test_config_safety.py
-@@ -321,6 +321,41 @@ class FirstRunTellsTheTruth(WithATemporaryConfig):
-         self.assertEqual(cfg["os_system"], "windows")
-         self.assertIn("openai_compat@groq", cfg["providers"]["creds"], "kept what was there")
- 
-+    def test_a_blank_key_alone_still_keeps_the_saved_one(self):
-+        # The default contract, unchanged: blank means "not typed here", so a
-+        # partial save can never delete the owner's key by accident.
-+        self.write_settings(dict(SECRETS))
-+        cfg = cm.apply_first_run(os_name="windows", gemini_api_key="")
-+        self.assertEqual(cfg["gemini_api_key"], SECRETS["gemini_api_key"])
+diff --git a/main.py b/main.py
+index e2b5cf6..3722ff5 100644
+--- a/main.py
++++ b/main.py
+@@ -3106,8 +3106,11 @@ class JarvisLive:
+         """
+         self._live_model = str(live_model or "")
+         if self._engine_caps is None:
+-            client = _gemini.live_client(
+-                _get_api_key(), "v1alpha" if self._enhanced_live else "v1beta")
++            _api_key = _get_api_key()
++            _version = "v1alpha" if self._enhanced_live else "v1beta"
++            print(f"[JARVIS] Live connect model={live_model} version={_version} "
++                  f"keylen={len(_api_key)}")
++            client = _gemini.live_client(_api_key, _version)
+             async with client.aio.live.connect(model=live_model,
+                                                config=config) as session:
+                 yield session
+diff --git a/scripts/diagnose_live_key.py b/scripts/diagnose_live_key.py
+new file mode 100644
+index 0000000..5dbacb5
+--- /dev/null
++++ b/scripts/diagnose_live_key.py
+@@ -0,0 +1,75 @@
++"""scripts/diagnose_live_key.py — ask Google about a key, without the app.
 +
-+    def test_clearing_the_key_removes_it_and_starts_the_pipeline(self):
-+        # The setup-box path: the prefilled box emptied on purpose while a
-+        # provider was added. The saved (refused) key must actually go, and
-+        # with no key left this same save must select provider mode — if the
-+        # key stayed, the mode branch below never fired and every launch
-+        # looped back into the Live refusal the owner had just left.
-+        self.write_settings(dict(SECRETS))
-+        cfg = cm.apply_first_run(
-+            os_name="windows", gemini_api_key="", clear_gemini_key=True,
-+            providers=[{"id": "openai_compat@ollama",
-+                        "values": {"base_url": "http://127.0.0.1:11434/v1",
-+                                   "model": "lfm3-omni:latest"}}])
-+        self.assertNotIn("gemini_api_key", cfg)
-+        self.assertNotIn("gemini_api_key", self.read_settings())
-+        self.assertEqual(cfg["providers"]["mode"], cm.PROVIDER_MODE_PIPELINE)
-+        self.assertEqual(cfg["providers"]["pipeline"]["llm"], "openai_compat@ollama")
++Run this on the owner's machine when Gemini Live refuses a key: it pastes the
++key hidden (never as a command-line argument, never echoed), then runs the
++same sanitized checks as the app's built-in probe (`core/live_probe.py`):
++model listings on both API versions, a plain-text control call, minimal raw
++Live handshakes, and the header-vs-query diagnostic leg. Output is safe to
++copy and send back — only first4…last4 + length of the key ever appears.
++
++Exact commands (Windows PowerShell, from the repo folder):
++
++    cd <repo>
++    .\\.venv\\Scripts\\Activate.ps1
++    python scripts\\diagnose_live_key.py
++
++Exit code 0 means at least one Live handshake reached `setupComplete`;
++anything else exits 1. The full DIAG block is also appended to
++`logs/live_diag.log`. If TLS errors appear under Windows PowerShell 5.1,
++enable TLS 1.2 first (`[Net.ServicePointManager]::SecurityProtocol = 'Tls12'`)
++and run again — that is a PowerShell default, not an app fault.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import getpass
++import sys
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++from core import live_probe                      # noqa: E402
 +
 +
-+class SetupSubmitHonoursAClearedKeyBox(unittest.TestCase):
-+    """ui.py imports Qt, so the wiring is verified as source — the pattern
-+    tests/test_gemini_api_version.py uses for its header scan."""
++def exit_code_for(summary: dict) -> int:
++    """0 only when a header-presentation Live handshake succeeded."""
++    return 0 if live_probe._live_ok(summary) else 1
 +
-+    def test_on_setup_done_passes_the_clear_flag_for_an_empty_key(self):
-+        src = Path(__file__).resolve().parent.parent.joinpath("ui.py") \
-+            .read_text(encoding="utf-8")
-+        region = src[src.index("def _on_setup_done"):][:3000]
-+        self.assertIn("clear_gemini_key=not key", region)
++
++async def _run(key: str) -> tuple[list[str], dict]:
++    return await live_probe.run_probe_detailed(
++        key, live_probe.PREVIEW_LIVE_MODEL, session_version="v1beta")
++
++
++def main(argv=None) -> int:
++    print("Gemini Live key diagnostic — the key is hidden while you paste it,")
++    print("and only its first/last 4 characters + length are ever shown.")
++    try:
++        key = getpass.getpass("Paste Google AI Studio key (hidden): ").strip()
++    except (EOFError, KeyboardInterrupt):
++        print("\nCancelled — nothing was sent anywhere.")
++        return 130
++    if not key:
++        print("No key pasted — nothing to check.")
++        return 2
++    try:
++        lines, summary = asyncio.run(_run(key))
++    except KeyboardInterrupt:
++        print("\nInterrupted — partial output may be in logs/live_diag.log.")
++        return 130
++    for line in lines:
++        print(line)
++    print()
++    if exit_code_for(summary) == 0:
++        print("Verdict: Live accepted this key on a minimal handshake.")
++    else:
++        print("Verdict: no Live handshake succeeded — read the 'reading:' line "
++              "above and send this whole block back.")
++    return exit_code_for(summary)
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tests/test_live_probe.py b/tests/test_live_probe.py
+index 11e7d3a..31e4e70 100644
+--- a/tests/test_live_probe.py
++++ b/tests/test_live_probe.py
+@@ -1,16 +1,20 @@
+ """tests/test_live_probe.py — the Live key diagnostic, against a local server.
+ 
+-The probe exists to turn "1007 — API key not valid" from a guess into three
+-measured answers: does REST accept this key, does a raw Live handshake accept
+-it, and does the API version matter. These tests stand up a local WebSocket
+-server that plays Google both ways (accept on one version, close 1007 on the
+-other) and a mocked REST transport, so every branch of the report — including
+-"the key itself must never appear in a log line" — is checked offline.
++The probe exists to turn "1007 — API key not valid" from a guess into measured
++answers: does REST accept this key (on each API version), does the listing
++offer any Live model, does a plain text call work, does a raw Live handshake
++succeed (header vs the diagnostic query presentation), and does the model or
++version matter. These tests stand up a local WebSocket server that plays
++Google both ways and mocked REST transports, so every branch of the report —
++including "the key itself must never appear in a log line" — is checked offline.
+ """
+ 
++import importlib.util
++import json
+ import os
+ import pathlib
+ import unittest
++from unittest import mock
+ 
+ import httpx
+ import websockets
+@@ -19,6 +23,7 @@ from core import live_probe
+ 
+ FAKE_KEY = "AQ.A" + "b" * 45 + "wxyz"          # 53 chars, AQ.-shaped, not real
+ MODEL = "models/gemini-3.1-flash-live-preview"
++OTHER_LIVE = "models/gemini-other-live-preview"
+ 
+ 
+ class PreviewAndScrubTests(unittest.TestCase):
+@@ -72,11 +77,66 @@ class PreviewAndScrubTests(unittest.TestCase):
+                 os.environ["ULTRON_LIVE_PROBE"] = old
+ 
+ 
++class SummariseResultsTests(unittest.TestCase):
++    """The Stage-3 decision tree, as pure branch tests."""
++
++    def test_rest_refused_everywhere(self):
++        summary = {"rest": {"v1beta": {"ok": False, "live": []},
++                            "v1alpha": {"ok": False, "live": []}},
++                   "generate": False,
++                   "live": {("v1beta", MODEL, "header"): False}}
++        reading = live_probe.summarise_results(summary)
++        self.assertIn("REST refused this key too", reading)
++
++    def test_rest_ok_but_no_live_models_listed(self):
++        summary = {"rest": {"v1beta": {"ok": True, "live": []},
++                            "v1alpha": {"ok": True, "live": []}},
++                   "generate": True, "live": {}}
++        reading = live_probe.summarise_results(summary)
++        self.assertIn("no Live model is listed", reading)
++
++    def test_rest_ok_live_listed_but_all_handshakes_refused(self):
++        summary = {"rest": {"v1beta": {"ok": True, "live": [OTHER_LIVE]},
++                            "v1alpha": {"ok": True, "live": [OTHER_LIVE]}},
++                   "generate": True,
++                   "live": {("v1beta", MODEL, "header"): False,
++                            ("v1beta", OTHER_LIVE, "header"): False}}
++        reading = live_probe.summarise_results(summary)
++        self.assertIn("Live-specific refusal", reading)
++        self.assertIn("plain text call with this key works", reading)
++
++    def test_minimal_handshake_works(self):
++        summary = {"rest": {"v1beta": {"ok": True, "live": [OTHER_LIVE]}},
++                   "generate": True,
++                   "live": {("v1beta", MODEL, "header"): True}}
++        reading = live_probe.summarise_results(summary)
++        self.assertIn("minimal Live handshake worked", reading)
++
++    def test_only_query_presentation_works(self):
++        summary = {"rest": {"v1beta": {"ok": True, "live": [OTHER_LIVE]}},
++                   "generate": True,
++                   "live": {("v1beta", MODEL, "header"): False,
++                            ("v1beta", MODEL, "query"): True}}
++        reading = live_probe.summarise_results(summary)
++        self.assertIn("only with the key in the URL", reading)
++
++    def test_env_report_never_shows_values(self):
++        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": FAKE_KEY,
++                                          "HTTPS_PROXY": "http://proxy.invalid:8080"}):
++            report = live_probe.env_report()
++        self.assertIn("env-key=present", report)
++        self.assertIn("proxy=present", report)
++        self.assertNotIn(FAKE_KEY, report)
++        self.assertNotIn("proxy.invalid", report)
++        self.assertIn("google-genai=", report)
++
++
+ class FakeLiveServer:
+-    """Plays Google: v1beta closes 1007 (reason may echo the key), v1alpha accepts."""
++    """Plays Google: v1beta closes 1007 (reason may echo the key), v1alpha
++    accepts, and a setup naming the OTHER_LIVE model always accepts."""
+ 
+     def __init__(self, echo_key_in_close: bool = False):
+-        self.seen = []          # (path, x-goog-api-key header) per connection
++        self.seen = []          # (path, x-goog-api-key header, setup model)
+         self.echo_key_in_close = echo_key_in_close
+         self._server = None
+         self.base_uri = ""
+@@ -84,12 +144,20 @@ class FakeLiveServer:
+     async def __aenter__(self):
+         async def handler(ws):
+             path = ws.request.path
+-            self.seen.append((path, ws.request.headers.get("x-goog-api-key", "")))
+-            await ws.recv()                       # the setup message
+-            if ".v1beta." in path:
++            header = ws.request.headers.get("x-goog-api-key", "")
++            raw = await ws.recv()                       # the setup message
++            try:
++                model = json.loads(raw)["setup"]["model"]
++            except Exception:                           # noqa: BLE001
++                model = ""
++            self.seen.append((path, header, model))
++            if "other-live" in model:
++                await ws.send('{"setupComplete": {}}')
++                await ws.close(code=1000)
++            elif ".v1beta." in path:
+                 reason = "API key not valid. Please pass a valid API key."
+                 if self.echo_key_in_close:
+-                    reason += f" (got {ws.request.headers.get('x-goog-api-key', '')})"
++                    reason += f" (got {header})"
+                 await ws.close(code=1007, reason=reason)
+             else:
+                 await ws.send('{"setupComplete": {}}')
+@@ -105,15 +173,30 @@ class FakeLiveServer:
+         await self._server.wait_closed()
+ 
+ 
+-def _rest_transport(status: int, message: str = "") -> httpx.MockTransport:
++def _rest_transport(status: int = 200, message: str = "",
++                    models: list | None = None) -> httpx.MockTransport:
++    """REST fake: accepts the key by header or by the diagnostic query leg."""
+     def handler(request: httpx.Request) -> httpx.Response:
+-        assert request.headers.get("x-goog-api-key") == FAKE_KEY
+-        if status == 200:
+-            return httpx.Response(200, json={"models": []})
+-        return httpx.Response(status, json={"error": {"message": message}})
++        by_header = request.headers.get("x-goog-api-key") == FAKE_KEY
++        by_query = request.url.params.get("key") == FAKE_KEY
++        assert by_header or by_query, "probe must present the fake key somehow"
++        if status != 200:
++            return httpx.Response(status, json={"error": {"message": message}})
++        if request.url.path.endswith(":generateContent"):
++            return httpx.Response(200, json={"candidates": []})
++        return httpx.Response(200, json={"models": models or []})
+     return httpx.MockTransport(handler)
+ 
+ 
++def _models_with_other_live() -> list:
++    return [
++        {"name": "models/gemini-text-plain",
++         "supportedGenerationMethods": ["generateContent"]},
++        {"name": OTHER_LIVE,
++         "supportedGenerationMethods": ["bidiGenerateContent", "generateContent"]},
++    ]
++
++
+ class ProbeLiveTests(unittest.IsolatedAsyncioTestCase):
+     async def test_handshake_accepted_reports_setup_complete(self):
+         async with FakeLiveServer() as server:
+@@ -121,7 +204,7 @@ class ProbeLiveTests(unittest.IsolatedAsyncioTestCase):
+                 FAKE_KEY, "v1alpha", MODEL, base_uri=server.base_uri, recv_timeout=5)
+         self.assertTrue(ok)
+         self.assertIn("setupComplete", line)
+-        path, header = server.seen[0]
++        path, header, _model = server.seen[0]
+         self.assertEqual(header, FAKE_KEY)               # header, not query...
+         self.assertNotIn("key=", path)                   # ...never in the URL
+ 
+@@ -133,6 +216,18 @@ class ProbeLiveTests(unittest.IsolatedAsyncioTestCase):
+         self.assertIn("1007", line)
+         self.assertIn("API key not valid", line)
+ 
++    async def test_query_presentation_reaches_server_without_header(self):
++        async with FakeLiveServer() as server:
++            ok, line = await live_probe.probe_live(
++                FAKE_KEY, "v1alpha", MODEL, base_uri=server.base_uri, recv_timeout=5,
++                presentation="query")
++        self.assertTrue(ok)
++        path, header, _model = server.seen[0]
++        self.assertEqual(header, "")
++        self.assertIn(f"key={FAKE_KEY}", path)           # diagnostic leg only
++        self.assertNotIn(FAKE_KEY, line)                 # but never in the report
++        self.assertIn("?key= diagnostic", line)
++
+     async def test_server_echoed_key_is_scrubbed_from_report(self):
+         async with FakeLiveServer(echo_key_in_close=True) as server:
+             ok, line = await live_probe.probe_live(
+@@ -150,7 +245,7 @@ class ProbeLiveTests(unittest.IsolatedAsyncioTestCase):
+ 
+ class ProbeRestTests(unittest.IsolatedAsyncioTestCase):
+     async def test_rest_accepts_key(self):
+-        ok, line = await live_probe.probe_rest(FAKE_KEY, transport=_rest_transport(200))
++        ok, line = await live_probe.probe_rest(FAKE_KEY, transport=_rest_transport())
+         self.assertTrue(ok)
+         self.assertIn("HTTP 200", line)
+ 
+@@ -162,39 +257,174 @@ class ProbeRestTests(unittest.IsolatedAsyncioTestCase):
+         self.assertIn("API key not valid", line)
+ 
+ 
++class ProbeModelsTests(unittest.IsolatedAsyncioTestCase):
++    async def test_pagination_and_live_detection(self):
++        def handler(request: httpx.Request) -> httpx.Response:
++            assert request.headers.get("x-goog-api-key") == FAKE_KEY
++            if request.url.params.get("pageToken") == "page2":
++                return httpx.Response(200, json={
++                    "models": [{"name": OTHER_LIVE,
++                                "supportedGenerationMethods": ["bidiGenerateContent"]}]})
++            return httpx.Response(200, json={
++                "models": [{"name": "models/gemini-text-plain",
++                            "supportedGenerationMethods": ["generateContent"]}],
++                "nextPageToken": "page2"})
++
++        ok, line, live, total, first_text = await live_probe.probe_models(
++            FAKE_KEY, "v1beta", transport=httpx.MockTransport(handler))
++        self.assertTrue(ok)
++        self.assertEqual(total, 2)
++        self.assertEqual(live, [OTHER_LIVE])
++        self.assertEqual(first_text, "models/gemini-text-plain")
++        self.assertIn("2 models, 1 Live-capable", line)
++
++    async def test_error_reason_is_reported_sanitized(self):
++        def handler(request: httpx.Request) -> httpx.Response:
++            return httpx.Response(403, json={"error": {
++                "message": "Permission denied",
++                "details": [{"reason": "API_KEY_EXPIRED"}]}})
++
++        ok, line, live, _total, _text = await live_probe.probe_models(
++            FAKE_KEY, "v1alpha", transport=httpx.MockTransport(handler))
++        self.assertFalse(ok)
++        self.assertIn("HTTP 403", line)
++        self.assertIn("API_KEY_EXPIRED", line)
++        self.assertEqual(live, [])
++
++    async def test_query_presentation_sends_no_header(self):
++        seen_headers = []
++
++        def handler(request: httpx.Request) -> httpx.Response:
++            seen_headers.append(request.headers.get("x-goog-api-key", ""))
++            assert request.url.params.get("key") == FAKE_KEY
++            return httpx.Response(200, json={"models": []})
++
++        ok, line, _live, _total, _text = await live_probe.probe_models(
++            FAKE_KEY, "v1beta", transport=httpx.MockTransport(handler),
++            presentation="query")
++        self.assertTrue(ok)
++        self.assertEqual(seen_headers, [""])
++        self.assertIn("[?key= diagnostic]", line)
++        self.assertNotIn(FAKE_KEY, line)
++
++
++class ProbeGenerateTests(unittest.IsolatedAsyncioTestCase):
++    async def test_generate_control_works(self):
++        ok, line = await live_probe.probe_generate(
++            FAKE_KEY, "v1beta", "models/gemini-text-plain",
++            transport=_rest_transport())
++        self.assertTrue(ok)
++        self.assertIn("plain text call works", line)
++
++    async def test_generate_control_refused(self):
++        ok, line = await live_probe.probe_generate(
++            FAKE_KEY, "v1beta", "models/gemini-text-plain",
++            transport=_rest_transport(400, "API key not valid."))
++        self.assertFalse(ok)
++        self.assertIn("HTTP 400", line)
++
++
+ class RunProbeTests(unittest.IsolatedAsyncioTestCase):
+-    async def test_full_report_reads_version_specific(self):
++    async def test_full_report_minimal_handshake_works_on_v1alpha(self):
+         async with FakeLiveServer() as server:
+-            lines = await live_probe.run_probe(
++            lines, summary = await live_probe.run_probe_detailed(
+                 FAKE_KEY, MODEL, session_version="v1beta",
+-                transport=_rest_transport(200), live_base_uri=server.base_uri)
++                transport=_rest_transport(), live_base_uri=server.base_uri,
++                log_path=None)
+         joined = "\n".join(lines)
+         self.assertIn(live_probe.preview(FAKE_KEY), lines[0])
+         self.assertIn("REST /v1beta/models → HTTP 200", joined)
+-        self.assertIn("Live v1beta handshake → closed 1007", joined)
+-        self.assertIn("Live v1alpha handshake → setupComplete", joined)
+-        self.assertIn("version-specific", joined)
++        self.assertIn("REST /v1alpha/models → HTTP 200", joined)
++        self.assertIn("Live v1beta handshake", joined)
++        self.assertIn("setupComplete", joined)
++        self.assertIn("minimal Live handshake worked", joined)
+         self.assertNotIn(FAKE_KEY, joined)               # key-safe end to end
+-        self.assertEqual(len(server.seen), 2)            # both versions probed
++        self.assertTrue(live_probe._live_ok(summary))
++        header_legs = [s for s in server.seen if s[1] == FAKE_KEY]
++        query_legs = [s for s in server.seen if s[1] == ""]
++        self.assertEqual(len(header_legs), 2)            # both versions, header
++        self.assertEqual(len(query_legs), 1)             # session version, query
++
++    async def test_second_listed_model_is_tried_and_can_succeed(self):
++        async with FakeLiveServer() as server:
++            lines, summary = await live_probe.run_probe_detailed(
++                FAKE_KEY, MODEL, session_version="v1beta",
++                transport=_rest_transport(models=_models_with_other_live()),
++                live_base_uri=server.base_uri, log_path=None)
++        joined = "\n".join(lines)
++        self.assertIn("generateContent control", joined)
++        self.assertTrue(live_probe._live_ok(summary))
++        tried = [model for _path, _header, model in server.seen]
++        self.assertIn(OTHER_LIVE, tried)
++
++    async def test_report_persists_to_the_diag_log(self):
++        log_path = pathlib.Path(__file__).resolve().parent / "_diag_test.log"
++        try:
++            async with FakeLiveServer() as server:
++                lines, _summary = await live_probe.run_probe_detailed(
++                    FAKE_KEY, MODEL, session_version="v1beta",
++                    transport=_rest_transport(),
++                    live_base_uri=server.base_uri, log_path=log_path)
++            text = log_path.read_text(encoding="utf-8")
++            self.assertIn("DIAG:", text)
++            self.assertNotIn(FAKE_KEY, text)
++            self.assertEqual(text.count("DIAG:"), len(lines))
++        finally:
++            log_path.unlink(missing_ok=True)
+ 
+     async def test_no_key_saved_reports_so(self):
+-        lines = await live_probe.run_probe("", MODEL)
+-        self.assertEqual(len(lines), 2)
+-        self.assertIn("nothing to check", lines[1])
++        lines, summary = await live_probe.run_probe_detailed("", MODEL, log_path=None)
++        self.assertEqual(len(lines), 3)
++        self.assertIn("nothing to check", lines[2])
++        self.assertFalse(live_probe._live_ok(summary))
++
++
++class DiagnoseScriptTests(unittest.TestCase):
++    """scripts/diagnose_live_key.py: importable without side effects, exit-code
++    logic pure. Key input itself is getpass in main() — never argv."""
++
++    def _load_script(self):
++        path = (pathlib.Path(__file__).resolve().parent.parent
++                / "scripts" / "diagnose_live_key.py")
++        spec = importlib.util.spec_from_file_location("diagnose_live_key", path)
++        module = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(module)
++        return module
++
++    def test_exit_code_only_zero_on_live_success(self):
++        module = self._load_script()
++        good = {"live": {("v1beta", MODEL, "header"): True}}
++        bad = {"live": {("v1beta", MODEL, "header"): False}}
++        self.assertEqual(module.exit_code_for(good), 0)
++        self.assertEqual(module.exit_code_for(bad), 1)
++        self.assertEqual(module.exit_code_for({"live": {}}), 1)
+ 
+ 
+ class MainWiringTests(unittest.TestCase):
+-    """main.py imports Qt, so its wiring is verified as source, like the
+-    header scan in test_gemini_api_version.py."""
++    """main.py/ui.py import Qt or run the app, so their wiring is verified as
++    source, like the header scan in test_gemini_api_version.py."""
+ 
+-    def test_probe_helper_defined_and_called_once_at_key_branch(self):
+-        src = pathlib.Path(__file__).resolve().parent.parent.joinpath("main.py") \
++    def _src(self, name):
++        return (pathlib.Path(__file__).resolve().parent.parent / name) \
+             .read_text(encoding="utf-8")
++
++    def test_probe_helper_defined_and_called_once_at_key_branch(self):
++        src = self._src("main.py")
+         self.assertEqual(src.count("def _maybe_probe_live_key("), 1)
+         self.assertEqual(src.count("_maybe_probe_live_key(\n"), 1)
+         branch = src.index('close_codes.kind(err_str) == "key"')
+         self.assertLess(branch, src.index("_maybe_probe_live_key(", branch))
+ 
++    def test_connect_sites_log_length_never_key(self):
++        self.assertIn("keylen=", self._src("main.py"))
++        self.assertIn("keylen=", self._src("core/gemini.py"))
++
++    def test_setup_has_a_diagnostics_button(self):
++        src = self._src("ui.py")
++        self.assertIn("RUN LIVE DIAGNOSTICS", src)
++        self.assertIn("def _run_diagnostics", src)
++        self.assertIn("run_probe_detailed", src)
 +
  
- class ScreenProcessorUsesTheLockedSetter(WithATemporaryConfig):
-     def test_saving_a_vision_key_keeps_the_other_settings(self):
+ if __name__ == "__main__":
+     unittest.main()
 diff --git a/ui.py b/ui.py
-index cccabcc..0161ee4 100644
+index 0161ee4..73f9beb 100644
 --- a/ui.py
 +++ b/ui.py
-@@ -8321,7 +8321,12 @@ class MainWindow(QMainWindow):
-         saved = True
-         try:
-             from memory.config_manager import apply_first_run, get_provider_mode
--            apply_first_run(os_name=os_name, gemini_api_key=key, providers=providers)
-+            # The box is prefilled with the saved key, so an empty box at
-+            # submit is a deliberate clear ("run without Gemini"), not "not
-+            # typed" — honor it, or a refused key can never be removed from
-+            # this screen and the provider-only mode never engages.
-+            apply_first_run(os_name=os_name, gemini_api_key=key,
-+                            providers=providers, clear_gemini_key=not key)
-             mode = get_provider_mode()
-         except Exception as exc:
-             # On screen, not on a console nobody opens. The window closes the
+@@ -917,6 +917,7 @@ class SetupOverlay(QWidget):
+     """
+ 
+     done = pyqtSignal(dict)          # {"os": str, "gemini_api_key": str, "providers": [...]}
++    diag_done = pyqtSignal(list)     # DIAG lines from the diagnostics worker thread
+ 
+     _OW, _OH = 660, 660
+ 
+@@ -1011,7 +1012,31 @@ class SetupOverlay(QWidget):
+         self._key_input.textChanged.connect(self._update_key_previews)
+         layout.addWidget(self._key_input)
+         self._key_preview = _lbl("", 8, color=C.TEXT_DIM, align=Qt.AlignmentFlag.AlignLeft)
+-        layout.addWidget(self._key_preview)
++        self._diag_btn = QPushButton("RUN LIVE DIAGNOSTICS")
++        self._diag_btn.setFont(QFont("Courier New", 8, QFont.Weight.Bold))
++        self._diag_btn.setCursor(Qt.CursorShape.PointingHandCursor)
++        self._diag_btn.setToolTip(
++            "Ask Google about the key in the box above: does REST accept it, "
++            "is any Live model offered, does the Live handshake succeed? "
++            "Answers go to the Activity Log and logs/live_diag.log. "
++            "The key itself is never shown or saved by this check.")
++        self._diag_btn.setStyleSheet(f"""
++            QPushButton {{
++                background: transparent; color: {C.TEXT_DIM};
++                border: 1px solid {C.BORDER}; border-radius: 3px;
++                padding: 3px 8px;
++            }}
++            QPushButton:hover {{
++                background: {C.PRI_GHO}; color: {C.TEXT};
++            }}
++        """)
++        self._diag_btn.clicked.connect(self._run_diagnostics)
++        self.diag_done.connect(self._on_diag_done)
++        _key_row = QHBoxLayout()
++        _key_row.addWidget(self._key_preview)
++        _key_row.addStretch()
++        _key_row.addWidget(self._diag_btn)
++        layout.addLayout(_key_row)
+ 
+         layout.addWidget(_sep())
+         # ── 2. any other provider ────────────────────────────────────────────
+@@ -1494,6 +1519,63 @@ class SetupOverlay(QWidget):
+             self._key_banner.setVisible(False)
+             self._mark_key_bad(False)
+ 
++    def _run_diagnostics(self):
++        """Ask Google about the key currently in the box, in the background.
++
++        Uses the box text as-is — the check must measure what the owner pasted,
++        and it must never save it: submitting the panel afterwards does that.
++        """
++        key = self._key_input.text().strip()
++        if not key:
++            self._error.setText(
++                "Paste a key in the GEMINI LIVE box first, then run diagnostics.")
++            return
++        self._diag_btn.setEnabled(False)
++        self._error.setText("Asking Google… (a few seconds)")
++        threading.Thread(target=self._diag_worker, args=(key,), daemon=True).start()
++
++    def _diag_worker(self, key):
++        """Background thread: run the probe and emit its lines. Touches no Qt widgets."""
++        try:
++            import asyncio
++            from core import live_probe
++            try:
++                from core import gemini as _gemini
++                model = _gemini.live_model()
++            except Exception:                                         # noqa: BLE001
++                model = live_probe.PREVIEW_LIVE_MODEL
++            lines, _summary = asyncio.run(
++                live_probe.run_probe_detailed(key, model))
++        except Exception as error:                                    # noqa: BLE001
++            lines = [f"DIAG: diagnostics failed ({type(error).__name__}) "
++                     "— app unaffected."]
++        try:
++            self.diag_done.emit(lines)
++        except Exception as error:                                    # noqa: BLE001
++            from core import failures
++            failures.note("ui._diag_worker", error)
++
++    def _on_diag_done(self, lines):
++        """Diagnostics finished (queued from the worker): re-enable the button
++        and put every line in the Activity Log — it is behind this overlay
++        until the panel closes, so say here that it is there."""
++        try:
++            self._diag_btn.setEnabled(True)
++        except Exception as error:                                    # noqa: BLE001
++            from core import failures
++            failures.note("ui._on_diag_done", error)
++        log = getattr(self.window(), "_log", None)
++        if log is not None:
++            for line in lines:
++                try:
++                    log.append_log(line)
++                except Exception as error:                            # noqa: BLE001
++                    from core import failures
++                    failures.note("ui._on_diag_done", error)
++        self._error.setText(
++            "Diagnostics done — full DIAG lines are in the Activity Log "
++            "(close this panel with ✕ to read them) and in logs/live_diag.log.")
++
+     def _mark_key_bad(self, bad: bool):
+         """One border, set or cleared — not a new stylesheet on every click.
+ 
 -- 
 2.39.5
 
