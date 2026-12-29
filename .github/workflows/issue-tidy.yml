@@ -2,7 +2,7 @@ name: Issue Tidy (manual)
 
 # The Arena sandbox identity is read-only on the Jarvis repo's issues
 # (403 on labels/comments/closes), but this repo's Actions already write
-# to Jarvis with the fleet token (see bundle-delivery.yml). This manual
+# to the allowlisted target with the fleet token (see bundle-delivery.yml). This manual
 # workflow uses that same token to label / comment on / close Jarvis
 # issues that a human has decided are ready. Nothing runs automatically:
 # a person picks the issue numbers and the mode each time.
@@ -33,6 +33,14 @@ on:
         required: false
         type: string
         default: 'fixed'
+      target_repo:
+        description: 'Repository whose issues are tidied (allowlisted choice, not free text)'
+        required: true
+        type: choice
+        default: Ultron-Jarvis
+        options:
+          - Ultron-Jarvis
+          - MinoCraft
 
 permissions:
   contents: read
@@ -44,7 +52,7 @@ jobs:
     environment: fleet
     env:
       GH_TOKEN: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
-      TARGET_REPO: tanushgargjanuary-bot/Ultron-Jarvis
+      TARGET_REPO: tanushgargjanuary-bot/${{ inputs.target_repo }}
       ISSUES: ${{ inputs.issues }}
       MODE: ${{ inputs.mode }}
       COMMENT: ${{ inputs.comment }}
@@ -61,6 +69,12 @@ jobs:
             note "Missing secret ODP_PORTFOLIO_TOKEN in environment fleet."
             exit 1
           fi
+          # Defence in depth: the choice input already restricts this, but the
+          # resolved repo must still be one of the enumerated targets.
+          case "$TARGET_REPO" in
+            tanushgargjanuary-bot/Ultron-Jarvis|tanushgargjanuary-bot/MinoCraft) ;;
+            *) note "target_repo is not allowlisted: $TARGET_REPO"; exit 1 ;;
+          esac
           if [[ ! "$ISSUES" =~ ^[0-9][0-9,[:space:]]*$ ]]; then
             note "issues must be numbers separated by commas or spaces."
             exit 1
