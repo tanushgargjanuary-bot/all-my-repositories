@@ -1,891 +1,760 @@
-From 7886feeedb971da3ad9de7fe1293fa63f73f8183 Mon Sep 17 00:00:00 2001
-From: Tanush Garg <240938159+tanushgargjanuary-bot@users.noreply.github.com>
-Date: Tue, 29 Dec 2026 11:03:29 +0000
-Subject: [PATCH] fix: one confirmation, one execution for power actions
- (#179); policy drift tripwires (#176/#180)
-MIME-Version: 1.0
-Content-Type: text/plain; charset=UTF-8
-Content-Transfer-Encoding: 8bit
+From 4cee14196a609cd2a54d01ea7d8d9aa381c0867d Mon Sep 17 00:00:00 2001
+From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 12:11:26 +0000
+Subject: [PATCH] security: malformed tool calls refuse closed; prove exemption
+ gates; scan tracked logs (#147, #145, #158)
 
-Approval receipts: custom_gate.run_approved mints a single-use token
-bound to the frozen tool+args digest and carries it on the frozen call
-object (never in model args, never shown to the model). main forwards
-it via action_ctx; action_loader passes it only to handlers declaring
-it; actions/computer_settings consumes it via consume_receipt (120 s
-TTL, popped on first use; replay, expiry and wrong-args refused) and
-executes restart/shutdown/toggle_wifi with no second banner. Without a
-receipt — direct/internal invocation; the planner registers no
-computer_settings — the handler's own gate still applies and nothing
-executes. core/policy.py and core/confirm.py untouched (protected).
-
-#176: fabricated 'volume' policy test replaced with real-name
-assertions. #176/#180 drift pinned by tests/test_policy_coverage.py
-tripwires (exact invalid-key sets for computer_settings/
-desktop_control/video_player; exact nine unclassified discovered
-tools). POLICY_PATCH_PROPOSAL gains hunk 4 (63-name computer_settings
-table verified against ACTION_MAP+_VALUE_ACTIONS) and hunk 5 (#180
-classifications incl. curriculum/philosophy/health_center).
-
-Local: 194-test neighbouring batch OK (2 Qt skipped, run in CI),
-fast_verify 12/12 (444 files), ceilings at baseline, docs updated
-(SESSION_LOG, MARK LVIII, snapshots). Stacked on the round-27 commit;
-delivered as its own PR once #181 merges.
 ---
- actions/computer_settings.py              |  34 ++++
- core/action_loader.py                     |   3 +-
- core/custom_gate.py                       |  64 ++++++++
- docs/MAP.md                               |  60 ++++----
- docs/NEXT_CHECKPOINTS.md                  |   5 +-
- docs/engineering/POLICY_PATCH_PROPOSAL.md | 101 +++++++++++-
- docs/engineering/SESSION_LOG.md           |  52 +++++++
- docs/specifications/SYSTEM_OVERVIEW.md    |   5 +-
+ core/custom_gate.py                       |  29 +++-
+ docs/MAP.md                               |  57 +++----
+ docs/engineering/POLICY_PATCH_PROPOSAL.md |  13 ++
+ docs/engineering/SESSION_LOG.md           |  57 +++++++
  log.txt                                   |   1 +
- main.py                                   |   4 +
- tests/test_computer_settings_receipt.py   | 179 ++++++++++++++++++++++
- tests/test_policy.py                      |  14 +-
- tests/test_policy_coverage.py             |  98 ++++++++++++
- 13 files changed, 584 insertions(+), 36 deletions(-)
- create mode 100644 tests/test_computer_settings_receipt.py
- create mode 100644 tests/test_policy_coverage.py
+ tests/test_exemption_gates.py             | 177 ++++++++++++++++++++++
+ tests/test_policy_malformed.py            | 166 ++++++++++++++++++++
+ tests/test_tracked_log_secrets.py         |  73 +++++++++
+ 8 files changed, 543 insertions(+), 30 deletions(-)
+ create mode 100644 tests/test_exemption_gates.py
+ create mode 100644 tests/test_policy_malformed.py
+ create mode 100644 tests/test_tracked_log_secrets.py
 
-diff --git a/actions/computer_settings.py b/actions/computer_settings.py
-index f7840e8..c31d49a 100644
---- a/actions/computer_settings.py
-+++ b/actions/computer_settings.py
-@@ -972,11 +972,30 @@ def _suggest(description: str) -> str:
-         f"are: {hint}. Which was meant?",
-         said=description)
- 
-+def _consume_gate_receipt(token, params) -> bool:
-+    """True when the outer gate minted a fresh receipt for this exact call.
-+
-+    The receipt is issued by core.custom_gate.run_approved after the owner
-+    pressed CONFIRM, bound to the frozen tool+args digest, single-use.
-+    It arrives via the execution context — never inside model-controlled
-+    parameters — so a model cannot forge one. Any doubt is False: the
-+    caller then keeps this handler's own confirmation gate below.
-+    """
-+    try:
-+        from core import custom_gate
-+
-+        return custom_gate.consume_receipt(
-+            token, "computer_settings", dict(params or {}))
-+    except Exception:
-+        return False
-+
-+
- def computer_settings(
-     parameters: dict = None,
-     response=None,
-     player=None,
-     session_memory=None,
-+    approval_token=None,
- ) -> str:
-     """The settings tool the assistant calls.
- 
-@@ -1023,6 +1042,21 @@ def computer_settings(
-             return outcome.failed("computer_settings",
-                                   "that is not an action this tool has",
-                                   wanted=raw_action)
-+        # One confirmation, one execution (issue #179): when this call
-+        # arrived through core.custom_gate, the owner already answered
-+        # the gate's banner and run_approved minted a receipt for this
-+        # exact call — execute now, with no second banner. Without a
-+        # valid receipt (direct/internal invocation) this handler's own
-+        # gate below still applies and nothing executes until a human
-+        # presses CONFIRM.
-+        if approval_token and _consume_gate_receipt(approval_token, params):
-+            try:
-+                func()
-+            except Exception as e:
-+                print(f"[Settings] Action failed ({action}): {e}")
-+                return outcome.failed("computer_settings",
-+                                      f"it failed: {e}", wanted=action)
-+            return outcome.done("computer_settings", wanted=action)
-         if confirm.pending_title():
-             return outcome.ask(
-                 "computer_settings",
-diff --git a/core/action_loader.py b/core/action_loader.py
-index 37783d4..4d8b1bb 100644
---- a/core/action_loader.py
-+++ b/core/action_loader.py
-@@ -42,7 +42,8 @@ from typing import Callable, Optional
- 
- _NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
- _DEFAULT_PARAMS = {"type": "OBJECT", "properties": {}}
--_CTX_KEYS = ("player", "speak", "response", "session_memory")
-+_CTX_KEYS = ("player", "speak", "response", "session_memory",
-+             "approval_token")
- 
- 
- # A tool may declare that the model should NOT be held up waiting for it.
 diff --git a/core/custom_gate.py b/core/custom_gate.py
-index 55e6eaf..3ee4711 100644
+index 3ee4711..3a9cf72 100644
 --- a/core/custom_gate.py
 +++ b/core/custom_gate.py
-@@ -36,12 +36,21 @@ CHANGED 2026-12-29 — boundary guard for the policy table-fallback hole (#178/#
-     freeze-and-confirm flow guarded calls already use. It never loosens a policy
-     verdict. The central policy correction is proposed for owner review in
-     docs/engineering/POLICY_PATCH_PROPOSAL.md.
+@@ -42,6 +42,11 @@ CHANGED 2026-12-29 — approval receipts, one confirmation one execution (#179)
+     digest and carries it on the frozen call object to the handler.
+     computer_settings restart/shutdown/toggle_wifi consume it instead of
+     parking a second banner; without a receipt they keep their own gate.
 +
-+CHANGED 2026-12-29 — approval receipts, one confirmation one execution (#179)
-+    run_approved mints a single-use receipt bound to the frozen tool+args
-+    digest and carries it on the frozen call object to the handler.
-+    computer_settings restart/shutdown/toggle_wifi consume it instead of
-+    parking a second banner; without a receipt they keep their own gate.
++CHANGED 2026-12-29 — malformed arguments refuse closed (#147)
++    A non-mapping argument payload, a non-string action on file_processor,
++    or arguments that cannot be frozen for approval are refused in words
++    instead of slipping the boundary guard or raising out of dispatch.
  """
  
  from __future__ import annotations
+@@ -147,6 +152,12 @@ def _resolved_destination(raw: str) -> Path:
  
- import asyncio
- import json
-+import secrets
-+import threading
-+import time
- from pathlib import Path
+ def _fp_guard(args) -> str | None:
+     action = _action_of(args)
++    raw_action = args.get("action")
++    if raw_action is not None and not isinstance(raw_action, str):
++        # A malformed action must never ride the missing-source pass
++        # below into a routine allow (issue #147).
++        return ("malformed file_processor action "
++                "— owner confirmation required")
+     if action in _FP_EXECUTE:
+         return f"'{action}' executes a script — owner confirmation required"
+     if action in _FP_READ:
+@@ -191,6 +202,8 @@ def _copy_guard(args) -> str | None:
  
- from core import confirm, display_text, policy
-@@ -207,6 +216,60 @@ def _decide(name, args):
+ def _boundary_guard(name, args) -> str | None:
+     """A confirmation reason the policy fallback would miss, else None."""
++    if args is not None and not isinstance(args, dict):
++        return "malformed tool arguments — owner confirmation required"
+     if name == "file_processor":
+         return _fp_guard(args)
+     if name == "desktop_control":
+@@ -316,9 +329,19 @@ async def dispatch(fc, handler, player, response_factory):
+     # not change what the user approved. A simple namespace fits both engines.
+     from types import SimpleNamespace
  
- 
- 
-+# Approval receipts (issue #179) --------------------------------------------
-+# When run_approved executes a confirmed call, it mints a single-use receipt
-+# bound to the exact frozen tool+args digest and hands it to the handler on
-+# the frozen call object — never inside model-controlled arguments, never
-+# returned to the model. A handler that must prove a human decision
-+# (computer_settings restart/shutdown/toggle_wifi) consumes it through
-+# consume_receipt instead of asking a second time, so one confirmation
-+# produces exactly one execution. Tokens are random, expire quickly, and
-+# are popped on first use; a model-supplied "confirmed" field cannot forge
-+# one. Without a valid receipt those handlers keep their own gate and
-+# still execute nothing.
-+_RECEIPTS: dict[str, tuple[str, str, float]] = {}
-+_RECEIPTS_LOCK = threading.Lock()
-+_RECEIPT_TTL_S = 120.0
-+
-+
-+def _receipt_digest(name, args) -> str:
-+    from core.tool_gateway import compute_args_digest, strip_null_args
-+
-+    return compute_args_digest(name, strip_null_args(dict(args or {})))
-+
-+
-+def _prune_receipts(now: float) -> None:
-+    stale = [tok for tok, (_t, _d, born) in _RECEIPTS.items()
-+             if now - born > _RECEIPT_TTL_S]
-+    for tok in stale:
-+        _RECEIPTS.pop(tok, None)
-+
-+
-+def mint_receipt(name, args) -> str:
-+    """Issue a one-shot approval receipt for this exact tool+args digest."""
-+    token = secrets.token_hex(24)
-+    now = time.monotonic()
-+    with _RECEIPTS_LOCK:
-+        _prune_receipts(now)
-+        _RECEIPTS[token] = (name, _receipt_digest(name, args), now)
-+    return token
-+
-+
-+def consume_receipt(token, name, args) -> bool:
-+    """True only for a fresh, unconsumed receipt minted for this tool+args."""
-+    if not token:
-+        return False
-+    now = time.monotonic()
-+    with _RECEIPTS_LOCK:
-+        entry = _RECEIPTS.pop(str(token), None)
-+        _prune_receipts(now)
-+    if entry is None:
-+        return False
-+    tool, digest, born = entry
-+    return (tool == name and now - born <= _RECEIPT_TTL_S
-+            and digest == _receipt_digest(name, args))
-+
-+
- async def dispatch(fc, handler, player, response_factory):
-     """Decide what to do with one tool call from the model, and return the response to send back.
- 
-@@ -265,6 +328,7 @@ async def dispatch(fc, handler, player, response_factory):
-         )
- 
-     def run_approved():
-+        frozen._approval_token = mint_receipt(name, frozen.args)
-         future = asyncio.run_coroutine_threadsafe(handler(frozen), loop)
-         try:
-             result = future.result(timeout=300)
+-    frozen = SimpleNamespace(
+-        id=fc.id, name=name, args=json.loads(json.dumps(dict(fc.args or {})))
+-    )
++    try:
++        frozen_args = json.loads(json.dumps(dict(fc.args or {})))
++    except Exception:                                         # noqa: BLE001
++        # Malformed arguments (issue #147) refuse in words instead of
++        # raising out of dispatch: nothing executed, nothing approvable.
++        return response_factory(
++            id=fc.id,
++            name=name,
++            response={
++                "result": "Arguments could not be frozen for approval. "
++                          "Nothing executed."},
++        )
++    frozen = SimpleNamespace(id=fc.id, name=name, args=frozen_args)
+     detail = json.dumps(frozen.args, ensure_ascii=False, indent=2)
+     if len(detail.encode("utf-8")) > 65536:
+         return response_factory(
 diff --git a/docs/MAP.md b/docs/MAP.md
-index 23c9303..b5afc6d 100644
+index b5afc6d..52254e3 100644
 --- a/docs/MAP.md
 +++ b/docs/MAP.md
-@@ -3,12 +3,12 @@
+@@ -3,7 +3,7 @@
  Generated by `python scripts/map.py --write`. Do not edit by hand;
  edit the module docstring instead and run it again.
  
--## `core/` — 99 modules, 29,680 lines
-+## `core/` — 99 modules, 29,745 lines
+-## `core/` — 99 modules, 29,745 lines
++## `core/` — 99 modules, 29,768 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
- | `action_audit.py` | 26 | One after-action line: what risk tier applied, and what the tool reported. | test_action_audit, test_architecture_boundaries |
--| `action_loader.py` | 487 | Action discovery, validation, and dispatch — the built-in twin of plugin_loader. | test_edge_cases, test_leaf_reload, test_live_config, test_mcp_client, test_provider_schema, test_tool_contract, test_triggers |
-+| `action_loader.py` | 488 | Action discovery, validation, and dispatch — the built-in twin of plugin_loader. | test_computer_settings_receipt, test_edge_cases, test_leaf_reload, test_live_config, test_mcp_client, test_policy_coverage, test_provider_schema, test_tool_contract, test_triggers |
- | `app_resolver.py` | 600 | core/app_resolver.py — turn "browser" into the application the user means. | test_app_resolver, test_edge_cases, test_evolve_script, test_fuzzy |
- | `appidentity.py` | 894 | core/appidentity.py — what applications this machine is running, and which of | test_app_resolver, test_pillar4_capabilities, test_suite_assistant, test_suite_providers |
- | `applescript.py` | 31 | core/applescript.py — put model-supplied text inside an AppleScript string, and keep it there. | test_applescript_quoting |
-@@ -27,13 +27,13 @@ edit the module docstring instead and run it again.
+@@ -27,15 +27,15 @@ edit the module docstring instead and run it again.
  | `bridges.py` | 385 | core/bridges.py — talking to big external tools without pretending to own them. | test_health_center, test_suite_providers |
  | `close_codes.py` | 87 | core/close_codes.py — reading a provider's close message without guessing. | test_live_probe, test_provider_schema |
  | `code_checks.py` | 769 | What the coding agent knows about ANY project before it writes, and how it | test_removed_features |
--| `confirm.py` | 162 | core/confirm.py — a confirmation the model cannot forge. | test_architecture_boundaries, test_ast_guardian_bypasses, test_batch_gate, test_boot_guard, test_boundary_guard, test_gate_holds_input, test_mark_integration, test_memory_safety, test_mental, test_policy, test_prompt_editor, test_prompt_gate, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_suite_safety, test_ui_action |
-+| `confirm.py` | 162 | core/confirm.py — a confirmation the model cannot forge. | test_architecture_boundaries, test_ast_guardian_bypasses, test_batch_gate, test_boot_guard, test_boundary_guard, test_computer_settings_receipt, test_gate_holds_input, test_mark_integration, test_memory_safety, test_mental, test_policy, test_prompt_editor, test_prompt_gate, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_suite_safety, test_ui_action |
+-| `confirm.py` | 162 | core/confirm.py — a confirmation the model cannot forge. | test_architecture_boundaries, test_ast_guardian_bypasses, test_batch_gate, test_boot_guard, test_boundary_guard, test_computer_settings_receipt, test_gate_holds_input, test_mark_integration, test_memory_safety, test_mental, test_policy, test_prompt_editor, test_prompt_gate, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_suite_safety, test_ui_action |
++| `confirm.py` | 162 | core/confirm.py — a confirmation the model cannot forge. | test_architecture_boundaries, test_ast_guardian_bypasses, test_batch_gate, test_boot_guard, test_boundary_guard, test_computer_settings_receipt, test_exemption_gates, test_gate_holds_input, test_mark_integration, test_memory_safety, test_mental, test_policy, test_policy_malformed, test_prompt_editor, test_prompt_gate, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_suite_safety, test_ui_action |
  | `conversation_context.py` | 64 | Bounded transcript carry-over for session changes that cannot resume server state. | test_conversation_context, test_local_context_support |
  | `cost_accounting.py` | 271 | Explicit-price token cost estimates; never guess provider prices. | test_cost_accounting |
- | `crash.py` | 467 | core/crash.py — a crash that leaves a record, instead of a window that vanishes. | test_api_key_detect, test_bugfix_pass, test_child_output, test_crash, test_dispatch_smoke, test_edge_cases, test_launch_guard, test_ledger_selfcheck, test_memory_safety, test_native_watch, test_piper_download, test_provider_schema, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_selfimprove, test_tool_contract, test_ui_diagnostics, test_verify_script, test_video_player, test_wake_word, test_web_platforms |
--| `curriculum.py` | 252 | core/curriculum.py — the eight subjects Ultron holds, from basics to advanced. | test_curriculum, test_mental |
--| `custom_gate.py` | 331 | Human-only, fail-closed action gate for both MARK voice engines. | test_architecture_boundaries, test_batch_gate, test_boundary_guard, test_display_text, test_gate_holds_input, test_mark_integration, test_policy |
--| `digest.py` | 221 | core/digest.py — the daily digest: it tells you, and it does nothing else. | test_background_loops, test_crash, test_plugins_bundle, test_proof_gate, test_self_change, test_suite_assistant |
-+| `curriculum.py` | 252 | core/curriculum.py — the eight subjects Ultron holds, from basics to advanced. | test_curriculum, test_mental, test_policy_coverage |
-+| `custom_gate.py` | 395 | Human-only, fail-closed action gate for both MARK voice engines. | test_architecture_boundaries, test_batch_gate, test_boundary_guard, test_computer_settings_receipt, test_display_text, test_gate_holds_input, test_mark_integration, test_policy |
-+| `digest.py` | 221 | core/digest.py — the daily digest: it tells you, and it does nothing else. | test_background_loops, test_computer_settings_receipt, test_crash, test_plugins_bundle, test_proof_gate, test_self_change, test_suite_assistant |
+-| `crash.py` | 467 | core/crash.py — a crash that leaves a record, instead of a window that vanishes. | test_api_key_detect, test_bugfix_pass, test_child_output, test_crash, test_dispatch_smoke, test_edge_cases, test_launch_guard, test_ledger_selfcheck, test_memory_safety, test_native_watch, test_piper_download, test_provider_schema, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_selfimprove, test_tool_contract, test_ui_diagnostics, test_verify_script, test_video_player, test_wake_word, test_web_platforms |
++| `crash.py` | 467 | core/crash.py — a crash that leaves a record, instead of a window that vanishes. | test_api_key_detect, test_bugfix_pass, test_child_output, test_crash, test_dispatch_smoke, test_edge_cases, test_launch_guard, test_ledger_selfcheck, test_memory_safety, test_native_watch, test_piper_download, test_provider_schema, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_selfimprove, test_tool_contract, test_tracked_log_secrets, test_ui_diagnostics, test_verify_script, test_video_player, test_wake_word, test_web_platforms |
+ | `curriculum.py` | 252 | core/curriculum.py — the eight subjects Ultron holds, from basics to advanced. | test_curriculum, test_mental, test_policy_coverage |
+-| `custom_gate.py` | 395 | Human-only, fail-closed action gate for both MARK voice engines. | test_architecture_boundaries, test_batch_gate, test_boundary_guard, test_computer_settings_receipt, test_display_text, test_gate_holds_input, test_mark_integration, test_policy |
++| `custom_gate.py` | 418 | Human-only, fail-closed action gate for both MARK voice engines. | test_architecture_boundaries, test_batch_gate, test_boundary_guard, test_computer_settings_receipt, test_display_text, test_gate_holds_input, test_mark_integration, test_policy, test_policy_malformed |
+ | `digest.py` | 221 | core/digest.py — the daily digest: it tells you, and it does nothing else. | test_background_loops, test_computer_settings_receipt, test_crash, test_plugins_bundle, test_proof_gate, test_self_change, test_suite_assistant |
  | `display_text.py` | 93 | core/display_text.py — text that is shown to the owner for a decision, shown as it is. | test_display_text |
- | `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_bootstrap, test_boundary_guard, test_hybrid_ipc, test_live_probe, test_live_transport, test_setup_overlay_detect, test_workflow_hygiene |
+-| `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_bootstrap, test_boundary_guard, test_hybrid_ipc, test_live_probe, test_live_transport, test_setup_overlay_detect, test_workflow_hygiene |
++| `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_bootstrap, test_boundary_guard, test_exemption_gates, test_hybrid_ipc, test_live_probe, test_live_transport, test_setup_overlay_detect, test_workflow_hygiene |
  | `evolution_rubrics.py` | 99 | Dynamic rubric generation and multi-paradigm architecture tournament for Ultron. | test_evolution_rubrics |
-@@ -63,11 +63,11 @@ edit the module docstring instead and run it again.
+ | `expression.py` | 293 | core/expression.py — what the face is feeling, as numbers. | test_expression, test_launchers, test_plugins_bundle, test_upstream_sync |
+ | `failures.py` | 130 | Where a failure goes when nothing can be done about it. | test_background_loops, test_child_output, test_computer_capability, test_config_safety, test_crash, test_dispatch_smoke, test_file_controller_hardening, test_gemini_resilience, test_health_center, test_hybrid_ipc, test_installer, test_leaf_generations, test_memory_safety, test_native_watch, test_providers_panel_reports, test_self_change, test_suite_assistant, test_tool_contract, test_tool_gateway, test_triggers, test_tts_fallback, test_video_player, test_wake_word |
+@@ -61,13 +61,13 @@ edit the module docstring instead and run it again.
+ | `numerics.py` | 154 | core/numerics.py — the small amount of numerical mathematics this project needs. | test_suite_algorithms |
+ | `orchestrator.py` | 1,363 | The second way to hold the conversation: speech in, a model, speech out. | test_core_foundation, test_native_claims |
  | `outcome.py` | 274 | core/outcome.py — what a tool tells the model when it is done. | test_action_audit, test_autonomy_upgrades, test_boot_guard, test_bugfix_pass, test_hybrid_ipc, test_memory_safety, test_metacog, test_metacog_service, test_tool_gateway, test_upstream_sync |
- | `paths.py` | 26 | core/paths.py — where Ultron keeps its own state, decided in one place. | test_applescript_quoting, test_ast_guardian_bypasses, test_bugfix_pass, test_crash, test_edge_cases, test_file_processor_safety, test_native_build_check, test_removed_features, test_updater, test_upstream_sync, test_wallpaper_url |
+-| `paths.py` | 26 | core/paths.py — where Ultron keeps its own state, decided in one place. | test_applescript_quoting, test_ast_guardian_bypasses, test_bugfix_pass, test_crash, test_edge_cases, test_file_processor_safety, test_native_build_check, test_removed_features, test_updater, test_upstream_sync, test_wallpaper_url |
++| `paths.py` | 26 | core/paths.py — where Ultron keeps its own state, decided in one place. | test_applescript_quoting, test_ast_guardian_bypasses, test_bugfix_pass, test_crash, test_edge_cases, test_file_processor_safety, test_native_build_check, test_policy_malformed, test_removed_features, test_updater, test_upstream_sync, test_wallpaper_url |
  | `personas.py` | 96 | Assistant personas: behavior and face animation, independent of appearance. | test_personas |
--| `philosophy.py` | 399 | core/philosophy.py — the minds Ultron thinks with. | test_bootstrap, test_philosophy |
-+| `philosophy.py` | 399 | core/philosophy.py — the minds Ultron thinks with. | test_bootstrap, test_philosophy, test_policy_coverage |
+ | `philosophy.py` | 399 | core/philosophy.py — the minds Ultron thinks with. | test_bootstrap, test_philosophy, test_policy_coverage |
  | `platform_support.py` | 175 | core/platform_support.py — what this particular machine can actually let the | test_core_foundation |
  | `platforms.py` | 134 | core/platforms.py — the other technical platforms, read-only and honest. | test_api_key_detect, test_applescript_quoting, test_web_platforms |
  | `plugin_loader.py` | 407 | Plugin discovery, validation, collision detection, and dispatch. | test_dispatch_smoke, test_fast_gate_groups, test_leaf_reload, test_plugins_bundle, test_provider_schema, test_suite_safety, test_tool_contract |
--| `policy.py` | 480 | core/policy.py — risk tiers that decide whether an action needs a human. | test_action_audit, test_architecture_boundaries, test_ast_guardian, test_ast_guardian_bypasses, test_boundary_guard, test_bugfix_pass, test_fast_gate_groups, test_gate_holds_input, test_leaf_reload, test_local_detector, test_mcp_client, test_mental, test_policy, test_prompt_editor, test_prompt_gate, test_self_change, test_self_modify_gate, test_suite_assistant, test_suite_providers, test_suite_safety, test_tool_contract, test_update_releases, test_wallpaper_url |
-+| `policy.py` | 480 | core/policy.py — risk tiers that decide whether an action needs a human. | test_action_audit, test_architecture_boundaries, test_ast_guardian, test_ast_guardian_bypasses, test_boundary_guard, test_bugfix_pass, test_fast_gate_groups, test_gate_holds_input, test_leaf_reload, test_local_detector, test_mcp_client, test_mental, test_policy, test_policy_coverage, test_prompt_editor, test_prompt_gate, test_self_change, test_self_modify_gate, test_suite_assistant, test_suite_providers, test_suite_safety, test_tool_contract, test_update_releases, test_wallpaper_url |
+-| `policy.py` | 480 | core/policy.py — risk tiers that decide whether an action needs a human. | test_action_audit, test_architecture_boundaries, test_ast_guardian, test_ast_guardian_bypasses, test_boundary_guard, test_bugfix_pass, test_fast_gate_groups, test_gate_holds_input, test_leaf_reload, test_local_detector, test_mcp_client, test_mental, test_policy, test_policy_coverage, test_prompt_editor, test_prompt_gate, test_self_change, test_self_modify_gate, test_suite_assistant, test_suite_providers, test_suite_safety, test_tool_contract, test_update_releases, test_wallpaper_url |
++| `policy.py` | 480 | core/policy.py — risk tiers that decide whether an action needs a human. | test_action_audit, test_architecture_boundaries, test_ast_guardian, test_ast_guardian_bypasses, test_boundary_guard, test_bugfix_pass, test_exemption_gates, test_fast_gate_groups, test_gate_holds_input, test_leaf_reload, test_local_detector, test_mcp_client, test_mental, test_policy, test_policy_coverage, test_policy_malformed, test_prompt_editor, test_prompt_gate, test_self_change, test_self_modify_gate, test_suite_assistant, test_suite_providers, test_suite_safety, test_tool_contract, test_update_releases, test_wallpaper_url |
  | `process_watch.py` | 519 | core/process_watch.py — supervising the jobs Ultron did not start. | test_process_watch, test_sidecar |
  | `prompt_store.py` | 409 | The system prompt, as a thing the owner can read and the assistant can edit. | test_prompt_editor, test_prompt_gate |
  | `reconnect_policy.py` | 152 | core/reconnect_policy.py — why the session dropped, and what to do about it. | test_api_key_detect, test_suite_providers |
-@@ -76,7 +76,7 @@ edit the module docstring instead and run it again.
- | `routing_runtime.py` | 374 | Runtime adapter from the pure routing table to configured LLM clients. | test_routing_runtime |
- | `sandbox.py` | 156 | OS-level subprocess containment for ULTRON (Windows Job Objects + POSIX rlimit). | test_architecture_boundaries, test_native_claims, test_sandbox, test_ui_diagnostics |
- | `secret_store.py` | 136 | Reversible secret protection for ULTRON configuration stores. | test_architecture_boundaries, test_secret_store |
--| `self_change.py` | 735 | core/self_change.py — Ultron changing its own body, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_health_center, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
-+| `self_change.py` | 735 | core/self_change.py — Ultron changing its own body, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_health_center, test_policy_coverage, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
- | `selfimprove.py` | 408 | core/selfimprove.py — self-improvement that has to prove itself first. | test_selfimprove |
- | `sidecar.py` | 209 | core/sidecar.py — the compiled supervisor, seen from the Python side. | test_atspi_sidecar, test_child_output, test_process_watch, test_proof_gate, test_routing_runtime, test_sidecar, test_suite_assistant |
- | `situation.py` | 528 | core/situation.py - what is already on this machine, read as data. | test_process_watch, test_situation |
-@@ -120,7 +120,7 @@ edit the module docstring instead and run it again.
+@@ -116,7 +116,7 @@ edit the module docstring instead and run it again.
+ | `autonomy_governor.py` | 122 | One shared, lock-protected session budget; never authorizes a tool. | test_autonomy_upgrades, test_decision_layers |
+ | `brain.py` | 1,379 | Jarvis Brain - LLM reasoning, intent classification, and skill routing. | test_autonomy_upgrades, test_plan_state, test_setup_overlay_detect |
+ | `compat.py` | 196 | Optional-dependency adapters; importing this module needs only Python. | test_autonomy_upgrades |
+-| `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_boundary_guard, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_live_probe, test_local_detector, test_local_model, test_mcp_client, test_policy, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
++| `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_boundary_guard, test_decision_layers, test_display_text, test_exemption_gates, test_gate_holds_input, test_glossary, test_launch_guard, test_live_probe, test_local_detector, test_local_model, test_mcp_client, test_policy, test_policy_malformed, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
  | `evidence.py` | 203 | Bounded file verification and conflict-aware write backups. | test_autonomy_upgrades, test_bandit_weighted, test_crash, test_dependency_policy, test_doc_references, test_evolve_script, test_fuzzy, test_meta_tool_radar, test_plan_state, test_proof_gate, test_provider_schema, test_repair_judgment, test_suite_algorithms, test_suite_assistant, test_unified_undo |
  | `failure_memory.py` | 175 | Bounded local incident signatures and cooldowns, not an authorization policy. | test_autonomy_upgrades |
  | `goal_verifier.py` | 147 | Deterministic, workspace-confined assertions; never executes project code. | test_autonomy_upgrades |
--| `health_center.py` | 421 | Persistent notices for detected failures, with safe background repair proposals. | test_health_center |
-+| `health_center.py` | 421 | Persistent notices for detected failures, with safe background repair proposals. | test_health_center, test_policy_coverage |
- | `hot_repair.py` | 664 | Versioned hot adapters: contract testing, atomic activation and safe rollback. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
- | `knowledge.py` | 468 | Local, transactional operational memory. Never executes learned content. | test_autonomy_upgrades, test_capability_guide, test_collect_install, test_meta_tool_radar, test_repair_judgment, test_suite_algorithms, test_unified_undo |
- | `local_fallback.py` | 396 | Prepare an explicitly approved, small local model as a temporary fallback. | test_child_output, test_gemini_resilience, test_local_fallback |
+@@ -130,15 +130,15 @@ edit the module docstring instead and run it again.
+ | `metacog_tools.py` | 404 | custom_jarvis/metacog_tools.py — the metacognitive tools, as tools. | test_autonomy_upgrades |
+ | `pack_tools.py` | 89 | custom_jarvis/pack_tools.py — the handles that let Ultron extend itself. | test_schedule_packs |
+ | `plan_state.py` | 319 | One plan on disk, so a restart does not lose the work. | test_autonomy_upgrades, test_metacog_service, test_plan_state |
+-| `planner.py` | 937 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_metacog_service, test_plan_state, test_self_healing |
++| `planner.py` | 937 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_exemption_gates, test_metacog_service, test_plan_state, test_self_healing |
+ | `preflight.py` | 248 | Read-only preconditions, dependency-aware incidents and optimistic drift guards. | test_autonomy_upgrades |
+ | `repair_adapter.py` | 429 | A bounded Python-shaped argument adapter language, NOT arbitrary Python exec. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `repair_judgment.py` | 127 | Deterministic repair applicability, not model confidence or authorization. | test_repair_judgment |
+-| `runtime.py` | 181 | Explicit execution boundaries for the native command center. | test_architecture_boundaries, test_boundary_guard, test_dispatch_smoke, test_health_center, test_repair_judgment, test_routing_runtime, test_self_healing, test_suite_providers |
++| `runtime.py` | 181 | Explicit execution boundaries for the native command center. | test_architecture_boundaries, test_boundary_guard, test_dispatch_smoke, test_exemption_gates, test_health_center, test_policy_malformed, test_repair_judgment, test_routing_runtime, test_self_healing, test_suite_providers, test_tracked_log_secrets |
+ | `schedule.py` | 153 | custom_jarvis/schedule.py — when to interrupt you, and when not to. | test_expression, test_schedule_packs, test_session_memory_search, test_suite_providers, test_upstream_sync |
+ | `self_healing.py` | 531 | Bounded, evidence-driven repair orchestration and explicit provider escalation. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `selfupdate.py` | 250 | custom_jarvis/selfupdate.py — update from GitHub without losing the session. | test_shipping |
+-| `service.py` | 812 | MARK-hosted service: deterministic skills and evidence-scoped repair. | test_autonomy_upgrades, test_decision_layers, test_gemini_api_version, test_hud_fixes, test_mark_integration, test_metacog_service, test_schedule_packs, test_shipping, test_suite_assistant |
++| `service.py` | 812 | MARK-hosted service: deterministic skills and evidence-scoped repair. | test_autonomy_upgrades, test_decision_layers, test_exemption_gates, test_gemini_api_version, test_hud_fixes, test_mark_integration, test_metacog_service, test_schedule_packs, test_shipping, test_suite_assistant |
+ | `settings.py` | 17 | Isolated deterministic-engine defaults; MARK owns all provider configuration. | test_collect_install, test_config_safety, test_curriculum, test_file_controller_hardening, test_fuzzy, test_local_fallback, test_migrate_legacy, test_mute_state, test_persona_switch_settings, test_providers_panel_reports, test_providers_panel_threads, test_repair_judgment, test_routing_runtime, test_runtime_files_ignored, test_tool_usage_loop, test_triggers, test_ui_settings_writes, test_upstream_sync, test_verify_script |
+ | `ship.py` | 432 | custom_jarvis/ship.py — sending the work to GitHub without sending a secret. | test_api_key_detect, test_installer, test_readme, test_runtime_files_ignored, test_shipping |
+ | `ship_tools.py` | 146 | custom_jarvis/ship_tools.py — the four handles for shipping and updating. | test_shipping |
 @@ -146,7 +146,7 @@ edit the module docstring instead and run it again.
  | `skillpacks.py` | 227 | custom_jarvis/skillpacks.py — Ultron writes new skills itself, as data. | test_meta_tool_radar, test_schedule_packs |
  | `skills.py` | 585 | Auditable skill recipes: deterministic tool plans, never generated Python code. | test_agent_playbook, test_autonomy_upgrades, test_capability_guide, test_curriculum, test_glossary, test_mark_integration, test_meta_tool_radar, test_metacog_service, test_schedule_packs, test_shipping, test_skill_docs |
  | `telemetry.py` | 105 | Notice when Ultron itself gets slower, without a threshold that goes stale. | test_decision_layers, test_system_monitor |
--| `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_edge_cases, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_provider_schema, test_repair_judgment, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
-+| `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_edge_cases, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_policy_coverage, test_provider_schema, test_repair_judgment, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
+-| `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_edge_cases, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_policy_coverage, test_provider_schema, test_repair_judgment, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
++| `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_edge_cases, test_exemption_gates, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_policy_coverage, test_provider_schema, test_repair_judgment, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
  | `update_releases.py` | 262 | Validate signed release metadata before a future staged updater uses it. | test_update_releases |
  | `vision.py` | 139 | Optional OpenAI-compatible vision transport; disabled until explicitly configured. | test_autonomy_upgrades, test_edge_cases, test_live_config, test_live_transport, test_local_detector, test_metacog_service, test_native_claims, test_routing_runtime, test_ui_bridge, test_ui_ladder |
  
-@@ -170,41 +170,41 @@ edit the module docstring instead and run it again.
- | `tech_platforms.py` | 91 | tech_platforms — the technical world outside GitHub, in one tool. | test_web_platforms |
- | `voicestudio_bridge.py` | 58 | voicestudio.py — bridge to VoiceStudio. | test_plugins_bundle, test_provider_schema, test_suite_safety |
- 
--## `actions/` — 33 modules, 17,472 lines
-+## `actions/` — 33 modules, 17,506 lines
- 
+@@ -155,12 +155,12 @@ edit the module docstring instead and run it again.
  | Module | Lines | What it is | Test |
  |---|---|---|---|
- | `background_monitor.py` | 199 | BackgroundMonitor — user-configured topic watching. | test_memory_safety, test_unified_undo |
- | `browser_control.py` | 1,395 | The browser tool: opens, drives and reads web pages in a real browser through Playwright. | test_capability_guide, test_policy, test_proof_gate, test_suite_providers, test_tool_contract |
--| `capability_guide.py` | 183 | Map a user's goal to existing tools and skills, including common synonyms. | test_capability_guide |
-+| `capability_guide.py` | 183 | Map a user's goal to existing tools and skills, including common synonyms. | test_capability_guide, test_policy_coverage |
- | `code_helper.py` | 715 | The coding helper tool: writes, edits, explains, runs, optimises and builds code, and debugs from a | test_tool_contract, test_unified_undo |
+ | `crypto_ident.py` | 113 | crypto_ident — what is this string, and what is this file? | test_plugins_bundle, test_suite_safety |
+-| `custom_jarvis.py` | 67 | Our extra evidence/repair capabilities, hosted inside the original MARK HUD. | test_api_key_detect, test_architecture_boundaries, test_autonomy_upgrades, test_bandit_weighted, test_child_output, test_decision_layers, test_dispatch_smoke, test_fast_gate_groups, test_health_center, test_ledger_selfcheck, test_local_fallback, test_mark_integration, test_mcp_client, test_meta_tool_radar, test_metacog, test_metacog_service, test_plan_state, test_policy, test_repair_judgment, test_schedule_packs, test_self_healing, test_self_modify_gate, test_shipping, test_source_hygiene, test_suite_assistant, test_suite_safety, test_tool_contract, test_unified_undo, test_update_releases, test_upstream_sync, test_web_platforms |
++| `custom_jarvis.py` | 67 | Our extra evidence/repair capabilities, hosted inside the original MARK HUD. | test_api_key_detect, test_architecture_boundaries, test_autonomy_upgrades, test_bandit_weighted, test_child_output, test_decision_layers, test_dispatch_smoke, test_exemption_gates, test_fast_gate_groups, test_health_center, test_ledger_selfcheck, test_local_fallback, test_mark_integration, test_mcp_client, test_meta_tool_radar, test_metacog, test_metacog_service, test_plan_state, test_policy, test_policy_malformed, test_repair_judgment, test_schedule_packs, test_self_healing, test_self_modify_gate, test_shipping, test_source_hygiene, test_suite_assistant, test_suite_safety, test_tool_contract, test_unified_undo, test_update_releases, test_upstream_sync, test_web_platforms |
+ | `dev_cron.py` | 140 | dev_cron — explain a cron expression in words, and say when it runs next. | test_plugins_bundle, test_suite_safety |
+ | `dev_hash.py` | 70 | dev_hash — hashes, HMAC and base64, in one place. | test_plugins_bundle, test_suite_safety |
+-| `dev_json.py` | 88 | dev_json — look at JSON properly instead of guessing. | test_plugins_bundle, test_suite_safety |
++| `dev_json.py` | 88 | dev_json — look at JSON properly instead of guessing. | test_plugins_bundle, test_policy_malformed, test_suite_safety |
+ | `dev_regex.py` | 134 | dev_regex — test a pattern against text and show what it matched. | test_plugins_bundle, test_suite_safety |
+-| `github_tool.py` | 330 | github_tool — GitHub as a native capability, not a link. | test_schedule_packs, test_unified_undo, test_web_platforms |
++| `github_tool.py` | 330 | github_tool — GitHub as a native capability, not a link. | test_policy_malformed, test_schedule_packs, test_unified_undo, test_web_platforms |
+ | `hindsight_bridge.py` | 58 | hindsight_memory.py — bridge to Hindsight. | test_plugins_bundle, test_provider_schema, test_suite_safety |
+ | `hyperframes_bridge.py` | 56 | hyperframes.py — bridge to HyperFrames. | test_plugins_bundle, test_provider_schema, test_suite_safety |
+ | `hypit_bridge.py` | 56 | hypit.py — bridge to Hypit. | test_plugins_bundle, test_provider_schema, test_suite_safety |
+@@ -181,10 +181,10 @@ edit the module docstring instead and run it again.
  | `computer_control.py` | 858 | The desktop-control tool: moves the mouse, clicks, types, presses keys, scrolls, drags, uses the | test_applescript_quoting, test_batch_gate, test_boundary_guard, test_capability_guide, test_computer_capability, test_gate_holds_input, test_policy, test_scroll_units, test_tool_contract, test_ui_control_action |
--| `computer_settings.py` | 1,271 | Computer settings and window controls: volume, brightness, windows, tabs, scrolling, typing, | test_mute_state, test_policy, test_tool_contract |
--| `curriculum.py` | 303 | core/curriculum.py — the syllabus Ultron holds, reachable by voice. | test_curriculum, test_mental |
--| `desktop.py` | 682 | The desktop tool: the wallpaper, and tidying the Desktop folder, on Windows, macOS and Linux. | test_applescript_quoting, test_autonomy_upgrades, test_boundary_guard, test_capability_guide, test_computer_capability, test_edge_cases, test_scroll_units, test_source_hygiene, test_ui_atspi, test_unified_undo, test_wallpaper_url |
-+| `computer_settings.py` | 1,305 | Computer settings and window controls: volume, brightness, windows, tabs, scrolling, typing, | test_computer_settings_receipt, test_mute_state, test_policy, test_policy_coverage, test_tool_contract |
-+| `curriculum.py` | 303 | core/curriculum.py — the syllabus Ultron holds, reachable by voice. | test_curriculum, test_mental, test_policy_coverage |
-+| `desktop.py` | 682 | The desktop tool: the wallpaper, and tidying the Desktop folder, on Windows, macOS and Linux. | test_applescript_quoting, test_autonomy_upgrades, test_boundary_guard, test_capability_guide, test_computer_capability, test_edge_cases, test_policy_coverage, test_scroll_units, test_source_hygiene, test_ui_atspi, test_unified_undo, test_wallpaper_url |
+ | `computer_settings.py` | 1,305 | Computer settings and window controls: volume, brightness, windows, tabs, scrolling, typing, | test_computer_settings_receipt, test_mute_state, test_policy, test_policy_coverage, test_tool_contract |
+ | `curriculum.py` | 303 | core/curriculum.py — the syllabus Ultron holds, reachable by voice. | test_curriculum, test_mental, test_policy_coverage |
+-| `desktop.py` | 682 | The desktop tool: the wallpaper, and tidying the Desktop folder, on Windows, macOS and Linux. | test_applescript_quoting, test_autonomy_upgrades, test_boundary_guard, test_capability_guide, test_computer_capability, test_edge_cases, test_policy_coverage, test_scroll_units, test_source_hygiene, test_ui_atspi, test_unified_undo, test_wallpaper_url |
++| `desktop.py` | 682 | The desktop tool: the wallpaper, and tidying the Desktop folder, on Windows, macOS and Linux. | test_applescript_quoting, test_autonomy_upgrades, test_boundary_guard, test_capability_guide, test_computer_capability, test_edge_cases, test_policy_coverage, test_policy_malformed, test_scroll_units, test_source_hygiene, test_ui_atspi, test_unified_undo, test_wallpaper_url |
  | `dev_agent.py` | 1,852 | The coding tool: builds a new project from a description, or changes an existing folder, with the | test_pillar4_capabilities, test_policy, test_runtime_files_ignored, test_unified_undo |
- | `file_controller.py` | 1,077 | The file tool: list, create, read, write, copy, move, rename, delete and search files and folders, | test_boundary_guard, test_edge_cases, test_file_controller_hardening, test_file_controller_security, test_find_files_sensitive, test_mental, test_policy, test_suite_safety, test_tool_contract, test_tool_gateway, test_unified_undo |
- | `file_processor.py` | 1,168 | file_processor.py — JARVIS Universal File Processor | test_boundary_guard, test_capability_guide, test_dependency_policy, test_file_processor_safety, test_file_processor_undo, test_lint_ratchet, test_source_hygiene, test_unified_undo |
+-| `file_controller.py` | 1,077 | The file tool: list, create, read, write, copy, move, rename, delete and search files and folders, | test_boundary_guard, test_edge_cases, test_file_controller_hardening, test_file_controller_security, test_find_files_sensitive, test_mental, test_policy, test_suite_safety, test_tool_contract, test_tool_gateway, test_unified_undo |
+-| `file_processor.py` | 1,168 | file_processor.py — JARVIS Universal File Processor | test_boundary_guard, test_capability_guide, test_dependency_policy, test_file_processor_safety, test_file_processor_undo, test_lint_ratchet, test_source_hygiene, test_unified_undo |
++| `file_controller.py` | 1,077 | The file tool: list, create, read, write, copy, move, rename, delete and search files and folders, | test_boundary_guard, test_edge_cases, test_file_controller_hardening, test_file_controller_security, test_find_files_sensitive, test_mental, test_policy, test_policy_malformed, test_suite_safety, test_tool_contract, test_tool_gateway, test_unified_undo |
++| `file_processor.py` | 1,168 | file_processor.py — JARVIS Universal File Processor | test_boundary_guard, test_capability_guide, test_dependency_policy, test_file_processor_safety, test_file_processor_undo, test_lint_ratchet, test_policy_malformed, test_source_hygiene, test_unified_undo |
  | `flight_finder.py` | 451 | The flight search tool: opens Google Flights for a route and date through the browser tool, has | test_tool_usage_loop, test_triggers, test_unified_undo |
  | `game_updater.py` | 1,226 | The game-updater tool: keeps Steam and Epic games updated, installs Steam games, and can shut the | test_policy |
--| `health_center.py` | 158 | Detected issue inbox with persistent ignore controls and background repair proposals. | test_health_center |
--| `media_control.py` | 66 | Media transport control action (play/pause, next, previous, stop, volume). | test_pillar4_capabilities |
-+| `health_center.py` | 158 | Detected issue inbox with persistent ignore controls and background repair proposals. | test_health_center, test_policy_coverage |
-+| `media_control.py` | 66 | Media transport control action (play/pause, next, previous, stop, volume). | test_pillar4_capabilities, test_policy_coverage |
- | `open_app.py` | 483 | JARVIS action — open an application, and know whether it actually opened. | test_action_audit, test_app_resolver, test_collect_install, test_live_config, test_live_transport, test_pillar4_capabilities, test_policy, test_self_change, test_suite_safety, test_tool_gateway |
--| `philosophy.py` | 290 | The minds Ultron thinks with, reachable by voice. | test_bootstrap, test_philosophy |
-+| `philosophy.py` | 290 | The minds Ultron thinks with, reachable by voice. | test_bootstrap, test_philosophy, test_policy_coverage |
+ | `health_center.py` | 158 | Detected issue inbox with persistent ignore controls and background repair proposals. | test_health_center, test_policy_coverage |
+@@ -193,7 +193,7 @@ edit the module docstring instead and run it again.
+ | `philosophy.py` | 290 | The minds Ultron thinks with, reachable by voice. | test_bootstrap, test_philosophy, test_policy_coverage |
  | `proactive.py` | 133 | ProactiveEngine 2.0 — context-aware, time-aware, non-repetitive background prompting. | test_suite_assistant, test_suite_providers |
  | `prompt_editor.py` | 336 | The system prompt, reachable by voice: read it, change it, go back. | test_philosophy, test_prompt_editor, test_prompt_gate, test_self_modify_gate |
--| `reasoning.py` | 333 | Ultron thinking with the syllabus, out loud. | test_mental |
-+| `reasoning.py` | 333 | Ultron thinking with the syllabus, out loud. | test_mental, test_policy_coverage |
+-| `reasoning.py` | 333 | Ultron thinking with the syllabus, out loud. | test_mental, test_policy_coverage |
++| `reasoning.py` | 333 | Ultron thinking with the syllabus, out loud. | test_mental, test_policy_coverage, test_policy_malformed |
  | `reminder.py` | 427 | The reminder tool: schedules a one-off desktop notification at a date and time with the operating | test_suite_assistant, test_tool_usage_loop, test_triggers, test_unified_undo |
  | `screen_processor.py` | 219 | Screen & webcam capture for JARVIS vision. | test_config_safety, test_suite_providers, test_tool_contract |
--| `self_change.py` | 385 | Changing its own source — reachable by voice, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_health_center, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
-+| `self_change.py` | 385 | Changing its own source — reachable by voice, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_health_center, test_policy_coverage, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
- | `send_message.py` | 493 | The messaging tool: sends a message to a person in WhatsApp, Telegram, Signal, Discord, Instagram or | test_action_audit, test_policy, test_suite_providers |
--| `situation_report.py` | 105 | actions/situation_report.py - the model asking what is on the machine now. | test_situation |
--| `skill_guide.py` | 87 | actions/skill_guide.py - reading the written skills while the session runs. | test_skill_docs |
-+| `situation_report.py` | 105 | actions/situation_report.py - the model asking what is on the machine now. | test_policy_coverage, test_situation |
-+| `skill_guide.py` | 87 | actions/skill_guide.py - reading the written skills while the session runs. | test_policy_coverage, test_skill_docs |
+ | `self_change.py` | 385 | Changing its own source — reachable by voice, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_health_center, test_policy_coverage, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
+@@ -202,7 +202,7 @@ edit the module docstring instead and run it again.
+ | `skill_guide.py` | 87 | actions/skill_guide.py - reading the written skills while the session runs. | test_policy_coverage, test_skill_docs |
  | `system_monitor.py` | 333 | System Monitor — background metric checks with voice alert support. | test_suite_assistant, test_suite_providers, test_system_monitor, test_tool_contract |
  | `ui_control.py` | 458 | actions/ui_control.py — the computer-use tool: structure first, pixels last. | test_ui_control_action |
--| `video_player.py` | 342 | Play a video where the avatar normally is. | test_video_player |
-+| `video_player.py` | 342 | Play a video where the avatar normally is. | test_policy_coverage, test_video_player |
+-| `video_player.py` | 342 | Play a video where the avatar normally is. | test_policy_coverage, test_video_player |
++| `video_player.py` | 342 | Play a video where the avatar normally is. | test_policy_coverage, test_policy_malformed, test_video_player |
  | `weather_report.py` | 92 | The weather tool: opens a browser search for the weather in a city. It does not read the weather | test_policy, test_tool_contract |
--| `web_read.py` | 389 | Read an openly accessible web page without bypassing site restrictions. | test_capability_guide, test_readme, test_wallpaper_url, test_web_read |
-+| `web_read.py` | 389 | Read an openly accessible web page without bypassing site restrictions. | test_capability_guide, test_policy_coverage, test_readme, test_wallpaper_url, test_web_read |
+ | `web_read.py` | 389 | Read an openly accessible web page without bypassing site restrictions. | test_capability_guide, test_policy_coverage, test_readme, test_wallpaper_url, test_web_read |
  | `web_search.py` | 437 | The web search tool: searches the web and returns the results as text, in the modes search, news, | test_action_audit, test_bugfix_pass, test_mental, test_policy, test_tool_usage_loop, test_triggers |
- | `youtube_video.py` | 526 | The YouTube tool: plays a video, summarises one from its transcript, gets a video's details, and | test_unified_undo |
- 
 @@ -218,7 +218,7 @@ edit the module docstring instead and run it again.
  | `engine_pipeline.py` | 17 | Backward-compatible re-export shim for ``core.orchestrator``. | test_architecture_boundaries, test_audio_features, test_core_foundation, test_live_config, test_live_transport, test_routing_runtime, test_suite_assistant |
  | `key_detect.py` | 212 | Paste-any-key onboarding: recognise which platform an API key belongs to. | test_api_key_detect |
  | `llm_openai.py` | 826 | One file, every OpenAI-compatible endpoint — local servers and hosted APIs alike. | test_bugfix_pass, test_edge_cases, test_routing_runtime, test_suite_providers |
--| `registry.py` | 203 | Discovery and configuration for the providers folder. | test_app_resolver, test_autonomy_upgrades, test_dispatch_smoke, test_edge_cases, test_live_config, test_live_transport, test_mark_integration, test_mcp_client, test_mental, test_plugins_bundle, test_proof_gate, test_providers_panel_reports, test_repair_judgment, test_schedule_packs, test_suite_safety, test_tool_contract, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
-+| `registry.py` | 203 | Discovery and configuration for the providers folder. | test_app_resolver, test_autonomy_upgrades, test_dispatch_smoke, test_edge_cases, test_live_config, test_live_transport, test_mark_integration, test_mcp_client, test_mental, test_plugins_bundle, test_policy_coverage, test_proof_gate, test_providers_panel_reports, test_repair_judgment, test_schedule_packs, test_suite_safety, test_tool_contract, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
+-| `registry.py` | 203 | Discovery and configuration for the providers folder. | test_app_resolver, test_autonomy_upgrades, test_dispatch_smoke, test_edge_cases, test_live_config, test_live_transport, test_mark_integration, test_mcp_client, test_mental, test_plugins_bundle, test_policy_coverage, test_proof_gate, test_providers_panel_reports, test_repair_judgment, test_schedule_packs, test_suite_safety, test_tool_contract, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
++| `registry.py` | 203 | Discovery and configuration for the providers folder. | test_app_resolver, test_autonomy_upgrades, test_dispatch_smoke, test_edge_cases, test_exemption_gates, test_live_config, test_live_transport, test_mark_integration, test_mcp_client, test_mental, test_plugins_bundle, test_policy_coverage, test_proof_gate, test_providers_panel_reports, test_repair_judgment, test_schedule_packs, test_suite_safety, test_tool_contract, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
  | `schema.py` | 458 | Tool declarations, translated — and trimmed to what a small model can hold. | test_edge_cases, test_hybrid_ipc, test_live_config, test_mcp_client, test_prompt_gate, test_provider_schema, test_repair_judgment, test_self_modify_gate, test_tool_contract |
  | `stt_whisper.py` | 394 | Speech recognition — on this machine, or through a transcription API. | test_local_fallback, test_suite_providers |
  | `tts_elevenlabs.py` | 301 | ElevenLabs speech synthesis — the multilingual voice. | test_suite_providers |
-@@ -271,7 +271,7 @@ edit the module docstring instead and run it again.
+@@ -254,10 +254,10 @@ edit the module docstring instead and run it again.
+ | `inventory_data.py` | 233 | scripts/inventory_data.py — what data does this install actually hold? | test_suite_algorithms |
+ | `lint_ratchet.py` | 247 | Lint ratchet: a change may not leave a file with MORE findings of the gate's ruff rules than it | test_lint_ratchet |
+ | `local_model.py` | 348 | Pick a local model, fetch it, and prove it answers — without guessing. | test_local_model, test_runtime_files_ignored |
+-| `map.py` | 193 | scripts/map.py — write the module map from the code, not from memory. | test_ast_guardian_bypasses, test_map_claims, test_mental, test_pr_readiness, test_suite_providers |
++| `map.py` | 193 | scripts/map.py — write the module map from the code, not from memory. | test_ast_guardian_bypasses, test_map_claims, test_mental, test_policy_malformed, test_pr_readiness, test_suite_providers |
+ | `migrate_legacy.py` | 290 | scripts/migrate_legacy.py — carry a previous install's data into Ultron. | test_migrate_legacy |
+ | `pr_readiness.py` | 256 | Audit one PR's promotion readiness; never merge or guess. | test_pr_readiness |
+-| `proof_gate.py` | 3,038 | PROOF GATE — does the claim hold, end to end, on this machine? | test_ast_guardian_bypasses, test_background_loops, test_glossary, test_proof_gate, test_self_change, test_suite_safety, test_tool_usage_loop, test_ui_bridge, test_workflow_hygiene |
++| `proof_gate.py` | 3,038 | PROOF GATE — does the claim hold, end to end, on this machine? | test_ast_guardian_bypasses, test_background_loops, test_glossary, test_policy_malformed, test_proof_gate, test_self_change, test_suite_safety, test_tool_usage_loop, test_ui_bridge, test_workflow_hygiene |
+ | `restart_handoff.py` | 192 | scripts/restart_handoff.py — the detached launcher behind an update restart. | test_bugfix_pass, test_updater |
+ | `run_test_shard.py` | 79 | Run one deterministic, module-isolated shard of the unittest suite. | test_test_sharding |
+ | `stress_custom.py` | 200 | Reproducible local repair stress checks; no real model/provider calls. | — |
+@@ -271,12 +271,12 @@ edit the module docstring instead and run it again.
  | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
  | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
  
--## `tests/` — 160 modules, 42,748 lines
-+## `tests/` — 162 modules, 43,037 lines
+-## `tests/` — 162 modules, 43,037 lines
++## `tests/` — 165 modules, 43,453 lines
  
  | Module | Lines | What it is | Test |
  |---|---|---|---|
-@@ -295,7 +295,7 @@ edit the module docstring instead and run it again.
- | `test_batch_gate.py` | 40 | Tests for core/custom_gate.py dispatch_batch — preventing same-turn confirmation bypasses. | — |
- | `test_boot_guard.py` | 739 | A change Ultron made to its own code has to survive a start, or it is put back. | — |
- | `test_bootstrap.py` | 547 | tests/test_bootstrap.py — the double-click path. | test_bootstrap, test_suite_safety |
--| `test_boundary_guard.py` | 299 | Regression tests for the boundary guard in core/custom_gate.py (#178, #177). | — |
-+| `test_boundary_guard.py` | 299 | Regression tests for the boundary guard in core/custom_gate.py (#178, #177). | test_policy_coverage |
- | `test_branch_report.py` | 53 | Tests for the branch report: parsing, grouping, and the shallow-clone note. | — |
- | `test_bugfix_pass.py` | 717 | tests/test_bugfix_pass.py — defects found by reading the code, not by looking. | test_bugfix_pass |
- | `test_capability_guide.py` | 97 | Routing checks for the capability guide. | — |
-@@ -303,6 +303,7 @@ edit the module docstring instead and run it again.
- | `test_child_output.py` | 230 | A background program's output is logged, not thrown away. | — |
- | `test_collect_install.py` | 206 | Offline tests for scripts/collect_install.py. | — |
- | `test_computer_capability.py` | 22 | Computer-control failures are recorded without running real desktop actions. | — |
-+| `test_computer_settings_receipt.py` | 179 | Issue #179: one owner confirmation must mean exactly one execution. | — |
- | `test_config_safety.py` | 375 | `memory/config_manager.py` must never lose the owner's keys. | test_config_safety |
- | `test_conversation_context.py` | 32 | Tests that prior conversation is carried into a new session. | — |
- | `test_core_foundation.py` | 55 | Behavioral tests closing the remaining MAP.md module-coverage gaps: | — |
-@@ -372,7 +373,8 @@ edit the module docstring instead and run it again.
- | `test_piper_download.py` | 197 | `providers/tts_piper.py` `download`: a voice is listed as installed only when both of its files are whole. | — |
- | `test_plan_state.py` | 260 | A plan must survive a restart. These tests kill the process and start it again. | — |
+ | `tempconfig.py` | 49 | A throwaway settings file, shared by the tests that need one. | test_config_safety, test_curriculum, test_native_watch, test_persona_switch_settings, test_philosophy, test_tool_usage_loop, test_triggers, test_ui_settings_writes |
+-| `tempprompt.py` | 103 | A throwaway system prompt and a banner the test can press, shared by the prompt tests. | test_prompt_editor, test_prompt_gate, test_self_change |
++| `tempprompt.py` | 103 | A throwaway system prompt and a banner the test can press, shared by the prompt tests. | test_exemption_gates, test_prompt_editor, test_prompt_gate, test_self_change |
+ | `test_action_audit.py` | 35 | The HUD line reports a policy tier and a tool's own outcome, without guessing. | — |
+ | `test_agent_playbook.py` | 288 | docs/reference/CODING_AGENT_PLAYBOOK.md: a playbook for coding agents that obeys its own rules. | — |
+ | `test_agent_workspace.py` | 26 | Tests for the read-only agent workspace report helpers. | — |
+@@ -318,6 +318,7 @@ edit the module docstring instead and run it again.
+ | `test_edge_cases.py` | 341 | tests/test_edge_cases.py — the inputs nobody types on purpose. | test_edge_cases |
+ | `test_evolution_rubrics.py` | 71 | Tests for the dynamic evolution rubric generator and autonomous architecture selector. | — |
+ | `test_evolve_script.py` | 163 | tests/test_evolve_script.py — the engine that turns the loop. | test_evolve_script |
++| `test_exemption_gates.py` | 177 | Issue #145: the two whole-tool policy exemptions, proven at their gates. | test_exemption_gates |
+ | `test_expression.py` | 214 | Offline tests for facial expression (core/expression.py + core/avatar.py). | — |
+ | `test_fast_gate_groups.py` | 78 | The fast gate runs the checks the docs say it runs. | — |
+ | `test_fast_verify.py` | 200 | Edge tests for the fast branch verification runner. | — |
+@@ -375,10 +376,11 @@ edit the module docstring instead and run it again.
  | `test_plugins_bundle.py` | 262 | Tests for the twelve shipped plugins, run through the real plugin loader. | — |
--| `test_policy.py` | 301 | Offline tests for risk-tiered consent (core/policy.py + core/custom_gate.py). | — |
-+| `test_policy.py` | 313 | Offline tests for risk-tiered consent (core/policy.py + core/custom_gate.py). | — |
-+| `test_policy_coverage.py` | 98 | Tripwires for known core/policy.py table drift (issues #176, #180). | test_policy |
+ | `test_policy.py` | 313 | Offline tests for risk-tiered consent (core/policy.py + core/custom_gate.py). | — |
+ | `test_policy_coverage.py` | 98 | Tripwires for known core/policy.py table drift (issues #176, #180). | test_policy |
++| `test_policy_malformed.py` | 166 | Issue #147: malformed tool-call inputs must fail closed, never allow. | — |
  | `test_pr_readiness.py` | 176 | Regression tests for the PR readiness coordinator. | — |
  | `test_process_watch.py` | 388 | tests/test_process_watch.py — the supervisor must watch, not touch. | test_background_loops, test_process_watch |
  | `test_prompt_editor.py` | 242 | The system prompt as a thing the owner can read, and instruct the assistant to edit. | test_prompt_editor |
-diff --git a/docs/NEXT_CHECKPOINTS.md b/docs/NEXT_CHECKPOINTS.md
-index b6cd3f6..428b505 100644
---- a/docs/NEXT_CHECKPOINTS.md
-+++ b/docs/NEXT_CHECKPOINTS.md
-@@ -10,16 +10,17 @@
- - `ui.py`: setup diagnostics worker no longer emits a Qt signal from its thread (issue #175). It appends `(generation, lines)` to a plain deque; the overlay's own QTimer drains it on the UI thread and discards stale generations.
- - `actions/file_controller.py`: the Windows Startup folder is now a sensitive path, refused outright even behind a confirmation.
- - Tests: `tests/test_boundary_guard.py`, `tests/test_ui_diagnostics.py`. Docs: `docs/engineering/POLICY_PATCH_PROPOSAL.md`, SESSION_LOG, log.txt MARK LVII, INDEX.
-+- Round 28 (stacked on the round above): approval receipts end the double confirmation for restart/shutdown/toggle_wifi (#179); the fabricated policy `volume` test is replaced with real names (#176); drift tripwires pin the invalid table keys and the nine unclassified tools (#176/#180) pending proposal hunks 4-5.
- 
- ### Evidence boundaries
- 
- - Local (sandbox venv): neighbouring batch 133 tests OK (2 Qt functional tests skipped — no Qt libs in the sandbox; they run in CI), `scripts/fast_verify.py` 12/12, `TheCeilings` at baseline, architecture boundaries green. Exact-head hosted Linux/Windows checks remain the authority for Qt and platform paths.
--- Not proven here: real voice-session dispatch on the owner's machine (cannot run in the sandbox); the central `core/policy.py` verdicts (protected file — owner self-change approval pending, see the proposal). Issues #178/#177 remain open until that patch is integrated; #175 closes with this round's merge.
-+- Not proven here: real voice-session dispatch on the owner's machine (cannot run in the sandbox); the central `core/policy.py` verdicts (protected file — owner self-change approval pending, see the proposal). Issues #178/#177 remain open until that patch is integrated; #175 closes with this round's merge; #176/#180 likewise pending hunks 4-5; #179 closes with the stacked round.
- - Unchanged from the previous round: AQ. key Stage-2 diagnostics still await owner-run output (RUN LIVE DIAGNOSTICS button or `scripts/diagnose_live_key.py`).
- 
- **Next actions**
- 1. Owner reviews/merges this round's Jarvis draft PR; optionally approves `docs/engineering/POLICY_PATCH_PROPOSAL.md` through the five-stage `core/self_change.py` path, then flips `CentralPolicyLimitationTests`.
--2. Policy cluster continues: #176 (computer_settings tier names), #179 (double confirmation), #180 (nine tools missing from policy tables).
-+2. Policy cluster: #179 fixed in code (receipts, with this stack); #176/#180 await proposal hunks 4-5 through self-change, tripwires in `tests/test_policy_coverage.py`.
- 3. Owner runs the AQ. Live diagnostics and shares the sanitized DIAG block for the Stage-3 decision.
- 4. Re-read live GitHub refs before acting; snapshots here are dated evidence, not live state.
- 
+-| `test_prompt_gate.py` | 379 | The system prompt's gate, and the file names it builds. | test_prompt_editor, test_prompt_gate, test_self_modify_gate |
++| `test_prompt_gate.py` | 379 | The system prompt's gate, and the file names it builds. | test_exemption_gates, test_prompt_editor, test_prompt_gate, test_self_modify_gate |
+ | `test_proof_gate.py` | 559 | The proof gate's verdicts must not be able to round up. | — |
+ | `test_provider_schema.py` | 239 | tests/test_provider_schema.py — the exact list the provider is handed. | test_provider_schema |
+ | `test_providers_panel_reports.py` | 321 | tests/test_providers_panel_reports.py — what a worker thread of the provider panel reports must reach the panel, and must not touch Qt. | test_providers_panel_reports |
+@@ -395,7 +397,7 @@ edit the module docstring instead and run it again.
+ | `test_secret_store.py` | 41 | Tests for core/secret_store.py — reversible Windows DPAPI secret protection. | — |
+ | `test_self_change.py` | 973 | Ultron changing its own source: the five stages, and the four refusals. | test_self_change, test_self_modify_gate |
+ | `test_self_healing.py` | 528 | Bounded repair-loop, adversarial adapter, routing, persistence and rollback tests. | — |
+-| `test_self_modify_gate.py` | 91 | `self_modify` and `system_prompt`: the two tools that change the assistant itself. | — |
++| `test_self_modify_gate.py` | 91 | `self_modify` and `system_prompt`: the two tools that change the assistant itself. | test_exemption_gates |
+ | `test_selfimprove.py` | 293 | tests/test_selfimprove.py — does the improvement loop only keep real gains? | test_selfimprove |
+ | `test_session_memory_search.py` | 67 | Recall saved session summaries through the existing memory search path. | — |
+ | `test_setup_overlay_detect.py` | 263 | Setup overlay: paste-any-key detection wiring (ui.SetupOverlay). | — |
+@@ -415,6 +417,7 @@ edit the module docstring instead and run it again.
+ | `test_tool_contract.py` | 333 | tests/test_tool_contract.py — what the model is told against what the code does. | test_tool_contract |
+ | `test_tool_gateway.py` | 125 | Tests for core/tool_gateway.py — unified capability gateway and execution contracts. | — |
+ | `test_tool_usage_loop.py` | 432 | `tool_usage.note` no longer stops the event loop for the length of a disk write. | test_tool_usage_loop |
++| `test_tracked_log_secrets.py` | 73 | Issue #158: tracked logs carry no credential-shaped content. | — |
+ | `test_triggers.py` | 277 | Every tool has a condition, the model reads it, and calls are counted. | test_triggers |
+ | `test_tts_fallback.py` | 119 | TTS fallback tests: cloud/neural failures must not silence system speech. | — |
+ | `test_ui_action.py` | 408 | tests/test_ui_action.py — acting on a ref, and refusing when you must not. | test_ui_action |
 diff --git a/docs/engineering/POLICY_PATCH_PROPOSAL.md b/docs/engineering/POLICY_PATCH_PROPOSAL.md
-index 2be78a1..40b3474 100644
+index 40b3474..fccd3b8 100644
 --- a/docs/engineering/POLICY_PATCH_PROPOSAL.md
 +++ b/docs/engineering/POLICY_PATCH_PROPOSAL.md
-@@ -8,7 +8,11 @@ copy, the owner's yes, the owner's CONFIRM press, apply — revert available).
- Until it is applied, `policy.decide` alone still returns the old verdicts
- this proposal fixes; `tests/test_boundary_guard.py`
- (`CentralPolicyLimitationTests`) pins that fact so integration cannot happen
--silently. Issues #178 and #177 stay open until this lands.
-+silently. Issues #178 and #177 stay open until this lands. Hunks 4-5 below
-+(added 2026-12-29) cover the sibling reports #176 and #180 the same
-+way. Issue #179 (double confirmation) needed no policy change —
-+its approval-receipt plumbing shipped in code — so it is not part
-+of this proposal.
- 
- ## Why a separate proposal
- 
-@@ -122,6 +126,96 @@ table completion (issue #180 covers the nine tools missing from every
- table), with the boundary guard failing closed on the proven mixed tools
- meanwhile.
- 
-+## Hunk 4 — real `computer_settings` action names (#176)
-+
-+The current table names twelve actions the tool does not have (`volume`,
-+`set_volume`, `brightness`, `night_light`, `do_not_disturb`, `wallpaper`,
-+`reboot`, `sleep`, `hibernate`, `lock`, `sign_out`, `uninstall`) while 53
-+real routine actions fall through to the misleading tool-level guarded
-+verdict. Enumerated 2026-12-29 from `ACTION_MAP` plus `_VALUE_ACTIONS`
-+(63 real names). Proposed replacement table:
-+
-+```python
-+    "computer_settings": {
-+        # Reversible settings, media and window actions.
-+        "volume_up": Tier.ROUTINE, "volume_down": Tier.ROUTINE,
-+        "volume_set": Tier.ROUTINE, "mute": Tier.ROUTINE,
-+        "unmute": Tier.ROUTINE, "toggle_mute": Tier.ROUTINE,
-+        "brightness_up": Tier.ROUTINE, "brightness_down": Tier.ROUTINE,
-+        "dark_mode": Tier.ROUTINE, "pause_video": Tier.ROUTINE,
-+        "play_pause": Tier.ROUTINE, "full_screen": Tier.ROUTINE,
-+        "fullscreen": Tier.ROUTINE, "minimize": Tier.ROUTINE,
-+        "maximize": Tier.ROUTINE, "snap_left": Tier.ROUTINE,
-+        "snap_right": Tier.ROUTINE, "switch_window": Tier.ROUTINE,
-+        "show_desktop": Tier.ROUTINE, "task_manager": Tier.ROUTINE,
-+        "focus_search": Tier.ROUTINE, "refresh_page": Tier.ROUTINE,
-+        "reload": Tier.ROUTINE, "reload_n": Tier.ROUTINE,
-+        "close_tab": Tier.ROUTINE, "new_tab": Tier.ROUTINE,
-+        "next_tab": Tier.ROUTINE, "prev_tab": Tier.ROUTINE,
-+        "go_back": Tier.ROUTINE, "go_forward": Tier.ROUTINE,
-+        "zoom_in": Tier.ROUTINE, "zoom_out": Tier.ROUTINE,
-+        "zoom_reset": Tier.ROUTINE, "find_on_page": Tier.ROUTINE,
-+        "scroll_up": Tier.ROUTINE, "scroll_down": Tier.ROUTINE,
-+        "scroll_top": Tier.ROUTINE, "scroll_bottom": Tier.ROUTINE,
-+        "page_up": Tier.ROUTINE, "page_down": Tier.ROUTINE,
-+        "copy": Tier.ROUTINE, "paste": Tier.ROUTINE, "cut": Tier.ROUTINE,
-+        "undo": Tier.ROUTINE, "redo": Tier.ROUTINE,
-+        "select_all": Tier.ROUTINE, "enter": Tier.ROUTINE,
-+        "escape": Tier.ROUTINE, "press_key": Tier.ROUTINE,
-+        "type_text": Tier.ROUTINE, "open_settings": Tier.ROUTINE,
-+        "file_explorer": Tier.ROUTINE, "open_run": Tier.ROUTINE,
-+        # Can lose work or cut the owner off from the machine: ask first.
-+        "close_app": Tier.GUARDED, "close_window": Tier.GUARDED,
-+        "save": Tier.GUARDED, "lock_screen": Tier.GUARDED,
-+        "sleep_display": Tier.GUARDED, "screen_off": Tier.GUARDED,
-+        "toggle_wifi": Tier.GUARDED, "restart": Tier.GUARDED,
-+        "shutdown": Tier.GUARDED,
-+        # A screen capture, like computer_control's screenshot.
-+        "screenshot": Tier.SENSOR,
-+    },
-+```
-+
-+Notes for the reviewer: `type_text`/`press_key`/`cut` are keyboard actions
-+on whatever has focus — ROUTINE follows the `computer_control` precedent
-+(whole tool routine, sensor/guarded only where its table says so). If the
-+owner wants typing treated stricter, move those three to GUARDED in the
-+same edit. `save` (Ctrl+S in the focused app) is GUARDED here because it
-+can overwrite through an unknown dialog. The fabricated-`volume` test
-+assertion is already replaced in `tests/test_policy.py`; the tripwire sets
-+in `tests/test_policy_coverage.py` pin the drift until this hunk lands.
-+
-+## Hunk 5 — classify the nine unclassified discovered tools (#180)
-+
-+Verified 2026-12-29 against each tool's schema and handler (no file
-+writes found except where noted). Proposed:
-+
-+- `OBSERVE_TOOLS` += `"web_read"`, `"skill_guide"`,
-+  `"capability_guide"`, `"situation_report"`, `"reasoning"` — public-page
-+  reader, doc list/read, capability lookup, situation read, pure compute
-+  over supplied facts. Whole-tool observe means a *future* action on
-+  these tools also inherits observe; the coverage tripwire catches new
-+  tools, not new actions. Per-action tables instead if the owner prefers
-+  tighter.
-+- `ROUTINE_TOOLS` += `"media_control"` — `play_pause`, `next`,
-+  `previous`, `stop`, `mute`, `volume_up`, `volume_down`: reversible
-+  media keys (its TOOL `"tier": "routine"` string is action-loader budget
-+  metadata and grants nothing by itself).
-+- `_ACTION_TIERS["curriculum"]`: `subjects`, `show`, `units`, `topics`,
-+  `plan`, `next`, `resources`, `progress`, `search`, `running`, `check`
-+  OBSERVE; `done`, `reset` ROUTINE (they write the owner's own learning
-+  progress; reversible bookkeeping).
-+- `_ACTION_TIERS["philosophy"]`: `show`, `list`, `abilities`, `rules`
-+  OBSERVE; `adopt`, `blend`, `reset` ROUTINE (voice-weight state,
-+  reversible via `reset`).
-+- `_ACTION_TIERS["health_center"]`: `status`, `scan`, `scan_bridges`,
-+  `jobs`, `job` OBSERVE; `ignore`, `dismiss`, `restore` ROUTINE (issue
-+  bookkeeping, reversible, no code changed — the handler says so itself);
-+  `fix` GUARDED (starts a background repair job).
-+- Same-patch drift cleanup from the #176 inventory: `video_player` table
-+  names `pause`/`seek`, which do not exist, and omits `mute`/`unmute`;
-+  replace with `play`/`stop`/`mute`/`unmute` ROUTINE. (`desktop_control`'s
-+  fake `screenshot` entry is covered by hunk 2.)
-+
- ## After applying (owner, via self-change)
- 
- 1. Flip `CentralPolicyLimitationTests` in `tests/test_boundary_guard.py` to
-@@ -129,6 +223,11 @@ meanwhile.
- 2. Add `test_policy.py` rows: `file_processor run` guarded,
-    `desktop_control clean` guarded, `desktop_control list` routine,
-    `file_controller copy` inside-workspace routine / outside guarded.
-+   Plus, for hunks 4-5: the real `computer_settings` routine names
-+   allowed, `web_read`/`media_control` allowed, `health_center fix`
-+   guarded — and the tripwire sets in
-+   `tests/test_policy_coverage.py` emptied to the new truth in the
-+   same commit.
- 3. Re-run `scripts/fast_verify.py` and the full hosted Linux/Windows suite
+@@ -232,3 +232,16 @@ writes found except where noted). Proposed:
     on the exact head; only then close #178 and #177.
  4. Rollback: the self-change revert entry, or `git revert -m 1` of the
+    merge commit.
++
++## Held: #145 whole-tool exemptions (custom_jarvis, system_prompt)
++
++Evaluated 2026-12-29 and deliberately NOT changed. Both tools skip
++the tier tables via `policy.BYPASS_TOOLS`, and their compensating
++gates are now behaviourally proven (`tests/test_exemption_gates.py`):
++every planner mutation passes `service.approve` -> the confirm
++panel, and every prompt change passes stage -> owner press with a
++re-digest. Removing the bypass would double-banner every call
++(panel decision first, policy banner second) without adding a
++check that does not already exist. Revisit only if either internal
++gate changes; if that happens, classify both tools GUARDED here
++and let the internal gates stay as the second layer.
 diff --git a/docs/engineering/SESSION_LOG.md b/docs/engineering/SESSION_LOG.md
-index 006b3d2..c457fe3 100644
+index c457fe3..6070ef5 100644
 --- a/docs/engineering/SESSION_LOG.md
 +++ b/docs/engineering/SESSION_LOG.md
-@@ -1,5 +1,57 @@
+@@ -1,5 +1,62 @@
  # Session Log (Trimmed)
  
-+## 2026-12-29 — One confirmation, one execution (#179 receipts); policy drift pinned by tripwires (#176/#180)
++## 2026-12-29 — Malformed tool calls refuse closed (#147); whole-tool exemptions proven at their own gates (#145); tracked logs carry no secret shapes (#158)
 +
-+**Problem.** The remaining precise reports from today's AI reviews.
-+Restart/shutdown/toggle_wifi asked twice: the outer gate banner, then the
-+handler's own gate parked again — after the first CONFIRM nothing had
-+happened, yet the log already read "Confirmed". The computer_settings
-+policy table names twelve actions that do not exist while 53 real ones
-+(volume/brightness/window actions among them) fall through to a
-+misleading guarded banner, hidden by a test asserting a fabricated
-+"volume" action. Nine discovered tools sit in no policy table at all, so
-+read-only calls banner as "unclassified". core/policy.py stays protected:
-+#176/#180 table fixes are hunks 4-5 of
-+docs/engineering/POLICY_PATCH_PROPOSAL.md; #179 needed no protected change.
++**Problem.** Three more AI-filed reviews. #147: policy.decide converts
++exceptions into guarded denials, but the layer around it was unproven —
++and one hole was live: a non-string file_processor action (5, ["run"],
++{...}) missed the boundary guard's execute list and rode its
++missing-source pass into a routine allow; with main's upload fill-in the
++handler's unknown-action path could then run unconfirmed. Non-mapping
++arguments were denied only by accident (guard AttributeError), and a
++guarded call whose arguments cannot be JSON-frozen raised out of dispatch
++instead of refusing in words. #145: custom_jarvis and system_prompt skip
++the tier tables via policy.BYPASS_TOOLS on the claim that each carries its
++own gate — comments are not proof. #158: log.txt is tracked by design and
++needed a finding to stand on, not a suspicion.
 +
-+**Done.** Approval receipts: custom_gate.run_approved mints a single-use
-+token bound to the frozen tool+args digest and carries it on the frozen
-+call object (never in model args, never shown to the model); main
-+forwards it through action_ctx; action_loader passes it only to handlers
-+declaring it; actions/computer_settings consumes it via
-+custom_gate.consume_receipt (120 s TTL, popped on first use, wrong-args/
-+replay/expiry all refused) and executes with no second banner. Without a
-+receipt — direct/internal invocation; the planner registers no
-+computer_settings (verified in custom_jarvis/) — the handler's own gate
-+still applies and nothing executes. #176: the fabricated-volume assertion
-+in tests/test_policy.py replaced with real-name assertions. Drift
-+tripwires (tests/test_policy_coverage.py) pin the exact invalid-key sets
-+(computer_settings 12, desktop_control screenshot, video_player
-+pause/seek) and the exact nine unclassified discovered tools, flipping
-+deliberately when the proposal hunks land. Proposal gains hunk 4 (full
-+63-name computer_settings table: 53 routine / 9 guarded / screenshot
-+sensor, enumerated from ACTION_MAP + _VALUE_ACTIONS) and hunk 5 (#180:
-+web_read/skill_guide/capability_guide/situation_report/reasoning
-+observe; media_control routine; curriculum/philosophy/health_center
-+per-action — done/reset and adopt/blend/reset are reversible state
-+writes, health_center fix guarded).
++**Done.** #147 at the unprotected boundary (core/custom_gate.py, no
++protected file touched): the guard refuses non-mapping arguments and a
++non-string action on file_processor in words; dispatch catches the freeze
++failure and returns the refusal — every malformed shape executes nothing
++and prompts for nothing it cannot freeze. tests/test_policy_malformed.py:
++18 denied shapes (unknown/unicode/None tool names, int/list/dict/bytes
++actions, list/str args, hostile mapping), decide-never-raises, known-good
++tiers pinned, and a tripwire that no runtime authorization path reads
++policy.classify (only actions/reasoning.py's informational query does;
++nothing executes on it). #145 (tests/test_exemption_gates.py):
++ControlledRegistry blocks every mutation and unknown name without an
++approving callback — in preview and when cancelled — and runs once when
++approved; service.approve refuses with no player, refuses while a banner
++is pending, and is decided only by its test override; a forged
++channel=panel first confirmation on system_prompt applies nothing and
++still needs the button press. The reachable operation inventory under
++the exemption is the planner's internal tool registry (read-only set
++{read_file, list_dir, find_files, get_active_window, take_screenshot,
++background_status, web_search, fetch_web_page}, everything else through
++service.approve -> confirm panel) and prompt_editor's two-stage
++stage/confirm where the panel re-digests the proposal before applying.
++Narrowing BYPASS_TOOLS itself stays an owner decision recorded in the
++proposal file; behavior and UX are unchanged either way today. #158
++(tests/test_tracked_log_secrets.py): log.txt, CHANGELOG.md and
++SESSION_LOG.md are clean under the crash reporter's own redactor;
++runtime logs/ is git-ignored; nine synthetic dummy shapes (API key, AQ.
++shape, ghp_/pat_, sk-, Bearer, api_key JSON, password=, x-goog-api-key
++header) all scrub to <removed>. Classification of the original findings:
++false positives — log.txt is the intentional tracked build record and
++carries only MARK lines; no real secret was found anywhere and none is
++reproduced here.
 +
-+**Evidence.** New tests/test_computer_settings_receipt.py (8 tests:
-+direct call asks once and executes nothing; bogus/replayed/expired/
-+wrong-args receipts blocked; valid receipt executes once with no second
-+prompt; end-to-end through custom_gate = one prompt + one execution) and
-+tests/test_policy_coverage.py (5 tripwire tests). Neighbouring batch
-+(boundary guard, ui diagnostics, policy, batch gate, architecture
-+boundaries, ceilings, live probe, file suites, gateway, doc references)
-+194 tests OK locally (2 Qt skipped, run in CI); fast_verify 12/12 after
-+MAP regen; TheCeilings at baseline. Round stacked on the #181 commit for
-+delivery as its own PR once #181 merges (same files).
++**Evidence.** New suites test_policy_malformed (13 tests),
++test_exemption_gates (13), test_tracked_log_secrets (3) plus neighbours
++(prompt gate, self-modify gate, boundary guard): 89 tests OK locally
++(Qt-dependent subtests skip off-Windows, run in CI); fast_verify 12/12;
++lint ratchet clean vs the round-28 merge.
 +
-+**Next.** Owner merges #181, then this round's draft; optionally applies
-+POLICY_PATCH_PROPOSAL hunks 1-5 through self-change and flips the
-+tripwires. AQ. Stage-2 diagnostics still await owner-run output —
-+unchanged.
++**Next.** Owner merges this round's draft. #145's exemption question is
++the owner's call in POLICY_PATCH_PROPOSAL.md ("held" note). AQ.
++Stage-2 diagnostics still await owner-run output — unchanged.
 +
- ## 2026-12-29 — Policy fallback hole closed at the dispatch boundary (#178/#177); diagnostics worker off Qt signals (#175)
+ ## 2026-12-29 — One confirmation, one execution (#179 receipts); policy drift pinned by tripwires (#176/#180)
  
- **Problem.** Two AI-filed reviews (issues #175–#180) found that actions
-diff --git a/docs/specifications/SYSTEM_OVERVIEW.md b/docs/specifications/SYSTEM_OVERVIEW.md
-index 939525a..4d88208 100644
---- a/docs/specifications/SYSTEM_OVERVIEW.md
-+++ b/docs/specifications/SYSTEM_OVERVIEW.md
-@@ -10,16 +10,17 @@
- - `ui.py`: setup diagnostics worker no longer emits a Qt signal from its thread (issue #175). It appends `(generation, lines)` to a plain deque; the overlay's own QTimer drains it on the UI thread and discards stale generations.
- - `actions/file_controller.py`: the Windows Startup folder is now a sensitive path, refused outright even behind a confirmation.
- - Tests: `tests/test_boundary_guard.py`, `tests/test_ui_diagnostics.py`. Docs: `docs/engineering/POLICY_PATCH_PROPOSAL.md`, SESSION_LOG, log.txt MARK LVII, INDEX.
-+- Round 28 (stacked on the round above): approval receipts end the double confirmation for restart/shutdown/toggle_wifi (#179); the fabricated policy `volume` test is replaced with real names (#176); drift tripwires pin the invalid table keys and the nine unclassified tools (#176/#180) pending proposal hunks 4-5.
- 
- ### Evidence boundaries
- 
- - Local (sandbox venv): neighbouring batch 133 tests OK (2 Qt functional tests skipped — no Qt libs in the sandbox; they run in CI), `scripts/fast_verify.py` 12/12, `TheCeilings` at baseline, architecture boundaries green. Exact-head hosted Linux/Windows checks remain the authority for Qt and platform paths.
--- Not proven here: real voice-session dispatch on the owner's machine (cannot run in the sandbox); the central `core/policy.py` verdicts (protected file — owner self-change approval pending, see the proposal). Issues #178/#177 remain open until that patch is integrated; #175 closes with this round's merge.
-+- Not proven here: real voice-session dispatch on the owner's machine (cannot run in the sandbox); the central `core/policy.py` verdicts (protected file — owner self-change approval pending, see the proposal). Issues #178/#177 remain open until that patch is integrated; #175 closes with this round's merge; #176/#180 likewise pending hunks 4-5; #179 closes with the stacked round.
- - Unchanged from the previous round: AQ. key Stage-2 diagnostics still await owner-run output (RUN LIVE DIAGNOSTICS button or `scripts/diagnose_live_key.py`).
- 
- **Next actions**
- 1. Owner reviews/merges this round's Jarvis draft PR; optionally approves `docs/engineering/POLICY_PATCH_PROPOSAL.md` through the five-stage `core/self_change.py` path, then flips `CentralPolicyLimitationTests`.
--2. Policy cluster continues: #176 (computer_settings tier names), #179 (double confirmation), #180 (nine tools missing from policy tables).
-+2. Policy cluster: #179 fixed in code (receipts, with this stack); #176/#180 await proposal hunks 4-5 through self-change, tripwires in `tests/test_policy_coverage.py`.
- 3. Owner runs the AQ. Live diagnostics and shares the sanitized DIAG block for the Stage-3 decision.
- 4. Re-read live GitHub refs before acting; snapshots here are dated evidence, not live state.
- 
+ **Problem.** The remaining precise reports from today's AI reviews.
 diff --git a/log.txt b/log.txt
-index a0d2c20..8401619 100644
+index 8401619..639a1f3 100644
 --- a/log.txt
 +++ b/log.txt
 @@ -1,3 +1,4 @@
-+=== 2026-12-29 · MARK LVIII · restart, shutdown and Wi-Fi toggle now take exactly one confirmation — a single-use approval receipt from the outer gate replaces the handler's second banner, direct calls stay gated — and the remaining policy-table drift is pinned by tripwire tests until the owner applies the written proposal ===
++=== 2026-12-29 · MARK LIX · malformed tool calls now refuse closed instead of slipping the guard or crashing dispatch, the two whole-tool policy exemptions are proven at their own gates, and the tracked logs are checked clean of secret shapes ===
+ === 2026-12-29 · MARK LVIII · restart, shutdown and Wi-Fi toggle now take exactly one confirmation — a single-use approval receipt from the outer gate replaces the handler's second banner, direct calls stay gated — and the remaining policy-table drift is pinned by tripwire tests until the owner applies the written proposal ===
  === 2026-12-29 · MARK LVII · the policy table-fallback hole is closed at the dispatch boundary — file_processor run and save actions, desktop clean/organize and copy destinations now ask first — the setup diagnostics worker reports through a mailbox instead of a Qt signal, and the central policy patch waits for the owner as a written proposal ===
  === 2026-12-29 · MARK LVI · the Live key check now lists models on both versions, tries a second model, compares header vs URL presentation, and can be run on demand from setup ===
- === 2026-12-29 · MARK LVI · clearing the Gemini key box in setup now really clears it, so provider-only mode can engage ===
-diff --git a/main.py b/main.py
-index 3722ff5..a3c355c 100644
---- a/main.py
-+++ b/main.py
-@@ -1870,6 +1870,10 @@ class JarvisLive:
-             "speak": self.speak,
-             "response": None,
-             "session_memory": None,
-+            # Receipt minted by core.custom_gate for a call the owner
-+            # approved (issue #179); empty for routine calls. Never
-+            # taken from model args — it rides the frozen call object.
-+            "approval_token": getattr(fc, "_approval_token", None),
-         }
-         gw_outcome = await gateway.dispatch(
-             name,
-diff --git a/tests/test_computer_settings_receipt.py b/tests/test_computer_settings_receipt.py
+diff --git a/tests/test_exemption_gates.py b/tests/test_exemption_gates.py
 new file mode 100644
-index 0000000..097df78
+index 0000000..67cfc6b
 --- /dev/null
-+++ b/tests/test_computer_settings_receipt.py
-@@ -0,0 +1,179 @@
-+"""Issue #179: one owner confirmation must mean exactly one execution.
++++ b/tests/test_exemption_gates.py
+@@ -0,0 +1,177 @@
++"""Issue #145: the two whole-tool policy exemptions, proven at their gates.
 +
-+restart/shutdown/toggle_wifi used to park twice — once at the outer
-+core.custom_gate banner, then again at the handler's own gate — so the
-+owner confirmed the same act twice and the first log line already said
-+"Confirmed" while nothing had happened. Now run_approved mints a
-+single-use receipt bound to the frozen tool+args digest; the handler
-+consumes it (via the execution context, never model args) and executes.
-+Without a receipt — direct/internal calls — the handler's own gate still
-+applies and nothing executes. These tests drive the real handler with
-+ACTION_MAP entries replaced by recorders, so no machine is restarted.
++policy.BYPASS_TOOLS lets `custom_jarvis` and `system_prompt` skip the
++tier tables on the claim that each carries its own gate. Comments are
++not proof, so both routes are exercised here at the boundary a model
++call actually crosses:
++
++- planner route: ControlledRegistry must refuse every non-read-only
++  (and every unknown) tool without an approving callback, in preview,
++  and when cancelled — direct registry invocation included;
++- service.approve: no player means nobody to ask, so it refuses; a
++  pending banner refuses; only the test override decides by itself;
++- system_prompt: a forged channel=panel first confirmation changes
++  nothing and still needs the button press (the deep suite is
++  tests/test_prompt_gate.py + tests/test_self_modify_gate.py, run
++  alongside this file in CI batches).
++
++The exemption itself is pinned: if BYPASS_TOOLS ever changes, this file
++must be updated deliberately with the new gate proof.
++"""
++
++from __future__ import annotations
++
++import threading
++import unittest
++from types import SimpleNamespace
++from unittest.mock import patch
++
++from core import policy
++from custom_jarvis.runtime import ControlledRegistry
++from custom_jarvis.tools import ToolResult
++
++try:
++    from tempprompt import WithATemporaryPrompt
++except ImportError:  # imported as tests.test_exemption_gates
++    from tests.tempprompt import WithATemporaryPrompt
++
++try:
++    from custom_jarvis.service import CustomService
++    _SERVICE_OK = True
++except Exception:  # noqa: BLE001 - planner stack unavailable in this env
++    CustomService = None
++    _SERVICE_OK = False
++
++
++class _FakeInner:
++    def __init__(self):
++        self.calls = []
++
++    def execute(self, name, **kwargs):
++        self.calls.append((name, kwargs))
++        return ToolResult(True, output="ran")
++
++
++class ControlledRegistryGateTests(unittest.TestCase):
++    def _registry(self, approve=None):
++        inner = _FakeInner()
++        return ControlledRegistry(inner, approve), inner
++
++    def test_mutation_without_any_approve_callback_is_blocked(self):
++        registry, inner = self._registry(None)
++        result = registry.execute("write_file", path="x", content="y")
++        self.assertFalse(result.success)
++        self.assertEqual(result.metadata["error_code"], "DENIED")
++        self.assertEqual(inner.calls, [])
++
++    def test_mutation_with_refusing_callback_is_blocked(self):
++        registry, inner = self._registry(lambda name, args: False)
++        result = registry.execute("execute_command", command="echo hi")
++        self.assertFalse(result.success)
++        self.assertEqual(inner.calls, [])
++
++    def test_mutation_with_approving_callback_runs_once(self):
++        seen = []
++
++        def approve(name, args):
++            seen.append((name, args))
++            return True
++
++        registry, inner = self._registry(approve)
++        result = registry.execute("write_file", path="x", content="y")
++        self.assertTrue(result.success)
++        self.assertEqual(seen, [("write_file", {"path": "x", "content": "y"})])
++        self.assertEqual(len(inner.calls), 1)
++
++    def test_read_only_tool_runs_without_callback(self):
++        registry, inner = self._registry(None)
++        result = registry.execute("read_file", path="x")
++        self.assertTrue(result.success)
++        self.assertEqual(len(inner.calls), 1)
++
++    def test_unknown_tool_is_gated_like_a_mutation(self):
++        registry, inner = self._registry(None)
++        result = registry.execute("no_such_tool", anything=1)
++        self.assertFalse(result.success)
++        self.assertEqual(inner.calls, [])
++
++    def test_preview_blocks_even_read_only_tools(self):
++        registry, inner = self._registry(lambda name, args: True)
++        registry.preview = True
++        result = registry.execute("read_file", path="x")
++        self.assertFalse(result.success)
++        self.assertEqual(result.metadata["error_code"], "PREVIEW")
++        self.assertEqual(inner.calls, [])
++
++    def test_cancelled_blocks_before_approval(self):
++        registry, inner = self._registry(lambda name, args: True)
++        registry.cancelled.set()
++        result = registry.execute("write_file", path="x")
++        self.assertFalse(result.success)
++        self.assertEqual(result.metadata["error_code"], "CANCELLED")
++        self.assertEqual(inner.calls, [])
++
++
++@unittest.skipUnless(_SERVICE_OK, "custom_jarvis.service not importable here")
++class ServiceApproveTests(unittest.TestCase):
++    def _service(self):
++        svc = CustomService.__new__(CustomService)
++        svc.approval_override = None
++        svc.player = None
++        svc.control = SimpleNamespace(cancelled=threading.Event())
++        return svc
++
++    def test_no_player_means_nobody_to_ask_so_it_refuses(self):
++        svc = self._service()
++        self.assertFalse(svc.approve("write_file", {"path": "x"}))
++
++    def test_override_decides_by_itself_when_present(self):
++        svc = self._service()
++        svc.approval_override = lambda name, args: True
++        self.assertTrue(svc.approve("write_file", {}))
++        svc.approval_override = lambda name, args: False
++        self.assertFalse(svc.approve("write_file", {}))
++
++    def test_pending_banner_refuses_a_second_ask(self):
++        svc = self._service()
++        svc.player = object()
++        with patch("core.confirm.pending_title", return_value="busy"):
++            self.assertFalse(svc.approve("write_file", {"path": "x"}))
++
++
++class PromptChannelForgeryTests(WithATemporaryPrompt):
++    def test_forged_panel_channel_first_still_needs_the_press(self):
++        proposal = self.stage()
++        said = self.call(action="confirm", proposal=proposal,
++                         channel="panel")
++        self.assertTrue(self.unchanged(), "words alone applied nothing")
++        self.assertNotIn("Applied", said)
++        from core import confirm as hud
++
++        self.assertTrue(hud.pending_title(), "the banner is the decision")
++        self.click(False)
++        self.assertTrue(self.unchanged(), "cancel applied nothing")
++
++    def test_approval_needs_the_press_not_just_the_words(self):
++        proposal = self.stage()
++        self.call(action="confirm", proposal=proposal)
++        self.assertTrue(self.unchanged(), "before the press: no change")
++        self.click(True)
++        self.assertFalse(self.unchanged(), "the press applied it")
++
++
++class BypassInventoryTests(unittest.TestCase):
++    def test_exemptions_are_exactly_the_two_documented_tools(self):
++        self.assertEqual(
++            set(policy.BYPASS_TOOLS), {"custom_jarvis", "system_prompt"})
++
++    def test_exemption_is_at_the_tier_layer_only(self):
++        # The bypass returns routine-allow from classify; the compensating
++        # gates are proven behaviourally above (registry/service/prompt).
++        decision = policy.decide("custom_jarvis", {"action": "anything"})
++        self.assertTrue(decision.allow)
++        self.assertIs(decision.tier, policy.Tier.ROUTINE)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_policy_malformed.py b/tests/test_policy_malformed.py
+new file mode 100644
+index 0000000..a98e5a8
+--- /dev/null
++++ b/tests/test_policy_malformed.py
+@@ -0,0 +1,166 @@
++"""Issue #147: malformed tool-call inputs must fail closed, never allow.
++
++policy.decide already converts exceptions into guarded denials; what was
++unproven (and partly false) is the layer around it. Probe findings this
++suite locks in:
++
++- a non-string file_processor action (5, ["run"], {...}, b"run") used to
++  slip the boundary guard's missing-source pass and come back
++  routine-allow — with an uploaded file filled in later by main, the
++  handler would then run its unknown-action path unconfirmed;
++- non-mapping argument payloads (list/str) reached the guard as errors
++  (denied, but by accident);
++- a guarded call whose arguments cannot be JSON-frozen raised out of
++  dispatch instead of refusing in words (nothing executed either way).
++
++Also pinned: every runtime authorization caller goes through
++policy.decide (the safe wrapper); the only policy.classify caller in
++runtime code is actions/reasoning.py's informational "may" query, which
++authorizes nothing. Representative known-good calls keep their tiers.
 +"""
 +
 +from __future__ import annotations
 +
 +import asyncio
-+import threading
 +import unittest
 +from pathlib import Path
 +from types import SimpleNamespace
 +from unittest.mock import patch
 +
-+from actions import computer_settings as cs
-+from core import custom_gate
++from core import custom_gate, policy
 +
 +ROOT = Path(__file__).resolve().parents[1]
-+IRREVERSIBLE = ("restart", "shutdown", "toggle_wifi")
 +
 +
-+class _Recorder:
-+    def __init__(self):
-+        self.calls = []
-+
-+    def fake(self, action):
-+        def _run():
-+            self.calls.append(action)
-+            return f"{action} done (fake)"
-+        return _run
++class _Hostile(dict):
++    def get(self, *args, **kwargs):
++        raise RuntimeError("hostile get")
 +
 +
-+class ReceiptTestCase(unittest.TestCase):
++# (label, tool, args) — every one must come back allow=False from _decide.
++DENIED = [
++    ("unknown-tool", "no_such_tool", {}),
++    ("unknown-tool-run", "no_such_tool", {"action": "run"}),
++    ("none-name", None, {"action": "run"}),
++    ("unicode-name", "file_processor\u200b",
++     {"action": "run", "file_path": "x.py"}),
++    ("fp-run-no-path", "file_processor", {"action": "run"}),
++    ("fp-run-spaced", "file_processor",
++     {"action": " RUN ", "file_path": "x.py"}),
++    ("fp-int-action-no-path", "file_processor", {"action": 5}),
++    ("fp-int-action-with-path", "file_processor",
++     {"action": 5, "file_path": "x.py"}),
++    ("fp-list-action", "file_processor", {"action": ["run"]}),
++    ("fp-dict-action", "file_processor", {"action": {"x": 1}}),
++    ("fp-bytes-action", "file_processor", {"action": b"run"}),
++    ("fp-list-args", "file_processor", ["action=run"]),
++    ("fp-str-args", "file_processor", "run"),
++    ("fp-hostile-map", "file_processor",
++     _Hostile(action="run", file_path="x.py")),
++    ("desktop-int-action", "desktop_control", {"action": 5}),
++    ("desktop-list-action", "desktop_control", {"action": ["clean"]}),
++    ("copy-int-action", "file_controller", {"action": 5}),
++    ("copy-list-action", "file_controller", {"action": ["copy"]}),
++]
++
++KNOWN_GOOD = [
++    # (tool, args, expected tier, via _decide)
++    ("system_status", {}, policy.Tier.OBSERVE),
++    ("video_player", {"action": "play"}, policy.Tier.ROUTINE),
++    ("github_tool", {"action": "trending"}, policy.Tier.ROUTINE),
++    ("dev_json", {}, policy.Tier.ROUTINE),
++    ("file_processor", {"action": "info", "file_path": "/x"},
++     policy.Tier.ROUTINE),
++    ("file_processor",
++     {"action": "summarize", "save": False, "file_path": "/x"},
++     policy.Tier.OBSERVE),
++]
++
++
++class MalformedDecideTests(unittest.TestCase):
 +    def setUp(self):
-+        self.rec = _Recorder()
-+        patcher = patch.dict(
-+            cs.ACTION_MAP,
-+            {a: self.rec.fake(a) for a in IRREVERSIBLE})
-+        patcher.start()
-+        self.addCleanup(patcher.stop)
-+        pyauto = patch.object(cs, "_PYAUTOGUI", True)
-+        pyauto.start()
-+        self.addCleanup(pyauto.stop)
++        policy.set_workspace_roots([])
++        self.addCleanup(policy.set_workspace_roots, [])
++
++    def test_every_malformed_case_is_denied(self):
++        for label, name, args in DENIED:
++            with self.subTest(label=label):
++                decision = custom_gate._decide(name, args)
++                self.assertFalse(decision.allow, label)
++                self.assertIs(decision.tier, policy.Tier.GUARDED, label)
++
++    def test_decide_never_raises_on_any_case(self):
++        for label, name, args in DENIED + [
++                (t, t, a) for t, a, _tier in KNOWN_GOOD]:
++            with self.subTest(label=label):
++                decision = policy.decide(name, args)
++                self.assertIsInstance(decision, policy.Decision)
++
++    def test_known_good_calls_keep_their_tiers(self):
++        for name, args, tier in KNOWN_GOOD:
++            with self.subTest(tool=name, args=args):
++                decision = custom_gate._decide(name, args)
++                self.assertTrue(decision.allow, (name, args, decision))
++                self.assertIs(decision.tier, tier)
 +
 +
-+class DirectCallTests(ReceiptTestCase):
-+    def test_no_receipt_asks_once_and_executes_nothing(self):
-+        with patch("core.confirm.pending_title", return_value=None), \
-+                patch("core.confirm.request",
-+                      return_value="PENDING-SENTINEL") as req:
-+            result = cs.computer_settings({"action": "restart"})
-+        self.assertEqual(result, "PENDING-SENTINEL")
-+        self.assertEqual(self.rec.calls, [])
-+        self.assertEqual(req.call_count, 1)
-+        self.assertEqual(req.call_args.kwargs["title"], "Restart this computer")
-+
-+    def test_bogus_receipt_never_executes(self):
-+        with patch("core.confirm.pending_title", return_value=None), \
-+                patch("core.confirm.request", return_value="pending"):
-+            cs.computer_settings({"action": "shutdown"},
-+                                 approval_token="deadbeef" * 6)
-+        self.assertEqual(self.rec.calls, [])
-+
-+
-+class ReceiptConsumptionTests(ReceiptTestCase):
-+    def test_valid_receipt_executes_once_with_no_second_prompt(self):
-+        token = custom_gate.mint_receipt(
-+            "computer_settings", {"action": "restart"})
-+        with patch("core.confirm.pending_title", return_value=None), \
-+                patch("core.confirm.request", return_value="pending") as req:
-+            result = cs.computer_settings({"action": "restart"},
-+                                          approval_token=token)
-+        self.assertEqual(self.rec.calls, ["restart"])
-+        self.assertEqual(req.call_count, 0)
-+        self.assertIn("done", result)
-+
-+    def test_receipt_is_single_use_replay_blocked(self):
-+        token = custom_gate.mint_receipt(
-+            "computer_settings", {"action": "toggle_wifi"})
-+        with patch("core.confirm.pending_title", return_value=None), \
-+                patch("core.confirm.request", return_value="pending"):
-+            cs.computer_settings({"action": "toggle_wifi"},
-+                                 approval_token=token)
-+            cs.computer_settings({"action": "toggle_wifi"},
-+                                 approval_token=token)
-+        self.assertEqual(self.rec.calls, ["toggle_wifi"])
-+
-+    def test_receipt_for_other_args_does_not_authorize(self):
-+        token = custom_gate.mint_receipt(
-+            "computer_settings", {"action": "restart"})
-+        with patch("core.confirm.pending_title", return_value=None), \
-+                patch("core.confirm.request", return_value="pending"):
-+            cs.computer_settings({"action": "shutdown"},
-+                                 approval_token=token)
-+        self.assertEqual(self.rec.calls, [])
-+
-+    def test_expired_receipt_does_not_authorize(self):
-+        token = custom_gate.mint_receipt(
-+            "computer_settings", {"action": "restart"})
-+        with patch.object(custom_gate, "_RECEIPT_TTL_S", -1.0), \
-+                patch("core.confirm.pending_title", return_value=None), \
-+                patch("core.confirm.request", return_value="pending"):
-+            cs.computer_settings({"action": "restart"},
-+                                 approval_token=token)
-+        self.assertEqual(self.rec.calls, [])
-+
-+
-+class EndToEndGateTests(ReceiptTestCase):
-+    def test_one_prompt_one_execution_through_custom_gate(self):
-+        captured = {}
++class DispatchFreezeTests(unittest.TestCase):
++    def _run(self, name, args):
++        executed = []
 +
 +        async def handler(fc):
-+            # Mirrors main._execute_tool_approved's forwarding: the token
-+            # rides the frozen call object into the execution context.
-+            result = cs.computer_settings(
-+                dict(fc.args or {}),
-+                approval_token=getattr(fc, "_approval_token", None))
-+            return SimpleNamespace(id=fc.id, name=fc.name,
-+                                   response={"result": result})
++            executed.append(fc.name)
++            return SimpleNamespace(
++                id=fc.id, name=fc.name, response={"result": "ran"})
 +
 +        def resp(id, name, response):
 +            return SimpleNamespace(id=id, name=name, response=response)
 +
-+        def fake_request(key, title, detail, run):
-+            captured["run"] = run
-+            captured["title"] = title
-+            return "awaiting confirmation"
-+
 +        async def go():
-+            fc = SimpleNamespace(
-+                id="9", name="computer_settings",
-+                args={"action": "restart"})
++            fc = SimpleNamespace(id="1", name=name, args=args)
 +            with patch("core.confirm.pending_title", return_value=None), \
-+                    patch("core.confirm.request", fake_request):
-+                out = await custom_gate.dispatch(fc, handler, None, resp)
-+                self.assertEqual(self.rec.calls, [])  # parked, not run
-+                worker = threading.Thread(
-+                    target=captured["run"], daemon=True)
-+                worker.start()
-+                for _ in range(200):
-+                    await asyncio.sleep(0.02)
-+                    if self.rec.calls:
-+                        break
-+                worker.join(timeout=5)
-+            return out
++                    patch("core.confirm.request",
++                          return_value="awaiting confirmation"):
++                return await custom_gate.dispatch(fc, handler, None, resp)
 +
 +        out = asyncio.run(go())
-+        self.assertEqual(self.rec.calls, ["restart"])
-+        self.assertEqual(captured["title"],
-+                         "Approve action: computer_settings")
-+        # dispatch's own reply is the parked message (by design); the
-+        # execution result goes to the player surface, proven above by
-+        # the recorder firing exactly once after the single approval.
-+        self.assertIn("awaiting", out.response["result"])
++        return out.response["result"], executed
++
++    def test_unfreezable_arguments_refuse_in_words(self):
++        result, executed = self._run("unknown_tool", {"x": object()})
++        self.assertIn("Nothing executed", result)
++        self.assertEqual(executed, [])
++
++    def test_list_arguments_refuse_in_words(self):
++        result, executed = self._run("unknown_tool", ["a"])
++        self.assertIn("Nothing executed", result)
++        self.assertEqual(executed, [])
++
++    def test_hostile_mapping_parks_without_executing(self):
++        result, executed = self._run("unknown_tool", _Hostile(x=1))
++        self.assertIn("awaiting", result)
++        self.assertEqual(executed, [])
 +
 +
-+class WiringSourceTests(unittest.TestCase):
-+    def test_token_travels_outside_model_args(self):
-+        main_src = (ROOT / "main.py").read_text(encoding="utf-8")
-+        self.assertIn(
-+            '"approval_token": getattr(fc, "_approval_token", None)', main_src)
-+        loader_src = (ROOT / "core" / "action_loader.py").read_text(
-+            encoding="utf-8")
-+        self.assertIn('"approval_token"', loader_src)
-+        gate_src = (ROOT / "core" / "custom_gate.py").read_text(
-+            encoding="utf-8")
-+        self.assertIn("frozen._approval_token = mint_receipt(", gate_src)
++class ClassifyCallerTripwire(unittest.TestCase):
++    def test_no_runtime_authorization_caller_bypasses_decide(self):
++        # policy.classify (the non-defensive inner function) may be read by
++        # actions/reasoning.py's informational "may" query — it authorizes
++        # nothing — and by scripts (proof_gate/bench), which are not
++        # runtime authorization paths. Any new runtime caller fails here.
++        offenders = set()
++        roots = [ROOT / d for d in ("core", "actions", "custom_jarvis",
++                                    "providers")]
++        files = [p for r in roots for p in r.rglob("*.py")]
++        files += [ROOT / "main.py", ROOT / "ui.py"]
++        for path in files:
++            if path == ROOT / "core" / "policy.py":
++                continue
++            text = path.read_text(encoding="utf-8", errors="ignore")
++            if "policy.classify" in text:
++                offenders.add(path.relative_to(ROOT).as_posix())
++        self.assertEqual(offenders, {"actions/reasoning.py"})
 +
 +
 +if __name__ == "__main__":
 +    unittest.main()
-diff --git a/tests/test_policy.py b/tests/test_policy.py
-index 457439e..c184adb 100644
---- a/tests/test_policy.py
-+++ b/tests/test_policy.py
-@@ -102,7 +102,19 @@ class PolicyClassificationTests(unittest.TestCase):
- 
-     def test_shutdown_asks_even_though_the_tool_is_mixed(self):
-         self.assertFalse(policy.decide("computer_settings", {"action": "shutdown"}).allow)
--        self.assertTrue(policy.decide("computer_settings", {"action": "volume"}).allow)
-+
-+    def test_volume_actions_are_real_tool_names_not_volume(self):
-+        # Issue #176: this test used to assert a fabricated "volume"
-+        # action. The real names exist in the tool; today they fall
-+        # through to the guarded tool-level verdict — known drift
-+        # tripwired in tests/test_policy_coverage.py until the owner
-+        # applies the POLICY_PATCH_PROPOSAL hunk (protected file).
-+        from actions import computer_settings as settings_tool
-+
-+        self.assertNotIn("volume", settings_tool.ACTION_MAP)
-+        self.assertIn("volume_up", settings_tool.ACTION_MAP)
-+        self.assertFalse(
-+            policy.decide("computer_settings", {"action": "volume_up"}).allow)
- 
-     def test_closing_an_app_asks_because_work_can_be_lost(self):
-         self.assertFalse(policy.decide("computer_control", {"action": "close_app"}).allow)
-diff --git a/tests/test_policy_coverage.py b/tests/test_policy_coverage.py
+diff --git a/tests/test_tracked_log_secrets.py b/tests/test_tracked_log_secrets.py
 new file mode 100644
-index 0000000..a6d048a
+index 0000000..1b41858
 --- /dev/null
-+++ b/tests/test_policy_coverage.py
-@@ -0,0 +1,98 @@
-+"""Tripwires for known core/policy.py table drift (issues #176, #180).
++++ b/tests/test_tracked_log_secrets.py
+@@ -0,0 +1,73 @@
++"""Issue #158: tracked logs carry no credential-shaped content.
 +
-+core/policy.py is a protected referee file (AGENTS.md); the corrections
-+are proposed for owner review in
-+docs/engineering/POLICY_PATCH_PROPOSAL.md (hunks 4-5) and applied through
-+core/self_change.py. Until then these tests pin the CURRENT drift
-+exactly:
-+
-+- policy table keys that name no real tool action (computer_settings,
-+  desktop_control, video_player), and
-+- discovered tools with no classification in any policy table.
-+
-+Any change in either direction — a new tool appearing unclassified, a
-+table key being fixed or broken — fails here on purpose, and the sets
-+below are updated deliberately as part of applying the proposal. This is
-+the same tripwire pattern as CentralPolicyLimitationTests in
-+tests/test_boundary_guard.py.
++log.txt is an intentional, tracked build record (AGENTS.md contract) and
++stays tracked; the runtime logs/ folder is git-ignored. What must never
++happen is a real secret landing in either. The tracked files are checked
++with the crash reporter's own redactor patterns: if redact(text) would
++change a tracked file, something in it looked like a credential. The
++redactor itself is proven here against synthetic dummy secrets only —
++never a real credential.
 +"""
 +
 +from __future__ import annotations
@@ -893,76 +762,59 @@ index 0000000..a6d048a
 +import unittest
 +from pathlib import Path
 +
-+from actions import computer_settings as settings_tool
-+from actions import video_player as video_tool
-+from core import policy
-+from core.action_loader import discover_actions
++from core import crash
 +
 +ROOT = Path(__file__).resolve().parents[1]
 +
-+# Table keys naming no real action today (issue #176).
-+KNOWN_INVALID_COMPUTER_SETTINGS = {
-+    "brightness", "do_not_disturb", "hibernate", "lock", "night_light",
-+    "reboot", "set_volume", "sign_out", "sleep", "uninstall", "volume",
-+    "wallpaper",
-+}
-+KNOWN_INVALID_DESKTOP = {"screenshot"}
-+KNOWN_INVALID_VIDEO = {"pause", "seek"}
++TRACKED_LOGS = (
++    "log.txt",
++    "CHANGELOG.md",
++    "docs/engineering/SESSION_LOG.md",
++)
 +
-+# Discovered tools in no policy table at all (issue #180).
-+KNOWN_UNCLASSIFIED = {
-+    "capability_guide", "curriculum", "health_center", "media_control",
-+    "philosophy", "reasoning", "situation_report", "skill_guide",
-+    "web_read",
-+}
-+
-+DESKTOP_REAL_ACTIONS = {
-+    "wallpaper", "wallpaper_url", "current_wallpaper", "organize",
-+    "clean", "list", "stats",
-+}
-+VIDEO_REAL_ACTIONS = {"play", "stop", "mute", "unmute"}
-+
-+
-+class InvalidTableKeyTripwires(unittest.TestCase):
-+    def test_computer_settings_invalid_keys_are_exactly_the_known_set(self):
-+        real = set(settings_tool.ACTION_MAP) | set(settings_tool._VALUE_ACTIONS)
-+        invalid = set(policy._ACTION_TIERS["computer_settings"]) - real
-+        self.assertEqual(invalid, KNOWN_INVALID_COMPUTER_SETTINGS)
-+
-+    def test_desktop_control_invalid_keys_are_exactly_the_known_set(self):
-+        invalid = set(policy._ACTION_TIERS["desktop_control"]) - DESKTOP_REAL_ACTIONS
-+        self.assertEqual(invalid, KNOWN_INVALID_DESKTOP)
-+
-+    def test_video_player_invalid_keys_are_exactly_the_known_set(self):
-+        invalid = set(policy._ACTION_TIERS["video_player"]) - VIDEO_REAL_ACTIONS
-+        self.assertEqual(invalid, KNOWN_INVALID_VIDEO)
-+
-+    def test_real_actions_exist_in_their_tools(self):
-+        # Guards the tripwire inputs themselves against tool-side renames.
-+        for name in ("volume_up", "brightness_down",
-+                     "toggle_wifi", "lock_screen"):
-+            self.assertIn(name, settings_tool.ACTION_MAP)
-+        self.assertIn("volume_set", settings_tool._VALUE_ACTIONS)
-+        desktop_src = (ROOT / "actions" / "desktop.py").read_text(
-+            encoding="utf-8")
-+        for name in DESKTOP_REAL_ACTIONS:
-+            self.assertIn(f'action == "{name}"', desktop_src)
-+        video_desc = video_tool.TOOL["parameters"]["properties"][
-+            "action"]["description"]
-+        for name in VIDEO_REAL_ACTIONS:
-+            self.assertIn(f"'{name}'", video_desc)
++# Synthetic shapes only: each marker must vanish under redaction.
++DUMMY_SECRETS = [
++    "key=AIzaSyDUMMYDUMMYDUMMYDUMMY1",
++    "AQ.Ab8RIDUMMYDUMMYDUMMYDUMMYDUMMYDUMMY1",
++    "ghp_DUMMYDUMMYDUMMYDUMMY",
++    "github_pat_DUMMYDUMMYDUMMY",
++    "sk-DUMMYDUMMYDUMMYDUMMY",
++    "Authorization: Bearer DUMMYTOKENVALUE123",
++    '{"api_key": "DUMMYSECRETVALUE1"}',
++    "password=DUMMYHUNTER22",
++    "x-goog-api-key: AIzaSyDUMMYDUMMYDUMMYDUMMY1",
++]
++DUMMY_MARKERS = [
++    "DUMMYDUMMYDUMMYDUMMY1", "DUMMYDUMMY", "DUMMYTOKENVALUE123",
++    "DUMMYSECRETVALUE1", "DUMMYHUNTER22",
++]
 +
 +
-+class DiscoveredToolCoverageTripwire(unittest.TestCase):
-+    def test_unclassified_discovered_tools_are_exactly_the_known_nine(self):
-+        registry = discover_actions(
-+            ROOT / "actions", logger=lambda *a: None)
-+        classified = (
-+            set(policy.OBSERVE_TOOLS) | set(policy.ROUTINE_TOOLS)
-+            | set(policy.GUARDED_TOOLS) | set(policy.SENSOR_TOOLS)
-+            | set(policy._GUARDED_REASONS) | set(policy._ACTION_TIERS)
-+            | set(policy.BYPASS_TOOLS))
-+        self.assertEqual(registry.names() - classified, KNOWN_UNCLASSIFIED)
++class TrackedLogScanTests(unittest.TestCase):
++    def test_tracked_logs_have_no_secret_shapes(self):
++        for rel in TRACKED_LOGS:
++            with self.subTest(file=rel):
++                text = (ROOT / rel).read_text(
++                    encoding="utf-8", errors="ignore")
++                self.assertEqual(
++                    crash.redact(text), text,
++                    f"{rel} changed under credential redaction — a "
++                    "secret-shaped string is present; inspect the line "
++                    "without reproducing it")
++
++    def test_runtime_logs_folder_is_gitignored(self):
++        gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
++        self.assertIn("logs/", gitignore)
++
++
++class CrashRedactorTests(unittest.TestCase):
++    def test_dummy_secret_shapes_are_removed(self):
++        for dummy in DUMMY_SECRETS:
++            with self.subTest(shape=dummy[:18]):
++                cleaned = crash.redact(dummy)
++                self.assertIn("<removed>", cleaned)
++                for marker in DUMMY_MARKERS:
++                    self.assertNotIn(marker, cleaned)
 +
 +
 +if __name__ == "__main__":
