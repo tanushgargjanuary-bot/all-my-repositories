@@ -8,7 +8,6 @@ Read-side queries at a past transaction T read `belief_audit` (the newer of the 
 readings in P1's PATH A / PATH B split), because `beliefs` has already forgotten what
 each row looked like before its retirement UPDATE.
 """
-import sqlite3
 
 AUDIT_FIELDS = ("proposition_hash", "state", "confidence", "valid_from", "valid_to",
                 "tx_from", "tx_to", "decay_rate", "bald_pending_ns", "source_event_id")
@@ -23,13 +22,6 @@ def current(conn, query_intent="CURRENT"):
                " ('ACTIVE','SUPERSEDED','EXPIRED','ARCHIVED')"
                " ORDER BY proposition_hash, tx_from DESC")
     return conn.execute(sql).fetchall()
-
-
-def by_proposition(conn, proposition_hash):
-    """Resurrection path: a CURRENT query naming a proposition sees SUPERSEDED rows too."""
-    return conn.execute(
-        "SELECT * FROM beliefs WHERE proposition_hash=? ORDER BY tx_from",
-        (proposition_hash,)).fetchall()
 
 
 def as_of(conn, tx):

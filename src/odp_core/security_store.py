@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ._db import connect_store
 from .models import AUTOMATIC_ACTIONS, OWNER_RESERVED_ACTIONS
 
 
@@ -66,14 +67,7 @@ class SecurityStore:
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=10, isolation_level=None)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute("PRAGMA busy_timeout=10000")
-        if self.path != ":memory:":
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA synchronous=FULL")
-        return conn
+        return connect_store(self.path)
 
     def _init_db(self) -> None:
         with closing(self._connect()) as db:

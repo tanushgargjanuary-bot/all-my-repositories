@@ -26,8 +26,19 @@ import uuid
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
 
+
+
+def make_fingerprint(*parts: object) -> str:
+    """Stable dedupe fingerprint: SHA-256 of the colon-joined parts, truncated.
+
+    Every meta-tool used to carry its own copy of this helper (with two
+    flavours: file+name and file+line+pattern). The recipes were identical,
+    so this one shared implementation produces exactly the same
+    fingerprints across runs as the copies did.
+    """
+    raw = ":".join(str(p) for p in parts).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:16]
 
 @dataclass
 class Finding:
@@ -52,8 +63,7 @@ class Finding:
 
     @classmethod
     def make_fingerprint(cls, file: str, line: int, pattern: str) -> str:
-        raw = f"{file}:{line}:{pattern}".encode("utf-8")
-        return hashlib.sha256(raw).hexdigest()[:16]
+        return make_fingerprint(file, line, pattern)
 
 
 @dataclass

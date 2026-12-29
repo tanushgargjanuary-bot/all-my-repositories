@@ -11,23 +11,19 @@ Output: perf_report.json + BENCHMARK_RESULTS.md
 
 from __future__ import annotations
 
-import ast
-import hashlib
-import json
 import os
 import re
 import statistics
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 from . import (
-    Report, Finding, AppliedChange, new_run_id,
-    atomic_write, sha256_file, ensure_dir,
-    MetaConfig, load_config, FileLock,
-    Policy, can_auto_patch, AuditLog, load_policy,
+    make_fingerprint,
+    Report, Finding, MetaConfig, load_config, FileLock,
+    Policy, AuditLog, load_policy,
 )
 
 
@@ -39,11 +35,6 @@ class BenchResult:
     after_ms: float
     improved: bool
     significant: bool
-
-
-def _fingerprint(file: str, line: int, pattern: str) -> str:
-    raw = f"{file}:{line}:{pattern}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
 
 
 def _is_significant(before: list[float], after: list[float]) -> bool:
@@ -90,7 +81,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
 
             # clone-in-loop (Python: .copy() or list() in loop)
             if "for" in stripped and (".copy()" in stripped or "list(" in stripped):
-                fp = _fingerprint(str(fpath), i, "clone_in_loop")
+                fp = make_fingerprint(str(fpath), i, "clone_in_loop")
                 report.findings.append(Finding(
                     file=str(fpath), line=i, column=1, tool=tool,
                     pattern="clone_in_loop", severity="medium",
@@ -101,7 +92,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
 
             # string concat in loop (+= with str)
             if "for" in stripped and "+=" in stripped and ("str" in stripped.lower() or "\"" in stripped or "'" in stripped):
-                fp = _fingerprint(str(fpath), i, "string_concat_loop")
+                fp = make_fingerprint(str(fpath), i, "string_concat_loop")
                 report.findings.append(Finding(
                     file=str(fpath), line=i, column=1, tool=tool,
                     pattern="string_concat_loop", severity="medium",
@@ -115,7 +106,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
                 # Check next few lines for blocking calls
                 for j in range(i, min(i + 10, len(lines))):
                     if re.search(r"time\.sleep\(|requests\.(get|post)|urllib", lines[j]):
-                        fp = _fingerprint(str(fpath), j + 1, "blocking_in_async")
+                        fp = make_fingerprint(str(fpath), j + 1, "blocking_in_async")
                         report.findings.append(Finding(
                             file=str(fpath), line=j + 1, column=1, tool=tool,
                             pattern="blocking_in_async", severity="high",
@@ -191,7 +182,6 @@ def verify(target: Path) -> bool:
 
 
 def main() -> int:
-    import argparse
 
     parser = __import__("argparse").ArgumentParser(
         description="Performance optimizer.")
@@ -208,7 +198,7 @@ def main() -> int:
 
     config = load_config()
     policy = load_policy()
-    audit = AuditLog(target)
+    _audit = AuditLog(target)
 
     lock_path = target / ".meta_tools" / "performance_optimizer.lock"
 
@@ -224,7 +214,7 @@ def main() -> int:
             print(f"\n📄 {args.report} | {report.one_line()}")
 
             if not args.dry_run:
-                result = fix(report, apply=True, config=config, policy=policy)
+                _result = fix(report, apply=True, config=config, policy=policy)
                 bench_path = Path(args.bench)
                 bench_path.parent.mkdir(parents=True, exist_ok=True)
                 bench_path.write_text("# Benchmark Results\n\nSee perf_report.json\n")

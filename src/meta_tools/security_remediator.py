@@ -28,21 +28,14 @@ Output: security_report.json + SECURITY_PATCH_LOG.md
 from __future__ import annotations
 
 import ast
-import hashlib
-import json
 import os
 import re
 import sys
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 from . import (
-    Report, Finding, AppliedChange, SkippedFinding, new_run_id,
-    Transaction, ChangeSet, rollback_run, rollback_last,
-    atomic_write, sha256_file, redact_value, ensure_dir,
-    MetaConfig, load_config, FileLock,
+    Report, Finding, AppliedChange, SkippedFinding, rollback_run, atomic_write, sha256_file, sha256_text, MetaConfig, load_config, FileLock,
     Policy, can_auto_patch, AuditLog, load_policy,
 )
 from ._core.transaction import TransactionStore
@@ -82,7 +75,7 @@ class PythonSecScanner(ast.NodeVisitor):
     ):
         line = getattr(node, "lineno", 0)
         col = getattr(node, "col_offset", 0)
-        context = self.lines[line - 1].strip()[:120] if 0 < line <= len(self.lines) else ""
+        _context = self.lines[line - 1].strip()[:120] if 0 < line <= len(self.lines) else ""
         fp = Finding.make_fingerprint(str(self.path), line, pattern)
         self.findings.append(Finding(
             file=str(self.path), line=line, column=col, tool=self.tool,
@@ -552,7 +545,6 @@ def verify(target: Path) -> bool:
 # ---------------------------------------------------------------------------
 
 def main() -> int:
-    import argparse
 
     parser = __import__("argparse").ArgumentParser(
         description="Security vulnerability scanner and auto-remediator.")

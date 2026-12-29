@@ -1,0 +1,131 @@
+name: Bundle Delivery
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: 'Bundle folder under registry/payloads/ in this repo (contains manifest.json + change.patch)'
+        required: true
+        type: string
+      dry_run:
+        type: boolean
+        default: true
+
+# The GITHUB_TOKEN stays read-only; delivery to the target repository is
+# performed with the fleet environment token (ODP_PORTFOLIO_TOKEN),
+# exactly like repo-lifecycle.yml and rollout-standards.yml. This
+# workflow only ever pushes a feature branch and opens a draft PR in
+# the target; merging remains a human action in the target repository.
+permissions:
+  contents: read
+
+jobs:
+  deliver:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: fleet
+    env:
+      GH_PAT: ${{ secrets.ODP_PORTFOLIO_TOKEN }}
+      BUNDLE_ID: ${{ inputs.bundle_id }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: Validate request and credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GH_PAT" || { echo "::error::Missing secret ODP_PORTFOLIO_TOKEN in environment fleet."; exit 1; }
+          if [[ ! "$BUNDLE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+            echo "::error::Invalid bundle_id: expected a plain folder name under registry/payloads/."
+            exit 1
+          fi
+      - name: Load and validate bundle manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GH_TOKEN="$GH_PAT"
+          gh auth setup-git
+          git clone --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" /tmp/hub
+          python3 - "$BUNDLE_ID" <<'PY'
+          import json
+          import pathlib
+          import re
+          import shlex
+          import sys
+
+          bundle = pathlib.Path("/tmp/hub/registry/payloads") / sys.argv[1]
+          manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+          target = manifest["target_repo"]
+          base = manifest["base_sha"]
+          prefix = manifest["branch_prefix"]
+          title = manifest["title"]
+          body = manifest.get("body", "")
+          if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", target):
+              raise SystemExit("manifest target_repo is not owner/repo")
+          if not re.fullmatch(r"[0-9a-f]{40}", base):
+              raise SystemExit("manifest base_sha is not a full commit SHA")
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", prefix) or ".." in prefix or prefix.endswith("/"):
+              raise SystemExit("manifest branch_prefix is not a safe branch prefix")
+          if not title or "\n" in title or len(title) > 120:
+              raise SystemExit("manifest title must be one line, max 120 chars")
+          patch = bundle / "change.patch"
+          if not patch.is_file() or patch.stat().st_size == 0:
+              raise SystemExit("bundle change.patch is missing or empty")
+          exports = {
+              "TARGET_REPO": target,
+              "BASE_SHA": base,
+              "BRANCH_PREFIX": prefix,
+              "TITLE": title,
+              "BODY": body,
+          }
+          pathlib.Path("/tmp/bundle.env").write_text(
+              "".join(f"{k}={shlex.quote(str(v))}\n" for k, v in exports.items()),
+              encoding="utf-8",
+          )
+          print(f"manifest ok: {target} @ {base[:7]} branch {prefix}")
+          PY
+      - name: Apply bundle to target, verify, and propose draft PR
+        shell: bash
+        run: |
+          set -euo pipefail
+          STAGE=load-env
+          trap 'echo "::error::bundle-delivery failed at stage=$STAGE"' ERR
+          set -a; . /tmp/bundle.env; set +a
+          STAGE=auth
+          export GH_TOKEN="$GH_PAT"
+          gh auth setup-git
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          STAGE=clone-target
+          git clone "https://github.com/$TARGET_REPO.git" /tmp/target
+          cd /tmp/target
+          STAGE=apply-check
+          git checkout "$BASE_SHA"
+          git apply --check "/tmp/hub/registry/payloads/$BUNDLE_ID/change.patch"
+          BRANCH="$BRANCH_PREFIX-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          STAGE=apply
+          git switch -c "$BRANCH"
+          git apply "/tmp/hub/registry/payloads/$BUNDLE_ID/change.patch"
+          STAGE=install-deps
+          if [ -f requirements.txt ]; then
+            python3 -m pip install -q -r requirements.txt
+          fi
+          STAGE=verify-fast
+          QT_QPA_PLATFORM=offscreen python3 scripts/fast_verify.py
+          STAGE=verify-tests
+          QT_QPA_PLATFORM=offscreen PYTHONPATH=.:python python3 -m unittest discover -s python/ultron_workers/tests -p 'test_*.py'
+          STAGE=verify-hunter
+          python3 tools/math_bug_hunter.py --scale quick
+          STAGE=push
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "DRY RUN complete. Would push $BRANCH to $TARGET_REPO and open a draft PR."
+            exit 0
+          fi
+          git add -A
+          git commit -m "$TITLE"
+          git push -u origin "$BRANCH"
+          EXISTING="$(gh pr list -R "$TARGET_REPO" --head "$BRANCH" --state open --json url --jq '.[0].url')"
+          if [ -n "$EXISTING" ]; then
+            echo "PR already open: $EXISTING"
+          else
+            gh pr create -R "$TARGET_REPO" --draft --head "$BRANCH" \
+              --title "$TITLE" --body "$BODY"
+          fi

@@ -11,20 +11,18 @@ Output: contract_changes.json + MIGRATION_GUIDE.md + contracts/ baseline files
 from __future__ import annotations
 
 import ast
-import hashlib
 import json
 import os
 import re
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 from . import (
-    Report, Finding, AppliedChange, new_run_id,
-    atomic_write, sha256_file, ensure_dir,
-    MetaConfig, load_config, FileLock,
-    Policy, can_auto_patch, AuditLog, load_policy,
+    make_fingerprint,
+    Report, Finding, atomic_write, MetaConfig, load_config, FileLock,
+    Policy, AuditLog, load_policy,
 )
 
 
@@ -36,11 +34,6 @@ class Signature:
     return_type: Optional[str]
     file: str
     line: int
-
-
-def _fingerprint(file: str, name: str) -> str:
-    raw = f"{file}:{name}".encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()[:16]
 
 
 def _extract_python_signatures(path: Path) -> list[Signature]:
@@ -176,7 +169,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
     current = {s.name: s for s in all_sigs}
     for name, old_sig in baseline.items():
         if name not in current:
-            fp = _fingerprint(old_sig.file, f"removed:{name}")
+            fp = make_fingerprint(old_sig.file, f"removed:{name}")
             report.findings.append(Finding(
                 file=old_sig.file, line=old_sig.line, column=1, tool=tool,
                 pattern="api_removed", severity="critical",
@@ -188,7 +181,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
         else:
             new_sig = current[name]
             if new_sig.params != old_sig.params:
-                fp = _fingerprint(new_sig.file, f"params_changed:{name}")
+                fp = make_fingerprint(new_sig.file, f"params_changed:{name}")
                 report.findings.append(Finding(
                     file=new_sig.file, line=new_sig.line, column=1, tool=tool,
                     pattern="api_params_changed", severity="high",
@@ -198,7 +191,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
                     review_required=True,
                 ))
             if new_sig.return_type != old_sig.return_type:
-                fp = _fingerprint(new_sig.file, f"return_changed:{name}")
+                fp = make_fingerprint(new_sig.file, f"return_changed:{name}")
                 report.findings.append(Finding(
                     file=new_sig.file, line=new_sig.line, column=1, tool=tool,
                     pattern="api_return_changed", severity="high",
@@ -211,7 +204,7 @@ def scan(target: Path, config: MetaConfig, policy: Policy) -> Report:
     # New APIs (info only)
     for name, new_sig in current.items():
         if name not in baseline:
-            fp = _fingerprint(new_sig.file, f"new_api:{name}")
+            fp = make_fingerprint(new_sig.file, f"new_api:{name}")
             report.findings.append(Finding(
                 file=new_sig.file, line=new_sig.line, column=1, tool=tool,
                 pattern="api_new", severity="info",
@@ -257,7 +250,6 @@ def verify(target: Path) -> bool:
 
 
 def main() -> int:
-    import argparse
 
     parser = __import__("argparse").ArgumentParser(
         description="API contract guardian.")
@@ -276,7 +268,7 @@ def main() -> int:
 
     config = load_config()
     policy = load_policy()
-    audit = AuditLog(target)
+    _audit = AuditLog(target)
 
     lock_path = target / ".meta_tools" / "api_contract.lock"
 

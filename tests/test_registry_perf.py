@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from odp_core.provider_contracts import ResourceObservation
-from odp_core.provider_registry import ProviderRegistry, SCHEMA_VERSION
+from odp_core.provider_registry import ProviderRegistry, SCHEMA_VERSION, RegistryError
 
 
 def observation(i: int, marker: str = "h0") -> ResourceObservation:
@@ -119,7 +119,7 @@ class ObservationDeduplicationTests(unittest.TestCase):
             registry.record_batch_atomic([observation(1)])
             clash = observation(2)
             object.__setattr__(clash, "canonical_uri", "https://github.com/o/r1")
-            with self.assertRaises(Exception):
+            with self.assertRaises(RegistryError):
                 registry.record_batch_atomic([clash])
 
 

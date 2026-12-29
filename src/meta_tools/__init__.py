@@ -25,9 +25,9 @@ Tools:
     cargo_check     -- Rust compiler error detection (E0308, E0277, E0599)
 """
 
-from ._core.report import Report, Finding, AppliedChange, SkippedFinding, new_run_id
+from ._core.report import Report, Finding, AppliedChange, SkippedFinding, new_run_id, make_fingerprint
 from ._core.transaction import Transaction, ChangeSet, rollback_run, rollback_last
-from ._core.fs_utils import atomic_write, sha256_file, redact_value, ensure_dir
+from ._core.fs_utils import atomic_write, sha256_file, sha256_text, redact_value, ensure_dir, iter_source_files
 from ._core.config import MetaConfig, load_config
 from ._core.lock import FileLock
 # cargo_check imports Policy from this package. Export the policy API first so
@@ -39,7 +39,8 @@ from .cargo_check import scan as cargo_check_scan
 __all__ = [
     "Report", "Finding", "AppliedChange", "SkippedFinding", "new_run_id",
     "Transaction", "ChangeSet", "rollback_run", "rollback_last",
-    "atomic_write", "sha256_file", "redact_value", "ensure_dir",
+    "atomic_write", "sha256_file", "sha256_text", "redact_value", "ensure_dir", "iter_source_files",
+    "make_fingerprint",
     "MetaConfig", "load_config", "FileLock",
     "cargo_check_scan",
     "Policy", "can_auto_patch", "AuditLog", "load_policy",

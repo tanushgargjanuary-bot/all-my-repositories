@@ -9,6 +9,66 @@
 - **Approval rule changed by the owner (2026-12-05).** Merge, deploy, permission
   and security-setting changes no longer need a fresh approval each time.
   **Deleting a repository still needs the owner.** See ADR 0009.
+- **Ultron work is now delivered to Ultron-Jarvis by the Hub's own robot
+  (2026-12-27).** The finished Ultron work travels through this Hub's
+  GitHub Actions delivery workflow into Ultron-Jarvis as a draft pull
+  request — no manual copying. Each draft's automatic checks caught a
+  few fixable problems (a stale index page, a complexity limit, a
+  timing issue in the learning ledger); every one was found, fixed,
+  re-checked on a clean copy, and sent again. The newest draft
+  (**#117 in Ultron-Jarvis**) now passes every check the work itself
+  can influence — both computer suites, the speed gate, everything.
+  **The owner's one remaining step is to open draft #117 in
+  Ultron-Jarvis, mark it ready, and press merge** (older drafts
+  #113–#116 can simply be closed). One check still shows red and
+  it is not caused by this work: a style-grading bot wants changes
+  the project deliberately does not make. (The Rust tests flip
+  between pass and fail on their own from round to round; they
+  passed this round.) Full record:
+  `docs/ULTRON_JARVIS_DELIVERY.md`, Iters 5–6.
+- **How the delivery works is now written down for good (2026-12-27).**
+  Everything learned the hard way — which robot may do what, the exact
+  order of steps, the traps in the other project's checks — lives in
+  `docs/REPO_WORKING_MODEL.md`, linked from the agent instructions, so
+  no future session has to rediscover it by trial and error.
+- **Ultron-Jarvis cleaned up and gathered into one draft (2026-12-27).**
+  You asked for the Ultron repo coherent and clean, almost no code
+  touched. Its document map now lists every guide, all broken links
+  are repaired, machine-local links are proper paths, the outdated
+  scan snapshot is regenerated, and historical prompts are filed
+  away properly. One harmless sentence in a report template was
+  corrected (it named a test file that no longer exists under that
+  name). Everything is gathered into the newest draft (**#117** in
+  Ultron-Jarvis), which passes all its real checks. Merging #117 is
+  the step left —
+  it brings both the new Ultron work and the cleanup in one go, and
+  drafts #113–#116 can then be closed. (My access still cannot press
+  merge there — tried again today and GitHub refused — so the
+  cleanup was built on top of #115's content instead.)
+- **The front page now matches the code (2026-12-27).** The Ultron
+  README claimed a voice engine and a provider this build does not
+  ship, and two of its copy-paste test commands failed as written.
+  All corrected and measured against the code; the newest delivery
+  draft carries the fix along with everything else.
+- **Ultron-Jarvis delivery merged; UI text brightened (2026-12-28).**
+  You merged draft #117 — the new Ultron work, the cleanup and the
+  README fix are now part of Ultron-Jarvis itself. And the dim,
+  hard-to-read small text is lifted: the faint labels measured with
+  a proper contrast formula and brightened (they now pass
+  comfortably in every colour theme at once), with the base text
+  size bumped from 9pt to 10pt. The change is one file and is in
+  draft #118 for your merge click: https://github.com/tanushgargjanuary-bot/Ultron-Jarvis/pull/118 (every check is green on it). To update your copy
+  afterwards: download the project ZIP again from GitHub's green
+  Code button, extract to a new folder, copy your
+  `config\api_keys.json` across, and run `run.ps1`.
+- **One-click update button + hover help.** The header now has an
+  UPDATE ULTRON button: hover it and it explains itself; click and it
+  checks GitHub, downloads a newer copy beside yours with your
+  keys/settings carried over, and offers to restart into it — your
+  current folder is never overwritten. Hovering the other buttons
+  explains them too. It's in the newest draft for your merge click
+  and doesn't clash with the readability one, so either merge order
+  works.
 - **Merges are still gated, not free.** A merge only happens through
   `tools/promote.py`: the repo must be in `registry/policy/merge.json`, a lease
   must be held, and all checks must pass. That list is **empty by default**, so
@@ -361,3 +421,56 @@ Both pass in the clean Linux clone.
 - The Hub retains its Python application and declarative/portfolio responsibilities. No application database, registry, task state, audit data, secrets or live queue was deleted.
 - This removal is confined to PR #57's review branch. The default branch has not been changed or merged.
 - Verification boundary: GitHub's changed-file list confirms the two CDP paths are deletions. The earlier PR CI run only performed YAML/TOML validation; it did not run the continuity checker or Hub Python tests. Those checks remain required on the corrected exact head.
+
+- 2026-12-26: testing-discipline rule added (AGENTS.md + AGENT_MISTAKE_LOG.md + NoEnvironmentDependentVerdictsTests): no environment-dependent verdicts - declare every test/runtime dependency, every skip names its missing capability, no unguarded optional imports. pyproject now declares PyYAML+jsonschema; ring-reader tests converted pytest->unittest.
+
+
+## 2026-12-25 — Whole-repository excess-code refactor (no features removed)
+
+- **Scope rule used:** remove only (a) code that nothing in the repository
+  references and (b) exact duplicates that can share one implementation.
+  Public library APIs with no internal caller were deliberately kept (they
+  may serve Jarvis/external consumers), as were the `registry/payloads` and
+  `registry/fetched` snapshots (archival copies, not Hub code).
+- **meta_tools:** the nine per-tool `_fingerprint` copies now use one shared
+  `make_fingerprint` in `_core/report.py` (outputs verified identical); the
+  three identical `_iter_files` copies now use `iter_source_files` from
+  `_core/fs_utils.py`. Never-constructed scaffolding removed: `FileHistory`,
+  `BugCandidate`, `_boundary_inputs`, `UpgradeStep`, `Mutant`, `_layer_rank`,
+  `is_text_file`, `read_text_safe`. The empty `_core/finding.py` re-export
+  shim and its import were removed.
+- **odp_core:** six stores' `_connect` boilerplate — whose pragmas had
+  drifted (orchestration silently ran without foreign-key enforcement) —
+  now delegates to one `connect_store` helper in the new `odp_core/_db.py`,
+  preserving each store's previous pragma behaviour exactly.
+- **debconvert:** the never-called `_safe_members` helper was removed;
+  extraction safety lives in `tools/analyze_deb.py`, which is what
+  debconvert actually calls.
+- **ultron_workers:** `echo.py` carried a byte-identical copy of
+  `RingWriter`; it now imports the one in `ultron_workers.base`
+  (`health_check.py` already did). Jarvis patch regenerated (35 files,
+  +4,383/−216 vs `1d49117`) because `echo.py` is in it.
+- **Prototypes:** seven never-referenced definitions and 14 unused imports
+  removed under `docs/prototypes`; every prototype file still compiles.
+  **Rust:** reference scan found no dead functions (apparent unused ones
+  are `#[test]` functions); no cargo toolchain exists in this sandbox, so
+  the crates were not recompiled here — unchanged either way.
+- **Verification (this commit):** Hub root 639 OK (skipped=7) and workers
+  238 OK (skipped=1) — identical counts to before the refactor; Jarvis
+  fresh clone: `fast_verify` PASS 12/12, workers 238 OK, hunter PASS
+  43,396/0; Ruff (CI scope), secret gate, vacuity and invariant scans clean.
+- **Kept on purpose** despite zero internal callers (public API, not dead
+  private code): `redaction.contains_secret`, `ararchive.zstd_available` /
+  `extract_member_to_file`, the `orchestration.AgentSpec` protocol,
+  `PortfolioWorkflowService.check_agent_access`. `_is_ip_or_cidr` looked
+  dead in a reference scan but is registered with jsonschema's
+  `FormatChecker` — it stays.
+
+- 2026-12-25: Ultron→Jarvis delivery loop closed with measured evidence
+  (`docs/ULTRON_JARVIS_DELIVERY.md`): branch push, REST ref creation and
+  SSH all deny this per-repository token on Ultron-Jarvis (403 / no keys),
+  so P1 ("inside Jarvis main") is provably unreachable from Arena. The
+  patch package itself was re-verified against a fresh GitHub clone of
+  today's Jarvis main (1d49117): applies cleanly, fast_verify 12/12,
+  workers 238 OK, hunter PASS. One owner credential step remains.
+- 2026-12-25 (addendum): Hub-native delivery path also exercised end-to-end (discover → grant → snapshot → task → proposal → approve → publish). Two measured stops: ui.py (371 KiB) exceeds the proposal per-file 256 KiB cap, and publish ends in Hub-recorded `reconciliation_required` at the same token credential boundary; provider verified unchanged. Details in `docs/ULTRON_JARVIS_DELIVERY.md` Iter 4.

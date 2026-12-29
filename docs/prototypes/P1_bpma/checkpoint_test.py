@@ -17,11 +17,9 @@ to catch. `full_fold` below never reads a checkpoint.
 """
 import bisect
 import hashlib
-import json
 import math
 import os
 import random
-import sqlite3
 import struct
 import sys
 import time
