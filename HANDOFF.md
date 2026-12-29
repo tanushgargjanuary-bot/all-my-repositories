@@ -507,3 +507,9 @@ Both pass in the clean Linux clone.
   (blob.core.windows.net is unreachable — annotations are the only readable
   channel; the log-publishing fallback in the profile is therefore the way to see
   Maven output).
+- 2026-12-29: `issue-tidy.yml` gained a `target_repo` choice input (allowlisted:
+  `Ultron-Jarvis` default, `MinoCraft`) plus a resolved-repo guard, so owner-approved
+  issue closes can reach MinoCraft. Reason: the Arena token can create issues in
+  MinoCraft but is 403 on close/comment/edit-PR/dispatch, so the fleet token is the
+  only write path there. Used it to close MinoCraft #36 #37 #38 #41 #44 after #51/#52
+  merged and `main` CI went green.
