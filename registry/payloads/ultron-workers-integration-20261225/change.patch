@@ -1,4 +1,4 @@
-From 32b949c6240c8a0df76368de50a08ab5c3e7ffba Mon Sep 17 00:00:00 2001
+From b240b0753404d1911acce19467db047c9ef5937a Mon Sep 17 00:00:00 2001
 From: Tanush Garg <240938159+tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 09:18:36 +0000
 Subject: [PATCH] =?UTF-8?q?feat:=20Live=20key=20diagnostics=20v2=20?=
@@ -929,7 +929,7 @@ index 0000000..5dbacb5
 +if __name__ == "__main__":
 +    raise SystemExit(main())
 diff --git a/tests/test_live_probe.py b/tests/test_live_probe.py
-index 11e7d3a..5d455d2 100644
+index 11e7d3a..31e4e70 100644
 --- a/tests/test_live_probe.py
 +++ b/tests/test_live_probe.py
 @@ -1,16 +1,20 @@
@@ -1016,12 +1016,12 @@ index 11e7d3a..5d455d2 100644
 +
 +    def test_env_report_never_shows_values(self):
 +        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": FAKE_KEY,
-+                                          "HTTPS_PROXY": "http://u:p@proxy:1"}):
++                                          "HTTPS_PROXY": "http://proxy.invalid:8080"}):
 +            report = live_probe.env_report()
 +        self.assertIn("env-key=present", report)
 +        self.assertIn("proxy=present", report)
 +        self.assertNotIn(FAKE_KEY, report)
-+        self.assertNotIn("u:p@", report)
++        self.assertNotIn("proxy.invalid", report)
 +        self.assertIn("google-genai=", report)
 +
 +
