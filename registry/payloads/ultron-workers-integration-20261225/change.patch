@@ -1,4 +1,4 @@
-From 3545f543b67b88a8aac37b198e32cf2c58b181e7 Mon Sep 17 00:00:00 2001
+From 25722fa112eeda364a7b9ef530e03bbbcd692f10 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <240938159+tanushgargjanuary-bot@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 11:03:29 +0000
 Subject: [PATCH] fix: one confirmation, one execution for power actions
@@ -43,8 +43,8 @@ delivered as its own PR once #181 merges.
  main.py                                   |   4 +
  tests/test_computer_settings_receipt.py   | 179 ++++++++++++++++++++++
  tests/test_policy.py                      |  14 +-
- tests/test_policy_coverage.py             |  99 ++++++++++++
- 13 files changed, 585 insertions(+), 36 deletions(-)
+ tests/test_policy_coverage.py             |  98 ++++++++++++
+ 13 files changed, 584 insertions(+), 36 deletions(-)
  create mode 100644 tests/test_computer_settings_receipt.py
  create mode 100644 tests/test_policy_coverage.py
 
@@ -865,10 +865,10 @@ index 457439e..c184adb 100644
          self.assertFalse(policy.decide("computer_control", {"action": "close_app"}).allow)
 diff --git a/tests/test_policy_coverage.py b/tests/test_policy_coverage.py
 new file mode 100644
-index 0000000..26f16bd
+index 0000000..a6d048a
 --- /dev/null
 +++ b/tests/test_policy_coverage.py
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,98 @@
 +"""Tripwires for known core/policy.py table drift (issues #176, #180).
 +
 +core/policy.py is a protected referee file (AGENTS.md); the corrections
@@ -894,7 +894,6 @@ index 0000000..26f16bd
 +from pathlib import Path
 +
 +from actions import computer_settings as settings_tool
-+from actions import desktop as desktop_tool
 +from actions import video_player as video_tool
 +from core import policy
 +from core.action_loader import discover_actions
