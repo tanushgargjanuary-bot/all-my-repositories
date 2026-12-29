@@ -1,0 +1,724 @@
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+index bdbfaf0..a6e1f18 100644
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -16,7 +16,56 @@ jobs:
+     steps:
+       - uses: actions/checkout@v7
+       - name: Validate operations shell scripts
+-        run: bash -n configs/server/start.sh scripts/backup-encrypted.sh scripts/test-backup-encrypted.sh scripts/cron-maintenance.sh scripts/production-start.sh scripts/e2e-staging-test.sh scripts/ci-server-smoke.sh
++        run: |
++          bash -n configs/server/start.sh \
++            scripts/backup-encrypted.sh \
++            scripts/test-backup-encrypted.sh \
++            scripts/cleanup.sh \
++            scripts/cron-maintenance.sh \
++            scripts/production-start.sh \
++            scripts/e2e-staging-test.sh \
++            scripts/ci-server-smoke.sh
++      - name: Validate PowerShell scripts
++        shell: pwsh
++        run: |
++          $failures = @()
++          Get-ChildItem scripts -Filter *.ps1 | ForEach-Object {
++            $errors = $null
++            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errors) | Out-Null
++            if ($errors.Count -gt 0) {
++              $failures += "$($_.Name): $($errors[0].Message)"
++            }
++          }
++          if ($failures.Count -gt 0) {
++            $failures | ForEach-Object { Write-Error $_ }
++            exit 1
++          }
++          Write-Host "PowerShell scripts parsed cleanly."
++      - name: Validate YAML configuration
++        run: |
++          python3 -m pip install --quiet --disable-pip-version-check pyyaml
++          python3 - <<'PY'
++          import glob
++          import sys
++          import yaml
++
++          files = sorted(
++              glob.glob("configs/**/*.yml", recursive=True)
++              + glob.glob(".github/**/*.yml", recursive=True)
++              + glob.glob("*.yml")
++          )
++          failures = []
++          for path in files:
++              try:
++                  with open(path, encoding="utf-8") as handle:
++                      yaml.safe_load(handle)
++              except Exception as exc:  # noqa: BLE001 - report every broken file
++                  failures.append(f"{path}: {exc}")
++          if failures:
++              print("\n".join(failures))
++              sys.exit(1)
++          print(f"YAML OK: {len(files)} file(s)")
++          PY
+       - name: Test encrypted backup failure safety
+         run: bash scripts/test-backup-encrypted.sh
+       - uses: actions/setup-java@v6
+diff --git a/configs/plugins/DiscordSRV/console-overrides.yml b/configs/plugins/DiscordSRV/console-overrides.yml
+index 776350e..1cf8235 100644
+--- a/configs/plugins/DiscordSRV/console-overrides.yml
++++ b/configs/plugins/DiscordSRV/console-overrides.yml
+@@ -1,11 +1,13 @@
+ # Merge into the generated DiscordSRV config.yml; keep its existing BotToken/Channels.
+ # Replace with the private Discord console text-channel ID. [error] excludes INFO/WARN levels.
++# Filter keys are single-quoted: inside double quotes YAML treats "\i" as an unknown
++# escape and the whole file fails to parse (see issue #36).
+ DiscordConsoleChannelId: "REPLACE_WITH_CONSOLE_CHANNEL_ID"
+ DiscordConsoleChannelLevels: [error]
+ DiscordConsoleChannelFilters:
+-  ".*\[INFO\].*": ""
+-  ".*\[WARN\].*": ""
+-  ".* joined the game.*": ""
+-  ".* left the game.*": ""
+-  ".* logged in with entity id .*": ""
+-  ".* lost connection: .*": ""
++  '.*\[INFO\].*': ""
++  '.*\[WARN\].*': ""
++  '.* joined the game.*': ""
++  '.* left the game.*': ""
++  '.* logged in with entity id .*': ""
++  '.* lost connection: .*': ""
+diff --git a/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/CombatLockout.java b/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/CombatLockout.java
+index a335609..da7754f 100644
+--- a/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/CombatLockout.java
++++ b/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/CombatLockout.java
+@@ -7,11 +7,42 @@ import java.util.concurrent.ConcurrentHashMap;
+ final class CombatLockout {
+     private final Map<UUID, Long> lastCombat = new ConcurrentHashMap<>();
+     private final long lockMillis;
++
+     CombatLockout(long lockSeconds) { this.lockMillis = Math.max(1, lockSeconds) * 1000L; }
+-    void record(UUID player, long nowMillis) { if (player != null) lastCombat.put(player, nowMillis); }
++
++    void record(UUID player, long nowMillis) {
++        if (player == null) return;
++        lastCombat.put(player, nowMillis);
++        evictExpired(nowMillis);
++    }
++
++    /**
++     * The lock applies to the actor only.
++     *
++     * Locking the target as well meant a rule-breaker could stay immune to every
++     * online moderator by landing a single hit every few minutes (issue #38), and a
++     * victim of a cheater could not be frozen or muted either. The target argument is
++     * kept so callers and tests stay readable, but it deliberately does not block.
++     */
+     boolean mayModerate(UUID actor, UUID target, long nowMillis) {
+-        return !locked(actor, nowMillis) && !locked(target, nowMillis);
++        return !locked(actor, nowMillis);
++    }
++
++    /** Platform administrators are never blocked by the combat lock. */
++    boolean mayModerate(UUID actor, UUID target, long nowMillis, boolean adminBypass) {
++        return adminBypass || mayModerate(actor, target, nowMillis);
+     }
++
++    /** Drop entries whose lock has expired so the map cannot grow without bound. */
++    void evictExpired(long nowMillis) {
++        lastCombat.entrySet().removeIf(entry -> nowMillis - entry.getValue() >= lockMillis);
++    }
++
++    int trackedPlayers() { return lastCombat.size(); }
++
++    /** Configured lock length in seconds, for player-facing messages. */
++    long lockSeconds() { return lockMillis / 1000L; }
++
+     private boolean locked(UUID id, long nowMillis) {
+         Long last = id == null ? null : lastCombat.get(id);
+         return last != null && nowMillis - last < lockMillis;
+diff --git a/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/FairPlayRetention.java b/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/FairPlayRetention.java
+index b625023..c1e7e72 100644
+--- a/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/FairPlayRetention.java
++++ b/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/FairPlayRetention.java
+@@ -67,7 +67,7 @@ public final class FairPlayRetention extends JavaPlugin implements Listener {
+         reloadConfig();
+         graceMillis = Math.max(0, getConfig().getLong("grace-days", 3)) * 86_400_000L;
+         dailyLimitSeconds = Math.max(1, getConfig().getLong("daily-free-minutes", 45)) * MINUTE_SECONDS;
+-                combatLockout = new CombatLockout(Math.max(1, getConfig().getLong("combat.lock-seconds", 300)));
++        combatLockout = new CombatLockout(Math.max(1, getConfig().getLong("combat.lock-seconds", 300)));
+         reportCooldownMillis = Math.max(1, getConfig().getLong("discord.report-cooldown-seconds", 60)) * 1000L;
+         trialGroup = getConfig().getString("trial-group", "trial_vip");
+         restrictedGroup = getConfig().getString("restricted-group", "restricted");
+@@ -84,8 +84,11 @@ public final class FairPlayRetention extends JavaPlugin implements Listener {
+         if (!secretsFile.isFile()) {
+             getLogger().info("secrets.yml not found in configs/ or plugin data; using embedded H2 and environment webhook fallbacks.");
+         }
+-        ownerWebhookUrl = firstNonBlank(secrets.getString("discord-owner-webhook"), System.getenv("FAIRPLAY_OWNER_WEBHOOK"));
+-        staffWebhookUrl = firstNonBlank(secrets.getString("discord-staff-webhook"), System.getenv("FAIRPLAY_STAFF_WEBHOOK"));
++        // Honor the configurable variable names instead of ignoring them (issue #37).
++        String ownerWebhookEnv = firstNonBlank(getConfig().getString("discord.owner-webhook-env"), "FAIRPLAY_OWNER_WEBHOOK");
++        String staffWebhookEnv = firstNonBlank(getConfig().getString("discord.staff-webhook-env"), "FAIRPLAY_STAFF_WEBHOOK");
++        ownerWebhookUrl = firstNonBlank(secrets.getString("discord-owner-webhook"), System.getenv(ownerWebhookEnv));
++        staffWebhookUrl = firstNonBlank(secrets.getString("discord-staff-webhook"), System.getenv(staffWebhookEnv));
+ 
+         try {
+             luckPerms = LuckPermsProvider.get();
+@@ -251,7 +254,7 @@ public final class FairPlayRetention extends JavaPlugin implements Listener {
+     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+     public void onCommandPreprocess(PlayerCommandPreprocessEvent event) {
+         Player actor = event.getPlayer();
+-        String raw = event.getMessage().substring(1).trim();
++        String raw = event.getMessage().replaceFirst("^/+", "").trim();
+         if (raw.isEmpty()) return;
+         String[] parts = raw.split("\\s+", 3);
+         String[] commandArgs = raw.split("\\s+");
+@@ -271,23 +274,22 @@ public final class FairPlayRetention extends JavaPlugin implements Listener {
+                         ? "Helper punishment duration is capped at 30 minutes."
+                         : "Moderator punishment duration is capped at 24 hours.";
+                 case BLOCK_PERMANENT -> "Permanent punishment commands are not permitted for this staff rank.";
++                case BLOCK_AMBIGUOUS_DURATION -> "Include a unit in the duration (for example 30m or 1h) so it cannot be misread.";
+                 default -> "Punishment command blocked.";
+             };
+             actor.sendMessage(ChatColor.RED + reason);
+             sendWebhook("FAIRPLAY_STAFF_WEBHOOK", "BLOCKED punishment command by " + actor.getName() + ": /" + raw + " (" + reason + ")");
+             return;
+         }
+-        int colon = command.lastIndexOf(':');
+-        if (colon >= 0) command = command.substring(colon + 1);
+-
+         if (moderationCommands.contains(command) && isStaff(actor)) {
+             String targetName = parts.length > 1 ? parts[1] : "";
+             Player target = Bukkit.getPlayerExact(targetName);
+             String audit = "Staff command by " + actor.getName() + ": /" + raw;
+             sendWebhook("FAIRPLAY_STAFF_WEBHOOK", audit);
+-            if (target != null && !combatLockout.mayModerate(actor.getUniqueId(), target.getUniqueId(), indiaClock.millis())) {
++            if (target != null && !combatLockout.mayModerate(actor.getUniqueId(), target.getUniqueId(), indiaClock.millis(), adminStaff)) {
+                 event.setCancelled(true);
+-                actor.sendMessage(ChatColor.RED + "Combat lock: moderation against a recently fought player is blocked for 5 minutes.");
++                actor.sendMessage(ChatColor.RED + "Combat lock: you were in combat moments ago, so moderation is blocked for "
++                        + (combatLockout.lockSeconds()) + " seconds. Another staff member or an admin can act now.");
+                 sendWebhook("FAIRPLAY_STAFF_WEBHOOK", "BLOCKED moderation command by " + actor.getName()
+                         + " against " + target.getName() + " during combat lock: /" + raw);
+                 return;
+@@ -351,7 +353,7 @@ public final class FairPlayRetention extends JavaPlugin implements Listener {
+     private void sendWebhook(String target, String message) {
+         // Record the audit event locally before best-effort Discord delivery. Strip control
+         // characters so player-supplied text cannot forge additional log lines.
+-        String auditMessage = message == null ? "" : message.replaceAll("[\\p{Cntrl}]", " ");
++        String auditMessage = WebhookPayload.sanitize(message);
+         getLogger().info("[AUDIT][" + target + "] " + auditMessage);
+ 
+         String url = "FAIRPLAY_OWNER_WEBHOOK".equals(target) ? ownerWebhookUrl : staffWebhookUrl;
+@@ -368,7 +370,7 @@ public final class FairPlayRetention extends JavaPlugin implements Listener {
+         }
+ 
+         if (!webhookInFlight.compareAndSet(false, true)) return;
+-        String payload = "{\"content\":\"" + jsonEscape(message) + "\"}";
++        String payload = WebhookPayload.build(message);
+         try {
+             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                     .timeout(Duration.ofSeconds(8))
+@@ -426,11 +428,6 @@ public final class FairPlayRetention extends JavaPlugin implements Listener {
+         }
+     }
+ 
+-    private String jsonEscape(String value) {
+-        return value.replace("\\", "\\\\").replace("\"", "\\\"")
+-                .replace("\n", " ").replace("\r", " ").replace("\t", " ");
+-    }
+-
+     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+         if (command.getName().equalsIgnoreCase("fp")) return handleFpCommand(sender, args);
+         if (command.getName().equalsIgnoreCase("howitworks")) {
+diff --git a/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/StaffDurationGuard.java b/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/StaffDurationGuard.java
+index c5a47d1..2e4198c 100644
+--- a/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/StaffDurationGuard.java
++++ b/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/StaffDurationGuard.java
+@@ -1,51 +1,106 @@
+ package in.minocraft.fairplay;
+ 
+ import java.util.Locale;
++import java.util.Map;
+ import java.util.regex.Matcher;
+ import java.util.regex.Pattern;
+ 
+ final class StaffDurationGuard {
+-    enum Result { ALLOW, BLOCK_HELPER_COMMAND, BLOCK_DURATION, BLOCK_PERMANENT }
++    enum Result { ALLOW, BLOCK_HELPER_COMMAND, BLOCK_DURATION, BLOCK_PERMANENT, BLOCK_AMBIGUOUS_DURATION }
+     private static final long HELPER_LIMIT_SECONDS = 1_800L;
+     private static final long MOD_LIMIT_SECONDS = 86_400L;
+     private static final Pattern PART = Pattern.compile("(\\d+)([smhd])", Pattern.CASE_INSENSITIVE);
++    private static final Pattern BARE_NUMBER = Pattern.compile("\\d+");
++
++    /**
++     * Aliases used by the common punishment plugins (EssentialsX, LiteBans and
++     * friends). Only the root label is matched before the colon is stripped, so a
++     * helper could otherwise reach an uncapped punishment through /eban etc.
++     */
++    private static final Map<String, String> ALIASES = Map.ofEntries(
++            Map.entry("eban", "ban"),
++            Map.entry("ipban", "ban"),
++            Map.entry("banip", "ban"),
++            Map.entry("ban-ip", "ban"),
++            Map.entry("etempban", "tempban"),
++            Map.entry("tban", "tempban"),
++            Map.entry("tempipban", "tempban"),
++            Map.entry("iptempban", "tempban"),
++            Map.entry("emute", "mute"),
++            Map.entry("muteip", "mute"),
++            Map.entry("ipmute", "mute"));
+ 
+     private StaffDurationGuard() {}
+ 
+     static Result evaluate(String[] args, boolean helper, boolean mod, boolean admin) {
+         if (admin || (!helper && !mod) || args == null || args.length == 0) return Result.ALLOW;
+-        String command = args[0].toLowerCase(Locale.ROOT);
++        String command = canonical(args[0]);
+         if (helper && !mod) {
+             if (command.equals("ban") || command.equals("tempban") || command.equals("kick")) return Result.BLOCK_HELPER_COMMAND;
+-            if (command.equals("mute") || command.equals("tempmute")) {
+-                Long duration = args.length > 2 ? parseDurationSeconds(args[2]) : null;
+-                if (duration == null) return Result.BLOCK_PERMANENT;
+-                return duration <= HELPER_LIMIT_SECONDS ? Result.ALLOW : Result.BLOCK_DURATION;
+-            }
++            if (command.equals("mute") || command.equals("tempmute")) return checkDuration(args, HELPER_LIMIT_SECONDS);
+             return Result.ALLOW;
+         }
+         if (mod) {
+             if (command.equals("ban")) return Result.BLOCK_PERMANENT;
+             if (command.equals("mute") || command.equals("tempmute") || command.equals("tempban")) {
+-                Long duration = args.length > 2 ? parseDurationSeconds(args[2]) : null;
+-                if (duration == null) return Result.BLOCK_PERMANENT;
+-                return duration <= MOD_LIMIT_SECONDS ? Result.ALLOW : Result.BLOCK_DURATION;
++                return checkDuration(args, MOD_LIMIT_SECONDS);
+             }
+         }
+         return Result.ALLOW;
+     }
+ 
++    /** Root label with any namespaced plugin prefix removed and aliases resolved. */
++    static String canonical(String label) {
++        if (label == null) return "";
++        String command = label.trim().toLowerCase(Locale.ROOT);
++        int colon = command.lastIndexOf(':');
++        if (colon >= 0) command = command.substring(colon + 1);
++        return ALIASES.getOrDefault(command, command);
++    }
++
++    private static Result checkDuration(String[] args, long limitSeconds) {
++        // A bare number has no defined unit: EssentialsX reads it as seconds, other
++        // plugins read minutes and some read ticks. Treating it as safe would let a
++        // helper's "365" mean 365 days, so ambiguous input is refused outright
++        // instead of guessed (issue #41).
++        if (hasBareNumericDuration(args)) return Result.BLOCK_AMBIGUOUS_DURATION;
++        Long duration = durationArgument(args);
++        if (duration == null) return Result.BLOCK_PERMANENT;
++        return duration <= limitSeconds ? Result.ALLOW : Result.BLOCK_DURATION;
++    }
++
++    private static boolean hasBareNumericDuration(String[] args) {
++        for (int i = 1; i < args.length; i++) {
++            String token = args[i] == null ? "" : args[i].trim();
++            // Usernames must start with a letter, so an all-digit token is a duration.
++            if (BARE_NUMBER.matcher(token).matches()) return true;
++        }
++        return false;
++    }
++
++    /**
++     * Duration is normally args[2], but flags such as -s and optional arguments can
++     * shift it, so fall back to the first duration-shaped token.
++     */
++    private static Long durationArgument(String[] args) {
++        if (args.length > 2) {
++            Long positional = parseDurationSeconds(args[2]);
++            if (positional != null) return positional;
++        }
++        for (int i = 1; i < args.length; i++) {
++            String token = args[i] == null ? "" : args[i].trim();
++            if (token.isEmpty() || token.startsWith("-")) continue;
++            Long parsed = parseDurationSeconds(token);
++            if (parsed != null) return parsed;
++        }
++        return null;
++    }
++
+     static Long parseDurationSeconds(String input) {
+         if (input == null || input.isBlank()) return null;
+         String value = input.trim().toLowerCase(Locale.ROOT);
+-        if (value.matches("\\d+")) {
+-            try {
+-                long seconds = Long.parseLong(value);
+-                return seconds > 0 ? seconds : null;
+-            } catch (NumberFormatException ex) {
+-                return null;
+-            }
+-        }
++        // Ambiguous: require an explicit s/m/h/d unit (see checkDuration).
++        if (BARE_NUMBER.matcher(value).matches()) return null;
+         Matcher matcher = PART.matcher(value);
+         int end = 0;
+         long total = 0;
+diff --git a/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/WebhookPayload.java b/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/WebhookPayload.java
+new file mode 100644
+index 0000000..7713364
+--- /dev/null
++++ b/plugins/FairPlayRetention/src/main/java/in/minocraft/fairplay/WebhookPayload.java
+@@ -0,0 +1,75 @@
++package in.minocraft.fairplay;
++
++import java.util.Locale;
++
++/**
++ * Builds Discord webhook JSON without letting player-supplied text reach the
++ * channel in a form that can ping people, break the JSON, or exceed the payload
++ * limit (issue #37).
++ */
++final class WebhookPayload {
++    /** Discord rejects content longer than this many characters. */
++    static final int MAX_CONTENT_CHARS = 2000;
++
++    private WebhookPayload() {}
++
++    static String build(String message) {
++        String content = truncate(sanitize(message));
++        // allowed_mentions with an empty parse list disables @everyone, @here and
++        // role/user pings for this payload regardless of the message body.
++        return "{\"content\":\"" + escapeJson(content) + "\",\"allowed_mentions\":{\"parse\":[]}}";
++    }
++
++    /** Replace control characters so a player cannot forge extra log lines. */
++    static String sanitize(String message) {
++        if (message == null || message.isEmpty()) return "";
++        StringBuilder out = new StringBuilder(message.length());
++        message.codePoints().forEach(codePoint -> {
++            if (codePoint == '\n' || codePoint == '\r' || codePoint == '\t') {
++                out.append(' ');
++            } else if (Character.isISOControl(codePoint)) {
++                out.append(' ');
++            } else {
++                out.appendCodePoint(codePoint);
++            }
++        });
++        return out.toString();
++    }
++
++    static String truncate(String text) {
++        if (text == null) return "";
++        if (text.codePointCount(0, text.length()) <= MAX_CONTENT_CHARS) return text;
++        int end = text.offsetByCodePoints(0, MAX_CONTENT_CHARS);
++        return text.substring(0, end);
++    }
++
++    /**
++     * Escapes every character that JSON forbids unescaped, including U+0000-U+001F
++     * beyond the newline/tab pair the old helper handled, so Discord never answers
++     * with a 400 that puts the webhook into backoff and drops real alerts.
++     */
++    static String escapeJson(String value) {
++        if (value == null || value.isEmpty()) return "";
++        StringBuilder out = new StringBuilder(value.length() + 16);
++        for (int i = 0; i < value.length(); i++) {
++            char c = value.charAt(i);
++            switch (c) {
++                case '"' -> out.append("\\\"");
++                case '\\' -> out.append("\\\\");
++                case '\n' -> out.append("\\n");
++                case '\r' -> out.append("\\r");
++                case '\t' -> out.append("\\t");
++                case '\b' -> out.append("\\b");
++                case '\f' -> out.append("\\f");
++                default -> {
++                    if (c < 0x20 || c == 0x7f) {
++                        out.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
++                    } else {
++                        out.append(c);
++                    }
++                }
++            }
++        }
++        return out.toString();
++    }
++}
+diff --git a/plugins/FairPlayRetention/src/test/java/in/minocraft/fairplay/CombatLockoutTest.java b/plugins/FairPlayRetention/src/test/java/in/minocraft/fairplay/CombatLockoutTest.java
+index ffea897..0aee0b5 100644
+--- a/plugins/FairPlayRetention/src/test/java/in/minocraft/fairplay/CombatLockoutTest.java
++++ b/plugins/FairPlayRetention/src/test/java/in/minocraft/fairplay/CombatLockoutTest.java
+@@ -5,14 +5,51 @@ import java.util.UUID;
+ import static org.junit.jupiter.api.Assertions.*;
+ 
+ class CombatLockoutTest {
+-    @Test void blocksStaffAgainstEitherRecentlyFoughtParticipantForFiveMinutes() {
++    private static final long NOW = 1_800_000_000_000L;
++
++    @Test void blocksOnlyTheStaffMemberWhoWasRecentlyFighting() {
++        CombatLockout lock = new CombatLockout(300);
++        UUID staff = UUID.randomUUID(), target = UUID.randomUUID();
++        lock.record(staff, NOW);
++        assertFalse(lock.mayModerate(staff, target, NOW + 299_999));
++        assertTrue(lock.mayModerate(staff, target, NOW + 300_000));
++    }
++
++    @Test void aTargetInCombatDoesNotBuyImmunityFromOtherStaff() {
++        // Issue #38: previously locking the target let any rule-breaker stay immune
++        // from every moderator by landing one hit every few minutes.
++        CombatLockout lock = new CombatLockout(300);
++        UUID cheater = UUID.randomUUID(), victim = UUID.randomUUID(), moderator = UUID.randomUUID();
++        lock.record(cheater, NOW);
++        lock.record(victim, NOW);
++        assertTrue(lock.mayModerate(moderator, cheater, NOW + 1_000));
++        assertTrue(lock.mayModerate(moderator, victim, NOW + 1_000));
++    }
++
++    @Test void administratorsBypassTheLock() {
++        CombatLockout lock = new CombatLockout(300);
++        UUID admin = UUID.randomUUID(), target = UUID.randomUUID();
++        lock.record(admin, NOW);
++        assertFalse(lock.mayModerate(admin, target, NOW + 1_000, false));
++        assertTrue(lock.mayModerate(admin, target, NOW + 1_000, true));
++    }
++
++    @Test void expiredEntriesAreEvictedSoMemoryStaysBounded() {
++        CombatLockout lock = new CombatLockout(300);
++        UUID first = UUID.randomUUID(), second = UUID.randomUUID();
++        lock.record(first, NOW);
++        assertEquals(1, lock.trackedPlayers());
++        lock.evictExpired(NOW + 300_000);
++        assertEquals(0, lock.trackedPlayers());
++        lock.record(first, NOW);
++        lock.record(second, NOW + 300_001);
++        assertEquals(1, lock.trackedPlayers());
++    }
++
++    @Test void nullPlayersAreIgnored() {
+         CombatLockout lock = new CombatLockout(300);
+-        UUID staff = UUID.randomUUID(), target = UUID.randomUUID(), other = UUID.randomUUID();
+-        long now = 1_800_000_000_000L;
+-        lock.record(staff, now);
+-        assertFalse(lock.mayModerate(staff, target, now + 299_999));
+-        assertTrue(lock.mayModerate(staff, target, now + 300_000));
+-        lock.record(target, now + 400_000);
+-        assertFalse(lock.mayModerate(other, target, now + 400_001));
++        lock.record(null, NOW);
++        assertEquals(0, lock.trackedPlayers());
++        assertTrue(lock.mayModerate(null, null, NOW));
+     }
+ }
+diff --git a/plugins/FairPlayRetention/src/test/java/in/minocraft/fairplay/StaffDurationGuardTest.java b/plugins/FairPlayRetention/src/test/java/in/minocraft/fairplay/StaffDurationGuardTest.java
+index b64cf1e..cb30048 100644
+--- a/plugins/FairPlayRetention/src/test/java/in/minocraft/fairplay/StaffDurationGuardTest.java
++++ b/plugins/FairPlayRetention/src/test/java/in/minocraft/fairplay/StaffDurationGuardTest.java
+@@ -13,7 +13,7 @@ class StaffDurationGuardTest {
+         assertEquals(StaffDurationGuard.Result.ALLOW, StaffDurationGuard.evaluate(cmd("mute", "1800s"), true, false, false));
+         assertEquals(StaffDurationGuard.Result.BLOCK_DURATION, StaffDurationGuard.evaluate(cmd("tempmute", "31m"), true, false, false));
+         assertEquals(StaffDurationGuard.Result.BLOCK_PERMANENT, StaffDurationGuard.evaluate(new String[]{"mute", "Player"}, true, false, false));
+-        assertEquals(StaffDurationGuard.Result.BLOCK_PERMANENT, StaffDurationGuard.evaluate(cmd("mute", "0"), true, false, false));
++        assertEquals(StaffDurationGuard.Result.BLOCK_PERMANENT, StaffDurationGuard.evaluate(cmd("mute", "0s"), true, false, false));
+         assertEquals(StaffDurationGuard.Result.BLOCK_PERMANENT, StaffDurationGuard.evaluate(cmd("tempmute", "0s"), true, false, false));
+     }
+ 
+@@ -24,6 +24,46 @@ class StaffDurationGuardTest {
+         }
+     }
+ 
++    @Test void helperCannotReachPunishmentsThroughAliases() {
++        // Issue #41: /eban, /etempban and /tban used to fall through as "not a
++        // punishment command" and skip both the command block and the duration cap.
++        for (String command : new String[]{"eban", "ipban", "banip", "ban-ip"}) {
++            assertEquals(StaffDurationGuard.Result.BLOCK_HELPER_COMMAND,
++                    StaffDurationGuard.evaluate(cmd(command, "10m"), true, false, false), command);
++        }
++        for (String command : new String[]{"etempban", "tban", "tempipban"}) {
++            assertEquals(StaffDurationGuard.Result.BLOCK_HELPER_COMMAND,
++                    StaffDurationGuard.evaluate(cmd(command, "10m"), true, false, false), command);
++        }
++        assertEquals(StaffDurationGuard.Result.ALLOW, StaffDurationGuard.evaluate(cmd("emute", "20m"), true, false, false));
++        assertEquals(StaffDurationGuard.Result.BLOCK_DURATION, StaffDurationGuard.evaluate(cmd("muteip", "45m"), true, false, false));
++        assertEquals(StaffDurationGuard.Result.BLOCK_PERMANENT, StaffDurationGuard.evaluate(cmd("ipban", "1d"), false, true, false));
++    }
++
++    @Test void namespacedCommandsAreResolvedToTheirRootLabel() {
++        assertEquals(StaffDurationGuard.Result.BLOCK_HELPER_COMMAND,
++                StaffDurationGuard.evaluate(cmd("essentials:ban", "10m"), true, false, false));
++        assertEquals(StaffDurationGuard.Result.BLOCK_DURATION,
++                StaffDurationGuard.evaluate(cmd("essentials:tempmute", "45m"), true, false, false));
++    }
++
++    @Test void ambiguousBareNumbersAreRefusedInsteadOfGuessed() {
++        // "365" means seconds to one plugin, minutes to another, ticks to a third.
++        assertNull(StaffDurationGuard.parseDurationSeconds("365"));
++        assertNull(StaffDurationGuard.parseDurationSeconds("1800"));
++        assertEquals(StaffDurationGuard.Result.BLOCK_AMBIGUOUS_DURATION,
++                StaffDurationGuard.evaluate(cmd("tempmute", "365"), true, false, false));
++        assertEquals(StaffDurationGuard.Result.BLOCK_AMBIGUOUS_DURATION,
++                StaffDurationGuard.evaluate(cmd("tempban", "500"), false, true, false));
++    }
++
++    @Test void flagsAndModifiersDoNotHideTheDuration() {
++        String[] withSilentFlag = {"tempmute", "Player", "-s", "30m", "reason"};
++        assertEquals(StaffDurationGuard.Result.ALLOW, StaffDurationGuard.evaluate(withSilentFlag, true, false, false));
++        String[] overCapWithFlag = {"tempmute", "Player", "-s", "45m", "reason"};
++        assertEquals(StaffDurationGuard.Result.BLOCK_DURATION, StaffDurationGuard.evaluate(overCapWithFlag, true, false, false));
++    }
++
+     @Test void modCanTempMuteAndTempbanUpToTwentyFourHours() {
+         assertEquals(StaffDurationGuard.Result.ALLOW, StaffDurationGuard.evaluate(cmd("tempmute", "24h"), false, true, false));
+         assertEquals(StaffDurationGuard.Result.ALLOW, StaffDurationGuard.evaluate(cmd("tempban", "86400s"), false, true, false));
+@@ -42,7 +82,6 @@ class StaffDurationGuardTest {
+         assertEquals(1800L, StaffDurationGuard.parseDurationSeconds("30m"));
+         assertEquals(86400L, StaffDurationGuard.parseDurationSeconds("1d"));
+         assertEquals(5400L, StaffDurationGuard.parseDurationSeconds("1h30m"));
+-        assertNull(StaffDurationGuard.parseDurationSeconds("0"));
+         assertNull(StaffDurationGuard.parseDurationSeconds("0m"));
+         assertNull(StaffDurationGuard.parseDurationSeconds("999999999999999999999d"));
+         assertNull(StaffDurationGuard.parseDurationSeconds("1x"));
+diff --git a/plugins/FairPlayRetention/src/test/java/in/minocraft/fairplay/WebhookPayloadTest.java b/plugins/FairPlayRetention/src/test/java/in/minocraft/fairplay/WebhookPayloadTest.java
+new file mode 100644
+index 0000000..e7f3b3d
+--- /dev/null
++++ b/plugins/FairPlayRetention/src/test/java/in/minocraft/fairplay/WebhookPayloadTest.java
+@@ -0,0 +1,40 @@
++package in.minocraft.fairplay;
++
++import org.junit.jupiter.api.Test;
++import static org.junit.jupiter.api.Assertions.*;
++
++class WebhookPayloadTest {
++    @Test void everyPayloadDisablesMentions() {
++        // Issue #37: player-supplied /report text used to reach the owner webhook as
++        // live @everyone / @here / <@&role> mentions.
++        String payload = WebhookPayload.build("Player report from Steve: @everyone <@&123456789>");
++        assertTrue(payload.contains("\"allowed_mentions\":{\"parse\":[]}"));
++    }
++
++    @Test void controlCharactersCannotForgeLogLinesOrBreakJson() {
++        String payload = WebhookPayload.build("line one\nline two\u0007\u001fend");
++        assertFalse(payload.chars().anyMatch(c -> c < 0x20), "payload must not contain raw control characters");
++        assertTrue(payload.contains("line one"));
++        assertTrue(payload.contains("line two"));
++    }
++
++    @Test void escapingCoversEveryJsonReservedCharacter() {
++        assertEquals("a\\nb\\tc", WebhookPayload.escapeJson("a\nb\tc"));
++        assertEquals("\\\"quoted\\\"", WebhookPayload.escapeJson("\"quoted\""));
++        assertEquals("back\\\\slash", WebhookPayload.escapeJson("back\\slash"));
++        assertEquals("\\u0000\\u0007\\u001f", WebhookPayload.escapeJson("\u0000\u0007\u001f"));
++        assertEquals("\\b\\f", WebhookPayload.escapeJson("\b\f"));
++    }
++
++    @Test void longMessagesAreTruncatedToDiscordsLimit() {
++        String payload = WebhookPayload.build("x".repeat(5000));
++        assertTrue(payload.length() < WebhookPayload.MAX_CONTENT_CHARS + 200,
++                "payload length should stay near the 2000 character content limit");
++        assertTrue(payload.contains("\"allowed_mentions\":{\"parse\":[]}"));
++    }
++
++    @Test void nullAndEmptyMessagesAreSafe() {
++        assertEquals("{\"content\":\"\",\"allowed_mentions\":{\"parse\":[]}}", WebhookPayload.build(null));
++        assertEquals("{\"content\":\"\",\"allowed_mentions\":{\"parse\":[]}}", WebhookPayload.build(""));
++    }
++}
+diff --git a/scripts/check-staging-logs.ps1 b/scripts/check-staging-logs.ps1
+index b0e03de..58b999a 100644
+--- a/scripts/check-staging-logs.ps1
++++ b/scripts/check-staging-logs.ps1
+@@ -14,7 +14,7 @@ while ((Get-Date) -lt $deadline) {
+ }
+ if (-not $ready) { Write-Error "Server did not reach ready marker within timeout."; docker logs $Container; exit 1 }
+ $finalLogs = docker logs $Container 2>&1 | Out-String
+-if ($finalLogs -match "(?i)Could not load|Error occurred while enabling|Error loading plugin|Failed to load") {
++if ($finalLogs -match "(?i)Could not load|Error occurred while enabling|Error loading plugin|Failed to load|Exception in thread") {
+     Write-Error ("Plugin load errors detected: " + $finalLogs)
+     exit 1
+ }
+diff --git a/scripts/cleanup.sh b/scripts/cleanup.sh
+index e5767e8..808ac66 100644
+--- a/scripts/cleanup.sh
++++ b/scripts/cleanup.sh
+@@ -1,16 +1,31 @@
+ #!/usr/bin/env bash
+ set -Eeuo pipefail
+-ROOT="${SERVER_ROOT:-$(pwd)}"
+-LOG_DIR="$ROOT/logs"
++
++# Canonicalize paths before doing anything destructive (issue #44). A relative or
++# ".."-laden SERVER_ROOT must not be able to point this script at /etc.
++command -v realpath >/dev/null || { echo "realpath is required" >&2; exit 1; }
++RAW_ROOT="${SERVER_ROOT:-$(pwd)}"
++[[ -d "$RAW_ROOT" ]] || { echo "Server root not found: $RAW_ROOT" >&2; exit 1; }
++ROOT="$(realpath -e -- "$RAW_ROOT")"
++LOG_DIR="$(realpath -m -- "$ROOT/logs")"
+ KEEP_DAYS="${LOG_KEEP_DAYS:-3}"
+ LOCK_FILE="$ROOT/.cleanup.lock"
+-[[ -d "$ROOT" ]] || { echo "Server root not found: $ROOT" >&2; exit 1; }
++
++case "$LOG_DIR/" in
++  "$ROOT"/*) ;;
++  *) echo "Refusing to operate outside SERVER_ROOT: $LOG_DIR" >&2; exit 1 ;;
++esac
++[[ "$KEEP_DAYS" =~ ^[0-9]+$ ]] || { echo "LOG_KEEP_DAYS must be a whole number: $KEEP_DAYS" >&2; exit 1; }
++
+ command -v flock >/dev/null || { echo "flock is required" >&2; exit 1; }
+ exec 9>"$LOCK_FILE"
+ flock -n 9 || { echo "Cleanup already running"; exit 0; }
+ 
++# Only rotated logs are eligible. latest.log is the live file being written by the
++# server, and plain .txt files are not ours to delete (issue #44).
+ if [[ -d "$LOG_DIR" ]]; then
+-  find "$LOG_DIR" -type f \( -name '*.log' -o -name '*.log.gz' -o -name '*.txt' \) -mtime "+$KEEP_DAYS" -print -delete
++  find "$LOG_DIR" -type f \( -name '*.log' -o -name '*.log.gz' \) \
++    ! -name 'latest.log' -mtime "+$KEEP_DAYS" -print -delete
+ fi
+ 
+ # Never delete playerdata or AuthMe accounts here.
+diff --git a/scripts/cron-maintenance.sh b/scripts/cron-maintenance.sh
+index 53eff7b..544291c 100644
+--- a/scripts/cron-maintenance.sh
++++ b/scripts/cron-maintenance.sh
+@@ -2,22 +2,43 @@
+ set -Eeuo pipefail
+ 
+ # Pterodactyl cron command: bash /home/container/scripts/cron-maintenance.sh
+-ROOT="${SERVER_ROOT:-/home/container}"
+-LOG_DIR="${LOG_DIR:-$ROOT/logs}"
++#
++# Safety: SERVER_ROOT and LOG_DIR are canonicalized before the containment check,
++# so LOG_DIR="$SERVER_ROOT/../../etc" can no longer pass as an "inside" path
++# (issue #44).
++command -v realpath >/dev/null || { echo "realpath is required" >&2; exit 1; }
+ 
+-case "$LOG_DIR" in
++RAW_ROOT="${SERVER_ROOT:-/home/container}"
++if [[ ! -d "$RAW_ROOT" ]]; then
++  echo "Server root not found: $RAW_ROOT" >&2
++  exit 1
++fi
++ROOT="$(realpath -e -- "$RAW_ROOT")"
++
++RAW_LOG_DIR="${LOG_DIR:-$ROOT/logs}"
++# -m: LOG_DIR may not exist yet on a fresh container; still resolve ".." segments.
++LOG_DIR="$(realpath -m -- "$RAW_LOG_DIR")"
++
++if [[ "$LOG_DIR" == "$ROOT" ]]; then
++  echo "Refusing to treat SERVER_ROOT itself as LOG_DIR: $LOG_DIR" >&2
++  exit 1
++fi
++case "$LOG_DIR/" in
+   "$ROOT"/*) ;;
+   *) echo "Refusing to operate outside SERVER_ROOT: $LOG_DIR" >&2; exit 1 ;;
+ esac
+-[[ -d "$ROOT" ]] || { echo "Server root not found: $ROOT" >&2; exit 1; }
++
+ command -v flock >/dev/null || { echo "flock is required" >&2; exit 1; }
+ exec 9>"$ROOT/.cleanup.lock"
+ flock -n 9 || { echo "Maintenance already running."; exit 0; }
+ 
+ # Keep the active log. Purge very old logs before compression so gzip does not
+-# refresh their mtime and accidentally extend retention.
++# refresh their mtime and accidentally extend retention. Only log files are
++# matched: this must never delete playerdata, configs or backups that happen to
++# sit under LOG_DIR.
+ if [[ -d "$LOG_DIR" ]]; then
+-  find "$LOG_DIR" -type f ! -name 'latest.log' -mmin +7200 -print -delete
++  find "$LOG_DIR" -type f \( -name '*.log' -o -name '*.log.gz' \) \
++    ! -name 'latest.log' -mmin +7200 -print -delete
+   find "$LOG_DIR" -type f -name '*.log' ! -name 'latest.log' -mmin +1440 -print0 |
+     while IFS= read -r -d '' file; do
+       gzip -f -- "$file"
