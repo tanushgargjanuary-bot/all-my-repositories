@@ -53,8 +53,7 @@ jobs:
       - name: Label issues in the target repo
         shell: bash
         run: |
-          # No `set -e`: every gh call's outcome is reported as an
-          # annotation (run logs may be hard to retrieve), then the
+          # No `set -e`: every gh call's outcome is reported, then the
           # step exits non-zero if anything failed.
           set -uo pipefail
           note() { echo "::error::$1"; }
@@ -71,21 +70,14 @@ jobs:
             note "label_name has unexpected characters."
             exit 1
           fi
-          who="$(gh api user --jq '.login' 2>&1)" \
-            && note "token login (info only): $who" \
-            || note "token check failed: $(echo "$who" | head -c 300)"
+          # Create the label if it is missing; an existing one is fine.
           gh label create "$LABEL_NAME" --repo "$TARGET_REPO" \
-            --color 0e8a16 --description "Fix merged; safe to close" 2>&1 \
-            | head -c 300 \
-            && note "label ensure attempted (info only)" \
-            || note "label create reported an error (may already exist): see previous line"
+            --color 0e8a16 --description "Fix merged; safe to close" >/dev/null 2>&1 || true
           FAILED=0
           for n in $(echo "$ISSUES" | tr ',' ' '); do
             echo "--- issue #$n (mode: $MODE)"
-            if gh issue edit "$n" --repo "$TARGET_REPO" --add-label "$LABEL_NAME" 2>&1 | head -c 300; then
-              note "issue #$n labelled (info only)"
-            else
-              note "issue #$n label FAILED"
+            if ! gh issue edit "$n" --repo "$TARGET_REPO" --add-label "$LABEL_NAME"; then
+              note "issue #$n label FAILED (does it exist in $TARGET_REPO?)"
               FAILED=1
               continue
             fi
@@ -97,5 +89,6 @@ jobs:
               gh issue close "$n" --repo "$TARGET_REPO" --reason completed \
                 || { note "issue #$n close FAILED"; FAILED=1; }
             fi
+            echo "issue #$n done"
           done
           exit "$FAILED"
