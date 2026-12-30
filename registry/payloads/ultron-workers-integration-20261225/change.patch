@@ -1,7 +1,7 @@
 From 2d349cf68c07e4ea6f439d193b69325ceea520ab Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:32:42 +0000
-Subject: [PATCH 1/4] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#165)?=
+Subject: [PATCH 1/5] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#165)?=
  =?UTF-8?q?,=20route=20scorecard=20(#167),=20opportunity=20dedupe=20core?=
  =?UTF-8?q?=20(#172)=20=E2=80=94=20first=20slices?=
 MIME-Version: 1.0
@@ -893,7 +893,7 @@ index 0000000..8678598
 From 0fccc3ec944e0c84ced520748949856774bfd41c Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:48:22 +0000
-Subject: [PATCH 2/4] diag(temp): sandbox verdicts as annotations (round-33
+Subject: [PATCH 2/5] diag(temp): sandbox verdicts as annotations (round-33
  Windows hunt)
 
 ---
@@ -958,7 +958,7 @@ index 8678598..c14353a 100644
 From 86aa75e41cea2f4a856035d13617efe37effdb09 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:00:11 +0000
-Subject: [PATCH 3/4] test: strip diagnostic prints; MAP regen (final)
+Subject: [PATCH 3/5] test: strip diagnostic prints; MAP regen (final)
 
 ---
  docs/MAP.md                     | 4 ++--
@@ -1022,7 +1022,7 @@ index c14353a..8678598 100644
 From 392ebf7954f23fcc4d2a3e58a02ceadbc003a9f1 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:19:34 +0000
-Subject: [PATCH 4/4] feat(epics): capability contract + parity (#162),
+Subject: [PATCH 4/5] feat(epics): capability contract + parity (#162),
  authorization envelope (#164), task DAG core (#163)
 
 ---
@@ -1966,6 +1966,1093 @@ index 0000000..2bb65be
 +    def test_levels_raise_on_cycle(self):
 +        with self.assertRaises(ValueError):
 +            levels([n("a", ["b"]), n("b", ["a"])])
++
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.39.5
+
+
+From d01f4047ce18a791bf70f344dc89bd58a1c83927 Mon Sep 17 00:00:00 2001
+From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:37:07 +0000
+Subject: [PATCH 5/5] feat(epics): planner contract enforcement (#162), gate
+ auth envelopes (#164), DAG executor (#163)
+
+---
+ CHANGELOG.md                               |   8 +
+ core/capability_contract.py                |   8 +-
+ core/custom_gate.py                        |  50 +++++
+ custom_jarvis/planner.py                   |  42 +++-
+ custom_jarvis/task_dag.py                  |   9 +-
+ custom_jarvis/task_dag_executor.py         | 233 +++++++++++++++++++++
+ docs/CAPABILITY_CONTRACT_MAP.md            |  38 +++-
+ docs/MAP.md                                |  38 ++--
+ tests/test_gate_auth_context.py            | 104 +++++++++
+ tests/test_planner_contract_enforcement.py |  86 ++++++++
+ tests/test_task_dag_executor.py            | 185 ++++++++++++++++
+ 11 files changed, 765 insertions(+), 36 deletions(-)
+ create mode 100644 custom_jarvis/task_dag_executor.py
+ create mode 100644 tests/test_gate_auth_context.py
+ create mode 100644 tests/test_planner_contract_enforcement.py
+ create mode 100644 tests/test_task_dag_executor.py
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 4c69156..87d02a0 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
+ 
+ ## [Unreleased]
+ 
++### Contract enforcement, gate envelopes, DAG executor (2026-12-30)
++
++**What changed.** The round-34 foundations get teeth, same three epics, still open. #162: the planner loop now builds capability contracts from the registry rows it already lists (read-only enriched from `ControlledRegistry.READ_ONLY`, everything else unknown-never-safe) and runs fail-closed `validate_call` before every tool execution — an unknown tool or a missing required argument is refused before any handler runs and flows through the existing reflection path as an ordinary failure. #164: `core/custom_gate.run_approved` mints an immutable `AuthorizationContext` onto the frozen call (`_auth_context`, receipt-linked, expiring with the receipt) at human approval and validates it before the handler runs; routine calls mint nothing, and `revoke_task_auth` fails closed at use time. #163: `custom_jarvis/task_dag_executor.py` executes validated graphs level by level through an injected `run_tool` — failed, unverified or timed-out dependencies block their dependents (never silently skip), retries and timeout-retries happen only for known-idempotent nodes, optional contract/auth pre-flight per node, postcondition verification decides "completed" vs "unverified", and checkpoint resume never re-runs finished work. `TaskNode` gains the exact `args` each node runs with. Map updated in `docs/CAPABILITY_CONTRACT_MAP.md`.
++
++**Checked.** New suites `test_task_dag_executor`, `test_planner_contract_enforcement`, `test_gate_auth_context` (22 tests); neighbours incl. `test_autonomy_upgrades`/`test_metacog_service` (real planner executions unaffected), gate suites, ceilings held without raising, `scripts/fast_verify.py` 12/12, lint ratchet clean. Hosted CI on the draft PR is the arbiter.
++
++**Boundary.** Planner execution through `ToolGateway` itself, handler-side consumption of `_auth_context`, and the planner consuming the DAG executor directly (with checkpoints converted to `plan_state` rows) are the next slices.
++
+ ### Capability contract, authorization envelope, task DAG foundations (2026-12-30)
+ 
+ **What changed.** Next epic slice batch (#162/#163/#164 foundations; epics stay open, map in `docs/CAPABILITY_CONTRACT_MAP.md`). Measured divergence first: the tool catalog lists 59 capabilities and the planner's registry 20, with exactly **1** shared name — the planner runs `execute_command`, `gui_click` and friends through `ToolRegistry.execute` with no gateway, no policy decision and no safety metadata. New `core/capability_contract.py` defines the shared contract (required args; read-only/idempotent as true/false/**unknown**, unknown never safe), builds contracts from both existing sources without a third catalogue, reports parity mechanically, and fails closed on unknown tools or missing arguments. New `core/auth_context.py` is the immutable authorization envelope — task + operation, principal, capability + action, resource scope, approved-args digest, approval receipt, expiry, revocation — issued and validated in-process; forged contexts, changed arguments, expiry and revocation all refuse. New `custom_jarvis/task_dag.py` is the durable-executor graph core: nodes with dependencies, exclusive resources, postcondition labels and retry budgets; validation rejects duplicates, dangling deps, cycles and same-parallel-level resource conflicts; `levels()` yields parallel-safe generations. Checkpointing stays in the existing `plan_state.py`.
+diff --git a/core/capability_contract.py b/core/capability_contract.py
+index 2bd5c06..fc14d7c 100644
+--- a/core/capability_contract.py
++++ b/core/capability_contract.py
+@@ -24,9 +24,11 @@ that makes the divergence mechanical instead of anecdotal:
+ * validate_call — fail-closed pre-flight: unknown tool, non-dict args,
+   or missing required arguments refuse before any handler runs.
+ 
+-Enforcement inside the planner loop is the next slice; until then the
+-contract is the map and the gate every path can be measured against.
+-See docs/CAPABILITY_CONTRACT_MAP.md.
++Enforcement now runs in the planner loop (custom_jarvis/planner.py
++pre-flight before ToolRegistry.execute) and in the task-DAG executor
++(custom_jarvis/task_dag_executor.py); routing planner execution
++through ToolGateway itself remains open. See
++docs/CAPABILITY_CONTRACT_MAP.md.
+ """
+ 
+ from __future__ import annotations
+diff --git a/core/custom_gate.py b/core/custom_gate.py
+index 3ee4711..3590af5 100644
+--- a/core/custom_gate.py
++++ b/core/custom_gate.py
+@@ -42,6 +42,12 @@ CHANGED 2026-12-29 — approval receipts, one confirmation one execution (#179)
+     digest and carries it on the frozen call object to the handler.
+     computer_settings restart/shutdown/toggle_wifi consume it instead of
+     parking a second banner; without a receipt they keep their own gate.
++
++CHANGED 2026-12-30 — authorization envelope at approval (#164)
++    run_approved also mints an immutable AuthorizationContext (task-bound to
++    this call, args-digest-bound, expiring with the receipt) onto the frozen
++    call as _auth_context and validates it before the handler runs. Routine
++    calls mint nothing; only a human-approved call carries an envelope.
+ """
+ 
+ from __future__ import annotations
+@@ -55,6 +61,9 @@ from pathlib import Path
+ 
+ from core import confirm, display_text, policy
+ from core import undo as undo_mod
++from core.auth_context import AuthRegistry
++from core.auth_context import mint as _mint_auth_context
++from core.tool_gateway import strip_null_args
+ 
+ # Only explicitly named observational tools bypass a confirmation. Kept for the
+ # callers that still import it; `policy` is the authority now.
+@@ -270,6 +279,30 @@ def consume_receipt(token, name, args) -> bool:
+             and digest == _receipt_digest(name, args))
+ 
+ 
++# Authorization envelopes (issue #164) --------------------------------------
++# A human approval at this gate also mints an AuthorizationContext
++# (core.auth_context) bound to the frozen tool+args digest and carries it
++# on the frozen call object as _auth_context (never inside model args).
++# run_approved validates it immediately before the handler runs; handlers
++# that need to prove task-bound authorization read it via
++# auth_context_for() and decide for themselves, exactly as they consume
++# receipts above. Routine/observe calls mint nothing — no human approved
++# them, so no envelope claims otherwise. PAI/Hub stays the global owner
++# of grants/audit; this registry is the in-process enforcement point.
++
++_AUTH_REGISTRY = AuthRegistry()
++
++
++def auth_context_for(frozen):
++    """The AuthorizationContext minted for this frozen call, or None."""
++    return getattr(frozen, "_auth_context", None)
++
++
++def revoke_task_auth(task_id) -> int:
++    """Revoke every envelope issued for one task. Returns how many."""
++    return _AUTH_REGISTRY.revoke(str(task_id))
++
++
+ async def dispatch(fc, handler, player, response_factory):
+     """Decide what to do with one tool call from the model, and return the response to send back.
+ 
+@@ -329,6 +362,23 @@ async def dispatch(fc, handler, player, response_factory):
+ 
+     def run_approved():
+         frozen._approval_token = mint_receipt(name, frozen.args)
++        approved_args = strip_null_args(dict(frozen.args or {}))
++        auth_ctx = _AUTH_REGISTRY.issue(_mint_auth_context(
++            task_id=f"voice:{fc.id}",
++            principal="owner",
++            capability_id=name,
++            action=decision.tier.value,
++            args=approved_args,
++            approval_receipt=frozen._approval_token,
++            ttl_s=_RECEIPT_TTL_S,
++        ))
++        frozen._auth_context = auth_ctx
++        authorized, why = _AUTH_REGISTRY.validate(
++            auth_ctx, capability_id=name, action=decision.tier.value,
++            args=approved_args)
++        if not authorized:
++            return (f"Approved action refused: authorization invalid ({why}). "
++                    "Nothing executed.")
+         future = asyncio.run_coroutine_threadsafe(handler(frozen), loop)
+         try:
+             result = future.result(timeout=300)
+diff --git a/custom_jarvis/planner.py b/custom_jarvis/planner.py
+index 419e2fd..a5c2536 100644
+--- a/custom_jarvis/planner.py
++++ b/custom_jarvis/planner.py
+@@ -14,11 +14,12 @@ from __future__ import annotations
+ import logging
+ import re
+ import time
+-from dataclasses import dataclass, field
++from dataclasses import dataclass, field, replace
+ from enum import Enum
+ from pathlib import Path
+ from typing import Any, Callable, Dict, List, Optional
+ 
++from core.capability_contract import contracts_from_registry, validate_call
+ from custom_jarvis import plan_state
+ from custom_jarvis import settings as config
+ from custom_jarvis.brain import (
+@@ -467,6 +468,18 @@ class AutonomousPlanner:
+         # 2. Decompose into Action Steps (Open-Manus Decomposition)
+         # -------------------------------------------------------------
+         available_tools = self.tool_registry.list_tools()
++        # Issue #162: one capability contract, enforced here in the planner
++        # loop before any tool runs. Built from the same registry rows the
++        # brain planned against; read-only knowledge comes from the one set
++        # that already gates approvals (ControlledRegistry.READ_ONLY), and
++        # everything not in it stays unknown — never assumed safe.
++        contracts = contracts_from_registry(
++            available_tools if isinstance(available_tools, list) else []
++        )
++        from custom_jarvis.runtime import ControlledRegistry
++
++        for _name in ControlledRegistry.READ_ONLY & contracts.keys():
++            contracts[_name] = replace(contracts[_name], read_only=True)
+         raw_steps = (
+             prepared_steps
+             if prepared_steps is not None
+@@ -629,10 +642,31 @@ class AutonomousPlanner:
+                     return self._checkpoint(plan)
+ 
+                 self.tool_registry.on_approval = record_approval
++            # Fail-closed contract pre-flight (#162): an unknown tool or a
++            # missing required argument is refused here, before any handler
++            # runs. The refusal travels the ordinary failure path below, so
++            # reflection sees it exactly like a tool failure.
++            contract_decision = validate_call(
++                contracts.get(step.tool_name), resolved_args
++            )
+             try:
+-                tool_res: ToolResult = self.tool_registry.execute(
+-                    step.tool_name, **resolved_args
+-                )
++                if contract_decision.allow:
++                    tool_res: ToolResult = self.tool_registry.execute(
++                        step.tool_name, **resolved_args
++                    )
++                else:
++                    detail = "; ".join(contract_decision.violations)
++                    record(f"[!] Contract refusal for '{step.tool_name}': {detail}")
++                    tool_res = ToolResult(
++                        success=False,
++                        output="",
++                        error=f"Contract refusal: {detail}",
++                        metadata={
++                            "contract_violations": list(
++                                contract_decision.violations
++                            )
++                        },
++                    )
+             finally:
+                 if hasattr(self.tool_registry, "on_approval"):
+                     self.tool_registry.on_approval = previous_approval_observer
+diff --git a/custom_jarvis/task_dag.py b/custom_jarvis/task_dag.py
+index 9e1f1f0..df6d103 100644
+--- a/custom_jarvis/task_dag.py
++++ b/custom_jarvis/task_dag.py
+@@ -17,13 +17,15 @@ consume:
+ 
+ Checkpoint/resume semantics live in custom_jarvis/plan_state.py
+ (existing, hardened); this module deliberately does not invent a
+-second state store. Node status transitions and the executor loop are
+-the next slice — until then this is the validated shape they build on.
++second state store. The executor loop over these nodes is
++custom_jarvis/task_dag_executor.py; until the planner consumes that
++executor directly, converting executor checkpoints into plan_state
++rows remains the caller's job.
+ """
+ 
+ from __future__ import annotations
+ 
+-from dataclasses import dataclass
++from dataclasses import dataclass, field
+ 
+ 
+ @dataclass(frozen=True)
+@@ -32,6 +34,7 @@ class TaskNode:
+ 
+     node_id: str
+     tool_name: str
++    args: dict = field(default_factory=dict)  # exact arguments the tool runs with
+     depends_on: tuple = ()
+     resources: tuple = ()          # exclusive locks, e.g. ("file:/ws/a.txt",)
+     postcondition: str = ""        # verifier label; "" = unverified
+diff --git a/custom_jarvis/task_dag_executor.py b/custom_jarvis/task_dag_executor.py
+new file mode 100644
+index 0000000..3fe895f
+--- /dev/null
++++ b/custom_jarvis/task_dag_executor.py
+@@ -0,0 +1,233 @@
++"""Durable task-DAG executor: runs validated graphs, resumes safely (#163).
++
++custom_jarvis/task_dag.py defines and validates the graph; this module
++executes it. The executor is deliberately tool-agnostic — the caller
++injects `run_tool(node) -> result` — so the same loop can drive the
++planner's ToolRegistry today and the gateway tomorrow without either
++side knowing the other's types.
++
++Semantics, all fail-closed:
++
++* an invalid graph (validate_dag errors) raises ValueError before
++  anything runs;
++* nodes run level by level (levels() generations are parallel-safe by
++  construction; `parallel=True` runs a level in a thread pool — the
++  injected run_tool must then be thread-safe);
++* a node runs only when every dependency completed (here or in a
++  previous, resumed run); failed/unverified/timed-out dependencies
++  block their transitive dependents, never silently skip them;
++* retry happens only up to max_attempts for a node whose idempotency
++  is *known* True (TaskNode.safe_to_auto_retry). A TimeoutError from
++  run_tool is an outcome_unknown: the effect may already have
++  happened, so it is retried only under that same known-idempotent
++  rule (the #148 rule, at graph level);
++* when capability contracts are supplied, each node is validate_call'd
++  before running — an unknown tool or missing required argument is a
++  refusal, not an execution;
++* when an AuthRegistry is supplied, each node runs under a freshly
++  minted AuthorizationContext bound to (tool, args); a context that
++  does not validate stops that node before run_tool is called;
++* a node with a postcondition label runs the injected verifier
++  (verifier(node, result) -> bool) after execution. No verifier
++  wired, or verifier says no -> status "unverified", dependents
++  blocked. "Executed" is never reported as "verified".
++
++Resume: pass `completed=` (node ids, or a checkpoint dict from a
++previous DagResult.to_checkpoint()) and those nodes are marked
++completed without re-running — completed non-idempotent work is
++never repeated. `on_checkpoint(state)` fires after every node reaches
++a terminal status with a JSON-safe dict; persisting it (plan_state or
++elsewhere) is the caller's choice.
++"""
++
++from __future__ import annotations
++
++from concurrent.futures import ThreadPoolExecutor
++from dataclasses import dataclass, field
++
++from core.capability_contract import validate_call
++from custom_jarvis.task_dag import levels, validate_dag
++
++COMPLETED = "completed"
++FAILED = "failed"
++BLOCKED = "blocked"
++UNVERIFIED = "unverified"
++OUTCOME_UNKNOWN = "outcome_unknown"
++
++_OK_STATUSES = frozenset({COMPLETED})
++
++
++@dataclass
++class DagResult:
++    """Terminal state of one executor run, per node id."""
++
++    task_id: str
++    statuses: dict = field(default_factory=dict)
++    attempts: dict = field(default_factory=dict)
++    errors: dict = field(default_factory=dict)
++    outputs: dict = field(default_factory=dict)  # in-memory only; never checkpointed
++
++    @property
++    def ok(self) -> bool:
++        """True when every node completed (here or in a resumed run)."""
++        return bool(self.statuses) and all(
++            status in _OK_STATUSES for status in self.statuses.values())
++
++    def to_checkpoint(self) -> dict:
++        """JSON-safe resume state: who finished, who did not, and how often tried."""
++        return {
++            "task_id": self.task_id,
++            "statuses": dict(self.statuses),
++            "attempts": dict(self.attempts),
++            "errors": dict(self.errors),
++        }
++
++
++def completed_from_checkpoint(state) -> set:
++    """Node ids a checkpoint dict (or DagResult) says already completed."""
++    if state is None:
++        return set()
++    if hasattr(state, "statuses"):
++        state = state.to_checkpoint()
++    if not isinstance(state, dict):
++        return set()
++    return {node_id for node_id, status in (state.get("statuses") or {}).items()
++            if status == COMPLETED}
++
++
++def _result_ok(result) -> bool:
++    """The run_tool result protocol: .success attr, dict flag, or bare bool."""
++    if isinstance(result, bool):
++        return result
++    if isinstance(result, dict):
++        return bool(result.get("success", True))
++    success = getattr(result, "success", None)
++    return bool(success) if success is not None else result is not None
++
++
++def _result_error(result) -> str:
++    if isinstance(result, dict):
++        return str(result.get("error") or "tool reported failure")
++    error = getattr(result, "error", None)
++    return str(error) if error else "tool reported failure"
++
++
++class DagExecutor:
++    """Execute a validated TaskNode graph through an injected run_tool."""
++
++    def __init__(self, run_tool, *, contracts=None, auth_registry=None,
++                 principal="owner", verifier=None, on_checkpoint=None,
++                 completed=(), task_id="dag", parallel=False):
++        self._run_tool = run_tool
++        self._contracts = contracts
++        self._auth = auth_registry
++        self._principal = principal
++        self._verifier = verifier
++        self._on_checkpoint = on_checkpoint
++        self._completed = completed_from_checkpoint(completed) \
++            if isinstance(completed, (dict, DagResult)) else set(completed or ())
++        self._task_id = str(task_id)
++        self._parallel = bool(parallel)
++
++    # -- per-node gates ---------------------------------------------------
++
++    def _refusal(self, node) -> str:
++        """Pre-flight refusal reason for this node, or "" when it may run."""
++        if self._contracts is not None:
++            decision = validate_call(self._contracts.get(node.tool_name),
++                                     dict(node.args or {}))
++            if not decision.allow:
++                return "contract refusal: " + "; ".join(decision.violations)
++        if self._auth is not None:
++            from core.auth_context import mint
++
++            ctx = self._auth.issue(mint(
++                task_id=self._task_id, principal=self._principal,
++                capability_id=node.tool_name, action="execute",
++                args=dict(node.args or {}),
++                approval_receipt=f"dag:{node.node_id}",
++                operation_id=f"{self._task_id}:{node.node_id}"))
++            ok, why = self._auth.validate(
++                ctx, capability_id=node.tool_name, action="execute",
++                args=dict(node.args or {}))
++            if not ok:
++                return f"authorization refused: {why}"
++        return ""
++
++    # -- single node --------------------------------------------------------
++
++    def _attempt(self, node, result: DagResult) -> str:
++        """Run one node (with its retry budget); return its terminal status."""
++        refusal = self._refusal(node)
++        if refusal:
++            result.errors[node.node_id] = refusal
++            return FAILED
++        budget = node.max_attempts if node.safe_to_auto_retry else 1
++        status = FAILED
++        for _ in range(max(1, budget)):
++            result.attempts[node.node_id] = result.attempts.get(node.node_id, 0) + 1
++            try:
++                outcome = self._run_tool(node)
++            except TimeoutError as exc:
++                result.errors[node.node_id] = f"outcome unknown (timeout): {exc}"
++                status = OUTCOME_UNKNOWN
++                continue  # loop re-checks budget: unknown outcome retries only if known-idempotent
++            if _result_ok(outcome):
++                result.outputs[node.node_id] = outcome
++                status = self._postcondition(node, result, outcome)
++                if status == COMPLETED:
++                    result.errors.pop(node.node_id, None)
++                return status
++            result.errors[node.node_id] = _result_error(outcome)
++            status = FAILED
++        return status
++
++    def _postcondition(self, node, result: DagResult, outcome) -> str:
++        """Verify a successful execution when the node demands a postcondition."""
++        if not node.postcondition:
++            return COMPLETED
++        if self._verifier is None:
++            result.errors[node.node_id] = (
++                f"postcondition '{node.postcondition}' has no verifier wired")
++            return UNVERIFIED
++        if self._verifier(node, outcome):
++            return COMPLETED
++        result.errors[node.node_id] = (
++            f"postcondition '{node.postcondition}' not satisfied")
++        return UNVERIFIED
++
++    # -- graph run ----------------------------------------------------------
++
++    def _deps_satisfied(self, node, result: DagResult) -> bool:
++        return all(result.statuses.get(dep) in _OK_STATUSES
++                   for dep in node.depends_on)
++
++    def _run_node(self, node, result: DagResult) -> None:
++        if node.node_id in self._completed:
++            result.statuses[node.node_id] = COMPLETED
++        elif not self._deps_satisfied(node, result):
++            result.statuses[node.node_id] = BLOCKED
++            result.errors[node.node_id] = "dependency did not complete"
++        else:
++            result.statuses[node.node_id] = self._attempt(node, result)
++        if self._on_checkpoint is not None:
++            self._on_checkpoint(result.to_checkpoint())
++
++    def run(self, nodes) -> DagResult:
++        """Validate, then execute level by level. Raises ValueError if invalid."""
++        nodes = list(nodes)
++        errors = validate_dag(nodes)
++        if errors:
++            raise ValueError("invalid task graph: " + "; ".join(errors))
++        result = DagResult(task_id=self._task_id)
++        for node_id in self._completed:
++            result.statuses[node_id] = COMPLETED
++        for level in levels(nodes):
++            runnable = [n for n in level if n.node_id not in result.statuses]
++            if self._parallel and len(runnable) > 1:
++                with ThreadPoolExecutor(max_workers=len(runnable)) as pool:
++                    list(pool.map(lambda n: self._run_node(n, result), runnable))
++            else:
++                for node in runnable:
++                    self._run_node(node, result)
++        return result
+diff --git a/docs/CAPABILITY_CONTRACT_MAP.md b/docs/CAPABILITY_CONTRACT_MAP.md
+index 32169ed..a8f1f6a 100644
+--- a/docs/CAPABILITY_CONTRACT_MAP.md
++++ b/docs/CAPABILITY_CONTRACT_MAP.md
+@@ -72,17 +72,37 @@ wraps one side leaves the other's tools unenforced.
+   parallel-safe batches. Checkpointing stays in the existing
+   `custom_jarvis/plan_state.py`.
+ 
++## What round 35 landed (2026-12-30)
++
++- **Planner-loop enforcement (#162).** `AutonomousPlanner` builds
++  contracts from the registry rows it already lists, enriches
++  read-only from `ControlledRegistry.READ_ONLY` (the set that already
++  gates approvals; everything else stays unknown), and runs
++  `validate_call` before every `ToolRegistry.execute`. Unknown tools
++  and missing required arguments are refused before any handler runs
++  and travel the ordinary reflection path (`tests/
++  test_planner_contract_enforcement.py`).
++- **Gate-issued envelopes (#164).** `core/custom_gate.run_approved`
++  mints an `AuthorizationContext` (task `voice:<call id>`, principal
++  owner, tier as action, receipt-linked, receipt-TTL expiry) onto the
++  frozen call as `_auth_context` and validates it before the handler
++  runs. Routine calls mint nothing (`tests/test_gate_auth_context.py`).
++- **DAG executor (#163).** `custom_jarvis/task_dag_executor.py` runs
++  validated graphs level by level through an injected `run_tool`:
++  failed/unverified/timed-out dependencies block dependents; retries
++  and timeout-retries only for known-idempotent nodes (#148 rule at
++  graph level); optional contract + auth pre-flight per node;
++  postcondition verification gates "completed"; `completed=`
++  checkpoints resume without re-running finished work
++  (`tests/test_task_dag_executor.py`).
++
+ ## Remaining for #162/#163/#164
+ 
+-1. Enforce `validate_call` inside the planner step loop before
+-   `ToolRegistry.execute`, with contracts carrying real safety
+-   metadata (read-only/idempotent) per tool.
+-2. Route planner execution through `ToolGateway` (or prove the
++1. Route planner execution through `ToolGateway` (or prove the
+    contract check is equivalent at every seam: schema validation,
+    policy decision, approval evidence, timeout/outcome, verifier).
+-3. Wire `AuthorizationContext` issuance into `custom_gate` approval
+-   and consumption into gateway/planner handlers; persist nothing —
+-   PAI/Hub stays the authority of record.
+-4. Executor loop over `task_dag.levels()` with per-node auth context,
+-   resume via `plan_state`, and goal verification via
++2. Consume `_auth_context` inside gateway/planner handlers; persist
++   nothing — PAI/Hub stays the authority of record.
++3. Have the planner consume `task_dag_executor` directly and convert
++   its checkpoints into `plan_state` rows; goal verification via
+    `custom_jarvis/goal_verifier.py`.
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 235a991..888579f 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -3,7 +3,7 @@
+ Generated by `python scripts/map.py --write`. Do not edit by hand;
+ edit the module docstring instead and run it again.
+ 
+-## `core/` — 103 modules, 30,348 lines
++## `core/` — 103 modules, 30,400 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -18,7 +18,7 @@ edit the module docstring instead and run it again.
+ | `audio_features.py` | 256 | core/audio_features.py — is that speech, and have they finished? | test_audio_features |
+ | `audio_ring.py` | 67 | Shared memory circular audio ring buffer reader for ULTRON. | test_hybrid_ipc, test_native_build_check |
+ | `audio_viseme.py` | 67 | PCM loudness and formant-based viseme extraction for the HUD avatar. | test_pillar4_capabilities |
+-| `auth_context.py` | 111 | Task-bound authorization envelope (issue #164 foundation). | test_auth_context |
++| `auth_context.py` | 111 | Task-bound authorization envelope (issue #164 foundation). | test_auth_context, test_task_dag_executor |
+ | `avatar.py` | 799 | Holographic AI head for the HUD centre — the thing that used to be a ring stack | test_expression, test_hud_fixes |
+ | `avatar_mesh.py` | 357 | Human head mesh for the HUD avatar. | test_core_foundation |
+ | `background_tasks.py` | 40 | core/background_tasks.py — keep a loop that lives as long as the process, and say how it ended. | test_background_loops |
+@@ -26,16 +26,16 @@ edit the module docstring instead and run it again.
+ | `boot_guard.py` | 368 | core/boot_guard.py — a change Ultron made to its own code has to survive a start, or it is put back. | test_boot_guard, test_native_claims, test_native_watch |
+ | `branchbound.py` | 156 | core/branchbound.py — deciding whether to act, or to ask, by search. | test_suite_algorithms |
+ | `bridges.py` | 385 | core/bridges.py — talking to big external tools without pretending to own them. | test_health_center, test_suite_providers |
+-| `capability_contract.py` | 131 | One machine-readable capability contract every execution path can share. | test_capability_contract |
++| `capability_contract.py` | 133 | One machine-readable capability contract every execution path can share. | test_capability_contract, test_task_dag_executor |
+ | `close_codes.py` | 87 | core/close_codes.py — reading a provider's close message without guessing. | test_live_probe, test_provider_schema |
+ | `code_checks.py` | 769 | What the coding agent knows about ANY project before it writes, and how it | test_removed_features |
+-| `confirm.py` | 162 | core/confirm.py — a confirmation the model cannot forge. | test_architecture_boundaries, test_ast_guardian_bypasses, test_batch_gate, test_boot_guard, test_boundary_guard, test_computer_settings_receipt, test_gate_holds_input, test_mark_integration, test_memory_safety, test_mental, test_policy, test_prompt_editor, test_prompt_gate, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_suite_safety, test_ui_action |
++| `confirm.py` | 162 | core/confirm.py — a confirmation the model cannot forge. | test_architecture_boundaries, test_ast_guardian_bypasses, test_batch_gate, test_boot_guard, test_boundary_guard, test_computer_settings_receipt, test_gate_auth_context, test_gate_holds_input, test_mark_integration, test_memory_safety, test_mental, test_policy, test_prompt_editor, test_prompt_gate, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_suite_safety, test_ui_action |
+ | `conversation_context.py` | 64 | Bounded transcript carry-over for session changes that cannot resume server state. | test_conversation_context, test_local_context_support |
+ | `cost_accounting.py` | 271 | Explicit-price token cost estimates; never guess provider prices. | test_cost_accounting |
+ | `crash.py` | 467 | core/crash.py — a crash that leaves a record, instead of a window that vanishes. | test_api_key_detect, test_bugfix_pass, test_child_output, test_crash, test_dispatch_smoke, test_edge_cases, test_launch_guard, test_ledger_selfcheck, test_memory_safety, test_native_watch, test_piper_download, test_provider_schema, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_selfimprove, test_tool_contract, test_ui_diagnostics, test_verify_script, test_video_player, test_wake_word, test_web_platforms |
+ | `curriculum.py` | 252 | core/curriculum.py — the eight subjects Ultron holds, from basics to advanced. | test_curriculum, test_mental, test_policy_coverage |
+-| `custom_gate.py` | 395 | Human-only, fail-closed action gate for both MARK voice engines. | test_architecture_boundaries, test_batch_gate, test_boundary_guard, test_computer_settings_receipt, test_display_text, test_gate_holds_input, test_mark_integration, test_policy |
+-| `digest.py` | 221 | core/digest.py — the daily digest: it tells you, and it does nothing else. | test_auth_context, test_background_loops, test_computer_settings_receipt, test_crash, test_plugins_bundle, test_proof_gate, test_self_change, test_suite_assistant |
++| `custom_gate.py` | 445 | Human-only, fail-closed action gate for both MARK voice engines. | test_architecture_boundaries, test_batch_gate, test_boundary_guard, test_computer_settings_receipt, test_display_text, test_gate_auth_context, test_gate_holds_input, test_mark_integration, test_policy |
++| `digest.py` | 221 | core/digest.py — the daily digest: it tells you, and it does nothing else. | test_auth_context, test_background_loops, test_computer_settings_receipt, test_crash, test_gate_auth_context, test_plugins_bundle, test_proof_gate, test_self_change, test_suite_assistant |
+ | `display_text.py` | 93 | core/display_text.py — text that is shown to the owner for a decision, shown as it is. | test_display_text |
+ | `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_bootstrap, test_boundary_guard, test_hybrid_ipc, test_live_probe, test_live_transport, test_setup_overlay_detect, test_workflow_hygiene |
+ | `evolution_rubrics.py` | 99 | Dynamic rubric generation and multi-paradigm architecture tournament for Ultron. | test_evolution_rubrics |
+@@ -63,7 +63,7 @@ edit the module docstring instead and run it again.
+ | `numerics.py` | 154 | core/numerics.py — the small amount of numerical mathematics this project needs. | test_suite_algorithms |
+ | `opportunity_radar.py` | 144 | Deduplicated opportunity signals: normalize, fingerprint, suppress. | test_opportunity_radar |
+ | `orchestrator.py` | 1,363 | The second way to hold the conversation: speech in, a model, speech out. | test_core_foundation, test_native_claims |
+-| `outcome.py` | 274 | core/outcome.py — what a tool tells the model when it is done. | test_action_audit, test_autonomy_upgrades, test_boot_guard, test_bugfix_pass, test_hybrid_ipc, test_memory_safety, test_metacog, test_metacog_service, test_tool_gateway, test_upstream_sync |
++| `outcome.py` | 274 | core/outcome.py — what a tool tells the model when it is done. | test_action_audit, test_autonomy_upgrades, test_boot_guard, test_bugfix_pass, test_hybrid_ipc, test_memory_safety, test_metacog, test_metacog_service, test_task_dag_executor, test_tool_gateway, test_upstream_sync |
+ | `paths.py` | 26 | core/paths.py — where Ultron keeps its own state, decided in one place. | test_applescript_quoting, test_ast_guardian_bypasses, test_bugfix_pass, test_crash, test_edge_cases, test_file_processor_safety, test_native_build_check, test_removed_features, test_updater, test_upstream_sync, test_wallpaper_url |
+ | `personas.py` | 96 | Assistant personas: behavior and face animation, independent of appearance. | test_personas |
+ | `philosophy.py` | 399 | core/philosophy.py — the minds Ultron thinks with. | test_bootstrap, test_philosophy, test_policy_coverage |
+@@ -111,14 +111,14 @@ edit the module docstring instead and run it again.
+ | `webapi.py` | 159 | core/webapi.py — one bounded, cached JSON reader for the public web. | test_schedule_packs, test_web_platforms |
+ | `worktree_isolation.py` | 44 | Ephemeral git worktree isolation for safe automated code edits and tests. | test_pillar4_capabilities |
+ 
+-## `custom_jarvis/` — 39 modules, 15,543 lines
++## `custom_jarvis/` — 40 modules, 15,813 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+ | `addon_runtime.py` | 692 | Optional execution evidence layer; retains the existing approval boundary. | test_autonomy_upgrades, test_repair_judgment, test_shipping, test_unified_undo |
+ | `addon_tools.py` | 539 | Additive, bounded inspection skills. No imports execute projects or install packages. | test_autonomy_upgrades |
+ | `autonomy_governor.py` | 122 | One shared, lock-protected session budget; never authorizes a tool. | test_autonomy_upgrades, test_decision_layers |
+-| `brain.py` | 1,379 | Jarvis Brain - LLM reasoning, intent classification, and skill routing. | test_autonomy_upgrades, test_plan_state, test_setup_overlay_detect |
++| `brain.py` | 1,379 | Jarvis Brain - LLM reasoning, intent classification, and skill routing. | test_autonomy_upgrades, test_plan_state, test_planner_contract_enforcement, test_setup_overlay_detect |
+ | `compat.py` | 196 | Optional-dependency adapters; importing this module needs only Python. | test_autonomy_upgrades |
+ | `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_boundary_guard, test_capability_contract, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_live_probe, test_local_detector, test_local_model, test_mcp_client, test_policy, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
+ | `evidence.py` | 203 | Bounded file verification and conflict-aware write backups. | test_autonomy_upgrades, test_bandit_weighted, test_crash, test_dependency_policy, test_doc_references, test_evolve_script, test_fuzzy, test_meta_tool_radar, test_plan_state, test_proof_gate, test_provider_schema, test_repair_judgment, test_suite_algorithms, test_suite_assistant, test_unified_undo |
+@@ -133,8 +133,8 @@ edit the module docstring instead and run it again.
+ | `metacog.py` | 609 | custom_jarvis/metacog.py — knowing what it knows, and learning how it learns. | test_autonomy_upgrades, test_bandit_weighted, test_decision_layers, test_ledger_selfcheck, test_metacog, test_metacog_service |
+ | `metacog_tools.py` | 404 | custom_jarvis/metacog_tools.py — the metacognitive tools, as tools. | test_autonomy_upgrades |
+ | `pack_tools.py` | 89 | custom_jarvis/pack_tools.py — the handles that let Ultron extend itself. | test_schedule_packs |
+-| `plan_state.py` | 319 | One plan on disk, so a restart does not lose the work. | test_autonomy_upgrades, test_metacog_service, test_plan_state |
+-| `planner.py` | 937 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_metacog_service, test_plan_state, test_self_healing |
++| `plan_state.py` | 319 | One plan on disk, so a restart does not lose the work. | test_autonomy_upgrades, test_metacog_service, test_plan_state, test_planner_contract_enforcement |
++| `planner.py` | 971 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_self_healing |
+ | `preflight.py` | 248 | Read-only preconditions, dependency-aware incidents and optimistic drift guards. | test_autonomy_upgrades |
+ | `repair_adapter.py` | 429 | A bounded Python-shaped argument adapter language, NOT arbitrary Python exec. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `repair_judgment.py` | 127 | Deterministic repair applicability, not model confidence or authorization. | test_repair_judgment |
+@@ -149,9 +149,10 @@ edit the module docstring instead and run it again.
+ | `shortlist.py` | 132 | BM25 ranking: pick the few stored rules that match what was just said. | test_decision_layers |
+ | `skillpacks.py` | 227 | custom_jarvis/skillpacks.py — Ultron writes new skills itself, as data. | test_meta_tool_radar, test_schedule_packs |
+ | `skills.py` | 585 | Auditable skill recipes: deterministic tool plans, never generated Python code. | test_agent_playbook, test_autonomy_upgrades, test_capability_guide, test_curriculum, test_glossary, test_mark_integration, test_meta_tool_radar, test_metacog_service, test_schedule_packs, test_shipping, test_skill_docs |
+-| `task_dag.py` | 137 | Durable dependency-aware task DAG: model + validation (issue #163). | test_task_dag |
++| `task_dag.py` | 140 | Durable dependency-aware task DAG: model + validation (issue #163). | test_task_dag, test_task_dag_executor |
++| `task_dag_executor.py` | 233 | Durable task-DAG executor: runs validated graphs, resumes safely (#163). | test_task_dag_executor |
+ | `telemetry.py` | 105 | Notice when Ultron itself gets slower, without a threshold that goes stale. | test_decision_layers, test_system_monitor |
+-| `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_capability_contract, test_edge_cases, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_policy_coverage, test_provider_schema, test_repair_judgment, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
++| `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_capability_contract, test_edge_cases, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_planner_contract_enforcement, test_policy_coverage, test_provider_schema, test_repair_judgment, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
+ | `update_releases.py` | 262 | Validate signed release metadata before a future staged updater uses it. | test_update_releases |
+ | `vision.py` | 139 | Optional OpenAI-compatible vision transport; disabled until explicitly configured. | test_autonomy_upgrades, test_edge_cases, test_live_config, test_live_transport, test_local_detector, test_metacog_service, test_native_claims, test_routing_runtime, test_ui_bridge, test_ui_ladder |
+ 
+@@ -160,7 +161,7 @@ edit the module docstring instead and run it again.
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+ | `crypto_ident.py` | 113 | crypto_ident — what is this string, and what is this file? | test_plugins_bundle, test_suite_safety |
+-| `custom_jarvis.py` | 67 | Our extra evidence/repair capabilities, hosted inside the original MARK HUD. | test_api_key_detect, test_architecture_boundaries, test_autonomy_upgrades, test_bandit_weighted, test_capability_contract, test_child_output, test_decision_layers, test_dispatch_smoke, test_fast_gate_groups, test_health_center, test_ledger_selfcheck, test_local_fallback, test_mark_integration, test_mcp_client, test_meta_tool_radar, test_metacog, test_metacog_service, test_plan_state, test_policy, test_repair_judgment, test_schedule_packs, test_self_healing, test_self_modify_gate, test_shipping, test_source_hygiene, test_suite_assistant, test_suite_safety, test_task_dag, test_tool_contract, test_unified_undo, test_update_releases, test_upstream_sync, test_web_platforms |
++| `custom_jarvis.py` | 67 | Our extra evidence/repair capabilities, hosted inside the original MARK HUD. | test_api_key_detect, test_architecture_boundaries, test_autonomy_upgrades, test_bandit_weighted, test_capability_contract, test_child_output, test_decision_layers, test_dispatch_smoke, test_fast_gate_groups, test_health_center, test_ledger_selfcheck, test_local_fallback, test_mark_integration, test_mcp_client, test_meta_tool_radar, test_metacog, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_policy, test_repair_judgment, test_schedule_packs, test_self_healing, test_self_modify_gate, test_shipping, test_source_hygiene, test_suite_assistant, test_suite_safety, test_task_dag, test_task_dag_executor, test_tool_contract, test_unified_undo, test_update_releases, test_upstream_sync, test_web_platforms |
+ | `dev_cron.py` | 140 | dev_cron — explain a cron expression in words, and say when it runs next. | test_plugins_bundle, test_suite_safety |
+ | `dev_hash.py` | 70 | dev_hash — hashes, HMAC and base64, in one place. | test_plugins_bundle, test_suite_safety |
+ | `dev_json.py` | 88 | dev_json — look at JSON properly instead of guessing. | test_plugins_bundle, test_suite_safety |
+@@ -184,7 +185,7 @@ edit the module docstring instead and run it again.
+ | `capability_guide.py` | 183 | Map a user's goal to existing tools and skills, including common synonyms. | test_capability_guide, test_policy_coverage |
+ | `code_helper.py` | 715 | The coding helper tool: writes, edits, explains, runs, optimises and builds code, and debugs from a | test_tool_contract, test_unified_undo |
+ | `computer_control.py` | 858 | The desktop-control tool: moves the mouse, clicks, types, presses keys, scrolls, drags, uses the | test_applescript_quoting, test_batch_gate, test_boundary_guard, test_capability_guide, test_computer_capability, test_gate_holds_input, test_policy, test_scroll_units, test_tool_contract, test_ui_control_action |
+-| `computer_settings.py` | 1,305 | Computer settings and window controls: volume, brightness, windows, tabs, scrolling, typing, | test_computer_settings_receipt, test_mute_state, test_policy, test_policy_coverage, test_tool_contract |
++| `computer_settings.py` | 1,305 | Computer settings and window controls: volume, brightness, windows, tabs, scrolling, typing, | test_computer_settings_receipt, test_gate_auth_context, test_mute_state, test_policy, test_policy_coverage, test_tool_contract |
+ | `curriculum.py` | 303 | core/curriculum.py — the syllabus Ultron holds, reachable by voice. | test_curriculum, test_mental, test_policy_coverage |
+ | `desktop.py` | 682 | The desktop tool: the wallpaper, and tidying the Desktop folder, on Windows, macOS and Linux. | test_applescript_quoting, test_autonomy_upgrades, test_boundary_guard, test_capability_guide, test_computer_capability, test_edge_cases, test_policy_coverage, test_scroll_units, test_source_hygiene, test_ui_atspi, test_unified_undo, test_wallpaper_url |
+ | `dev_agent.py` | 1,852 | The coding tool: builds a new project from a description, or changes an existing folder, with the | test_pillar4_capabilities, test_policy, test_runtime_files_ignored, test_unified_undo |
+@@ -223,7 +224,7 @@ edit the module docstring instead and run it again.
+ | `engine_pipeline.py` | 17 | Backward-compatible re-export shim for ``core.orchestrator``. | test_architecture_boundaries, test_audio_features, test_core_foundation, test_live_config, test_live_transport, test_routing_runtime, test_suite_assistant |
+ | `key_detect.py` | 212 | Paste-any-key onboarding: recognise which platform an API key belongs to. | test_api_key_detect |
+ | `llm_openai.py` | 826 | One file, every OpenAI-compatible endpoint — local servers and hosted APIs alike. | test_bugfix_pass, test_edge_cases, test_routing_runtime, test_suite_providers |
+-| `registry.py` | 203 | Discovery and configuration for the providers folder. | test_app_resolver, test_auth_context, test_autonomy_upgrades, test_capability_contract, test_dispatch_smoke, test_edge_cases, test_live_config, test_live_transport, test_mark_integration, test_mcp_client, test_mental, test_plugins_bundle, test_policy_coverage, test_proof_gate, test_providers_panel_reports, test_repair_judgment, test_schedule_packs, test_suite_safety, test_tool_contract, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
++| `registry.py` | 203 | Discovery and configuration for the providers folder. | test_app_resolver, test_auth_context, test_autonomy_upgrades, test_capability_contract, test_dispatch_smoke, test_edge_cases, test_live_config, test_live_transport, test_mark_integration, test_mcp_client, test_mental, test_planner_contract_enforcement, test_plugins_bundle, test_policy_coverage, test_proof_gate, test_providers_panel_reports, test_repair_judgment, test_schedule_packs, test_suite_safety, test_task_dag_executor, test_tool_contract, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
+ | `schema.py` | 458 | Tool declarations, translated — and trimmed to what a small model can hold. | test_edge_cases, test_hybrid_ipc, test_live_config, test_mcp_client, test_prompt_gate, test_provider_schema, test_repair_judgment, test_self_modify_gate, test_tool_contract |
+ | `stt_whisper.py` | 394 | Speech recognition — on this machine, or through a transcription API. | test_local_fallback, test_suite_providers |
+ | `tts_elevenlabs.py` | 301 | ElevenLabs speech synthesis — the multilingual voice. | test_suite_providers |
+@@ -276,7 +277,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 168 modules, 43,558 lines
++## `tests/` — 171 modules, 43,933 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -334,6 +335,7 @@ edit the module docstring instead and run it again.
+ | `test_file_processor_undo.py` | 69 | Tests that processed files can be restored with undo. | — |
+ | `test_find_files_sensitive.py` | 62 | A folder search must not walk into a key store. | — |
+ | `test_fuzzy.py` | 401 | tests/test_fuzzy.py — the matcher, measured as an accuracy, not a vibe. | test_fuzzy |
++| `test_gate_auth_context.py` | 104 | Issue #164: a human approval mints a task-bound authorization envelope. | — |
+ | `test_gate_holds_input.py` | 120 | While the owner is being asked something, nothing but a read runs. | — |
+ | `test_gemini_api_version.py` | 176 | Every Gemini client the program builds says which API version it wants. | test_config_safety, test_live_probe |
+ | `test_gemini_local_auto_fallback.py` | 44 | Test automatic local model failover when cloud rungs are exhausted. | test_gemini_resilience |
+@@ -380,6 +382,7 @@ edit the module docstring instead and run it again.
+ | `test_pillar4_capabilities.py` | 82 | Tests for Pillar 3 & 4 modules: ui_events, media_control, worktree_isolation, audio_viseme. | — |
+ | `test_piper_download.py` | 197 | `providers/tts_piper.py` `download`: a voice is listed as installed only when both of its files are whole. | — |
+ | `test_plan_state.py` | 260 | A plan must survive a restart. These tests kill the process and start it again. | — |
++| `test_planner_contract_enforcement.py` | 86 | Issue #162: the planner loop enforces the capability contract. | — |
+ | `test_plugins_bundle.py` | 262 | Tests for the twelve shipped plugins, run through the real plugin loader. | — |
+ | `test_policy.py` | 313 | Offline tests for risk-tiered consent (core/policy.py + core/custom_gate.py). | — |
+ | `test_policy_coverage.py` | 98 | Tripwires for known core/policy.py table drift (issues #176, #180). | test_policy |
+@@ -421,6 +424,7 @@ edit the module docstring instead and run it again.
+ | `test_supervisor_source.py` | 171 | The Job Object supervisor, checked by reading its source. It is not checked by running it. | — |
+ | `test_system_monitor.py` | 34 | Tests for actions/system_monitor.py power, lock, and hardware telemetry. | — |
+ | `test_task_dag.py` | 73 | Issue #163 foundation: the task graph validates before anything runs. | — |
++| `test_task_dag_executor.py` | 185 | Issue #163: the DAG executor runs validated graphs and resumes safely. | — |
+ | `test_test_sharding.py` | 45 | Tests for deterministic module-level unittest sharding. | — |
+ | `test_themes.py` | 25 | Named HUD theme presets remain deterministic and separate from custom colours. | — |
+ | `test_tool_contract.py` | 333 | tests/test_tool_contract.py — what the model is told against what the code does. | test_tool_contract |
+diff --git a/tests/test_gate_auth_context.py b/tests/test_gate_auth_context.py
+new file mode 100644
+index 0000000..5f88665
+--- /dev/null
++++ b/tests/test_gate_auth_context.py
+@@ -0,0 +1,104 @@
++"""Issue #164: a human approval mints a task-bound authorization envelope.
++
++run_approved (core/custom_gate.py) now carries an AuthorizationContext
++on the frozen call — _auth_context, never inside model args — bound to
++the approved tool+args digest, expiring with the receipt. Routine
++calls mint nothing: no human approved them, so no envelope claims
++otherwise. Revocation fails closed at validate time.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import threading
++import unittest
++from types import SimpleNamespace
++from unittest.mock import patch
++
++from core import custom_gate
++
++
++def _resp(id, name, response):
++    return SimpleNamespace(id=id, name=name, response=response)
++
++
++class GateAuthContextTests(unittest.TestCase):
++    def _approved_run(self, name, args, call_id="9"):
++        """Drive dispatch until the human 'accepts'; return what the handler saw."""
++        captured = {}
++
++        async def handler(fc):
++            captured["fc"] = fc
++            return _resp(fc.id, fc.name, {"result": "ran"})
++
++        def fake_request(key, title, detail, run):
++            captured["run"] = run
++            return "awaiting confirmation"
++
++        async def go():
++            fc = SimpleNamespace(id=call_id, name=name, args=dict(args))
++            with patch("core.confirm.pending_title", return_value=None), \
++                    patch("core.confirm.request", fake_request):
++                await custom_gate.dispatch(fc, handler, None, _resp)
++                worker = threading.Thread(target=captured["run"], daemon=True)
++                worker.start()
++                for _ in range(200):
++                    if "fc" in captured:
++                        break
++                    await asyncio.sleep(0.02)
++                worker.join(timeout=5)
++            return captured.get("fc")
++
++        return asyncio.run(go())
++
++    def test_approved_call_carries_a_bound_envelope(self):
++        fc = self._approved_run("computer_settings", {"action": "restart"})
++        self.assertIsNotNone(fc, "handler never ran after approval")
++        ctx = custom_gate.auth_context_for(fc)
++        self.assertIsNotNone(ctx)
++        self.assertEqual(ctx.capability_id, "computer_settings")
++        self.assertEqual(ctx.principal, "owner")
++        self.assertEqual(ctx.task_id, "voice:9")
++        self.assertEqual(ctx.approval_receipt,
++                         getattr(fc, "_approval_token", None))
++        ok, why = custom_gate._AUTH_REGISTRY.validate(
++            ctx, capability_id="computer_settings", action=ctx.action,
++            args={"action": "restart"})
++        self.assertTrue(ok, why)
++        # The envelope is bound to the approved arguments, not just the tool.
++        ok, why = custom_gate._AUTH_REGISTRY.validate(
++            ctx, capability_id="computer_settings", action=ctx.action,
++            args={"action": "shutdown"})
++        self.assertFalse(ok)
++        self.assertIn("digest", why)
++
++    def test_revocation_fails_closed_after_approval(self):
++        fc = self._approved_run("computer_settings", {"action": "restart"},
++                                call_id="10")
++        ctx = custom_gate.auth_context_for(fc)
++        self.assertEqual(custom_gate.revoke_task_auth("voice:10"), 1)
++        ok, why = custom_gate._AUTH_REGISTRY.validate(
++            ctx, capability_id="computer_settings", action=ctx.action,
++            args={"action": "restart"})
++        self.assertFalse(ok)
++        self.assertIn("revoked", why)
++
++    def test_routine_call_mints_no_envelope(self):
++        seen = {}
++
++        async def handler(fc):
++            seen["ctx"] = custom_gate.auth_context_for(fc)
++            return _resp(fc.id, fc.name, {"result": "ran"})
++
++        async def go():
++            fc = SimpleNamespace(id="3", name="system_status", args={})
++            with patch("core.confirm.pending_title", return_value=None):
++                return await custom_gate.dispatch(fc, handler, None, _resp)
++
++        out = asyncio.run(go())
++        self.assertEqual(out.response["result"], "ran")
++        self.assertIsNone(seen["ctx"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_planner_contract_enforcement.py b/tests/test_planner_contract_enforcement.py
+new file mode 100644
+index 0000000..0876ea0
+--- /dev/null
++++ b/tests/test_planner_contract_enforcement.py
+@@ -0,0 +1,86 @@
++"""Issue #162: the planner loop enforces the capability contract.
++
++Before this slice the planner called ToolRegistry.execute with
++whatever arguments the brain produced — a missing required argument
++became a handler TypeError, and an unknown tool name became a
++registry miss, both discovered inside the tool. Now validate_call
++runs first: unknown capabilities and missing required arguments are
++refused before any handler executes, and the refusal travels the
++ordinary reflection path like any tool failure.
++"""
++
++from __future__ import annotations
++
++import tempfile
++import unittest
++from pathlib import Path
++from unittest.mock import MagicMock, patch
++
++from custom_jarvis import plan_state
++from custom_jarvis.planner import AutonomousPlanner
++from custom_jarvis.tools import ToolRegistry, ToolResult
++
++
++class PlannerContractTests(unittest.TestCase):
++    def setUp(self):
++        self.calls = []
++        registry = ToolRegistry()
++
++        @registry.register(name="needs_path")
++        def needs_path(path):
++            self.calls.append(path)
++            return ToolResult(True, output=f"wrote {path}")
++
++        @registry.register(name="peek")
++        def peek():
++            self.calls.append("peek")
++            return ToolResult(True, output="seen")
++
++        self.brain = MagicMock()
++        self.brain.reflect_and_correct.return_value = MagicMock(
++            action="ABORT", explanation="stop", new_tool_name=None,
++            new_tool_args=None)
++        self.planner = AutonomousPlanner(
++            brain=self.brain, tool_registry=registry, verbose=False)
++        folder = tempfile.TemporaryDirectory()
++        self.addCleanup(folder.cleanup)
++        patcher = patch.object(plan_state, "FOLDER", Path(folder.name))
++        patcher.start()
++        self.addCleanup(patcher.stop)
++
++    def test_complete_call_runs_the_tool(self):
++        result = self.planner.execute(
++            "write it",
++            prepared_steps=[{"tool_name": "needs_path",
++                             "tool_args": {"path": "a.txt"}}])
++        self.assertTrue(result.success)
++        self.assertEqual(self.calls, ["a.txt"])
++
++    def test_missing_required_argument_is_refused_before_execution(self):
++        result = self.planner.execute(
++            "write it",
++            prepared_steps=[{"tool_name": "needs_path", "tool_args": {}}])
++        self.assertFalse(result.success)
++        self.assertEqual(self.calls, [])  # handler never invoked
++        step = result.plan.steps[0]
++        self.assertIn("Contract refusal", step.error or "")
++        self.assertIn("missing required argument: path", step.error or "")
++
++    def test_unknown_capability_is_refused_before_execution(self):
++        result = self.planner.execute(
++            "mystery",
++            prepared_steps=[{"tool_name": "ghost_tool", "tool_args": {}}])
++        self.assertFalse(result.success)
++        self.assertEqual(self.calls, [])
++        self.assertIn("unknown capability",
++                      result.plan.steps[0].error or "")
++
++    def test_no_arg_tool_still_runs(self):
++        result = self.planner.execute(
++            "peek", prepared_steps=[{"tool_name": "peek", "tool_args": {}}])
++        self.assertTrue(result.success)
++        self.assertEqual(self.calls, ["peek"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_task_dag_executor.py b/tests/test_task_dag_executor.py
+new file mode 100644
+index 0000000..6118735
+--- /dev/null
++++ b/tests/test_task_dag_executor.py
+@@ -0,0 +1,185 @@
++"""Issue #163: the DAG executor runs validated graphs and resumes safely.
++
++Fail-closed semantics under test: invalid graphs never run; a failed
++or unverified dependency blocks (never silently skips) its dependents;
++retries and timeout-retries happen only for known-idempotent nodes;
++contract and authorization refusals stop a node before its tool runs;
++a resumed run never re-runs completed work.
++"""
++
++from __future__ import annotations
++
++import json
++import unittest
++
++from core.auth_context import AuthRegistry
++from core.capability_contract import CapabilityContract
++from custom_jarvis.task_dag import TaskNode
++from custom_jarvis.task_dag_executor import (
++    BLOCKED,
++    COMPLETED,
++    FAILED,
++    OUTCOME_UNKNOWN,
++    UNVERIFIED,
++    DagExecutor,
++    completed_from_checkpoint,
++)
++
++
++def node(node_id, deps=(), **kw):
++    kw.setdefault("args", {"path": f"{node_id}.txt"})
++    return TaskNode(node_id=node_id, tool_name=kw.pop("tool_name", "tool"),
++                    depends_on=tuple(deps), **kw)
++
++
++class Recorder:
++    """run_tool fake: records calls; outcomes scripted per node id."""
++
++    def __init__(self, script=None):
++        self.calls = []
++        self.script = script or {}
++
++    def __call__(self, nd):
++        self.calls.append(nd.node_id)
++        outcome = self.script.get(nd.node_id, True)
++        if callable(outcome):
++            return outcome(nd)
++        if isinstance(outcome, list):
++            step = outcome.pop(0)
++            if isinstance(step, BaseException):
++                raise step
++            return step
++        if isinstance(outcome, BaseException):
++            raise outcome
++        return outcome
++
++
++class DagExecutorTests(unittest.TestCase):
++    def test_chain_runs_in_dependency_order(self):
++        rec = Recorder()
++        result = DagExecutor(rec).run([node("a"), node("b", ["a"]),
++                                       node("c", ["b"])])
++        self.assertTrue(result.ok)
++        self.assertEqual(rec.calls, ["a", "b", "c"])
++        self.assertEqual(result.statuses,
++                         {"a": COMPLETED, "b": COMPLETED, "c": COMPLETED})
++
++    def test_failed_dependency_blocks_dependents_not_siblings(self):
++        rec = Recorder({"b": False})
++        result = DagExecutor(rec).run([
++            node("a"), node("b", ["a"]), node("c", ["a"]), node("d", ["b", "c"])])
++        self.assertFalse(result.ok)
++        self.assertEqual(result.statuses["b"], FAILED)
++        self.assertEqual(result.statuses["c"], COMPLETED)
++        self.assertEqual(result.statuses["d"], BLOCKED)
++        self.assertNotIn("d", rec.calls)
++
++    def test_invalid_graph_raises_before_anything_runs(self):
++        rec = Recorder()
++        with self.assertRaises(ValueError):
++            DagExecutor(rec).run([node("a", ["b"]), node("b", ["a"])])
++        self.assertEqual(rec.calls, [])
++
++    def test_retry_only_for_known_idempotent_nodes(self):
++        rec = Recorder({"a": [False, False, True]})
++        result = DagExecutor(rec).run(
++            [node("a", idempotent=True, max_attempts=3)])
++        self.assertEqual(result.statuses["a"], COMPLETED)
++        self.assertEqual(result.attempts["a"], 3)
++
++        rec2 = Recorder({"a": [False, True]})
++        result2 = DagExecutor(rec2).run([node("a", max_attempts=3)])
++        self.assertEqual(result2.statuses["a"], FAILED)
++        self.assertEqual(result2.attempts["a"], 1)
++
++    def test_timeout_is_outcome_unknown_and_not_blindly_retried(self):
++        rec = Recorder({"a": TimeoutError("slow"), "b": True})
++        result = DagExecutor(rec).run([node("a"), node("b", ["a"])])
++        self.assertEqual(result.statuses["a"], OUTCOME_UNKNOWN)
++        self.assertEqual(result.attempts["a"], 1)
++        self.assertEqual(result.statuses["b"], BLOCKED)
++
++    def test_timeout_retries_when_known_idempotent(self):
++        rec = Recorder({"a": [TimeoutError("slow"), True]})
++        result = DagExecutor(rec).run(
++            [node("a", idempotent=True, max_attempts=2)])
++        self.assertEqual(result.statuses["a"], COMPLETED)
++        self.assertEqual(result.attempts["a"], 2)
++
++    def test_contract_refusal_never_calls_the_tool(self):
++        contracts = {"tool": CapabilityContract(
++            name="tool", required_args=("path", "mode"))}
++        rec = Recorder()
++        result = DagExecutor(rec, contracts=contracts).run([node("a")])
++        self.assertEqual(result.statuses["a"], FAILED)
++        self.assertIn("contract refusal", result.errors["a"])
++        self.assertEqual(rec.calls, [])
++
++    def test_unknown_capability_is_refused(self):
++        rec = Recorder()
++        result = DagExecutor(rec, contracts={}).run([node("a")])
++        self.assertEqual(result.statuses["a"], FAILED)
++        self.assertEqual(rec.calls, [])
++
++    def test_authorization_runs_under_a_bound_context(self):
++        registry = AuthRegistry()
++        rec = Recorder()
++        result = DagExecutor(rec, auth_registry=registry,
++                             task_id="task-7").run([node("a")])
++        self.assertEqual(result.statuses["a"], COMPLETED)
++        self.assertEqual(rec.calls, ["a"])
++
++    def test_authorization_refusal_stops_the_node(self):
++        registry = AuthRegistry()
++        registry.validate = lambda *a, **k: (False, "boom")  # noqa: ARG005
++        rec = Recorder()
++        result = DagExecutor(rec, auth_registry=registry).run([node("a")])
++        self.assertEqual(result.statuses["a"], FAILED)
++        self.assertIn("authorization refused", result.errors["a"])
++        self.assertEqual(rec.calls, [])
++
++    def test_postcondition_without_verifier_is_unverified(self):
++        rec = Recorder()
++        result = DagExecutor(rec).run(
++            [node("a", postcondition="file exists"), node("b", ["a"])])
++        self.assertEqual(result.statuses["a"], UNVERIFIED)
++        self.assertEqual(result.statuses["b"], BLOCKED)
++
++    def test_postcondition_verdict_gates_completion(self):
++        rec = Recorder()
++        exc = DagExecutor(rec, verifier=lambda nd, out: nd.node_id == "a")
++        result = exc.run([node("a", postcondition="p"),
++                          node("b", ["a"], postcondition="p")])
++        self.assertEqual(result.statuses["a"], COMPLETED)
++        self.assertEqual(result.statuses["b"], UNVERIFIED)
++
++    def test_resume_never_reruns_completed_work(self):
++        first = DagExecutor(Recorder({"b": False})).run(
++            [node("a"), node("b", ["a"]), node("c", ["b"])])
++        self.assertEqual(completed_from_checkpoint(first.to_checkpoint()), {"a"})
++
++        rec = Recorder()
++        second = DagExecutor(rec, completed=first.to_checkpoint(),
++                             task_id=first.task_id).run(
++            [node("a"), node("b", ["a"]), node("c", ["b"])])
++        self.assertTrue(second.ok)
++        self.assertEqual(rec.calls, ["b", "c"])  # "a" not re-run
++
++    def test_checkpoint_callback_receives_json_safe_states(self):
++        states = []
++        DagExecutor(Recorder(), on_checkpoint=states.append).run(
++            [node("a"), node("b", ["a"])])
++        self.assertTrue(states)
++        json.dumps(states[-1])  # must serialize as-is
++        self.assertEqual(states[-1]["statuses"]["b"], COMPLETED)
++
++    def test_parallel_level_completes(self):
++        rec = Recorder()
++        result = DagExecutor(rec, parallel=True).run(
++            [node("a"), node("b", ["a"]), node("c", ["a"]), node("d", ["b", "c"])])
++        self.assertTrue(result.ok)
++        self.assertEqual(sorted(rec.calls), ["a", "b", "c", "d"])
 +
 +
 +if __name__ == "__main__":
