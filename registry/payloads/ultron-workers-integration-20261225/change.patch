@@ -1,7 +1,7 @@
 From 2d349cf68c07e4ea6f439d193b69325ceea520ab Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:32:42 +0000
-Subject: [PATCH 1/7] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#165)?=
+Subject: [PATCH 1/8] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#165)?=
  =?UTF-8?q?,=20route=20scorecard=20(#167),=20opportunity=20dedupe=20core?=
  =?UTF-8?q?=20(#172)=20=E2=80=94=20first=20slices?=
 MIME-Version: 1.0
@@ -893,7 +893,7 @@ index 0000000..8678598
 From 0fccc3ec944e0c84ced520748949856774bfd41c Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:48:22 +0000
-Subject: [PATCH 2/7] diag(temp): sandbox verdicts as annotations (round-33
+Subject: [PATCH 2/8] diag(temp): sandbox verdicts as annotations (round-33
  Windows hunt)
 
 ---
@@ -958,7 +958,7 @@ index 8678598..c14353a 100644
 From 86aa75e41cea2f4a856035d13617efe37effdb09 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:00:11 +0000
-Subject: [PATCH 3/7] test: strip diagnostic prints; MAP regen (final)
+Subject: [PATCH 3/8] test: strip diagnostic prints; MAP regen (final)
 
 ---
  docs/MAP.md                     | 4 ++--
@@ -1022,7 +1022,7 @@ index c14353a..8678598 100644
 From 392ebf7954f23fcc4d2a3e58a02ceadbc003a9f1 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:19:34 +0000
-Subject: [PATCH 4/7] feat(epics): capability contract + parity (#162),
+Subject: [PATCH 4/8] feat(epics): capability contract + parity (#162),
  authorization envelope (#164), task DAG core (#163)
 
 ---
@@ -1977,7 +1977,7 @@ index 0000000..2bb65be
 From d01f4047ce18a791bf70f344dc89bd58a1c83927 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:37:07 +0000
-Subject: [PATCH 5/7] feat(epics): planner contract enforcement (#162), gate
+Subject: [PATCH 5/8] feat(epics): planner contract enforcement (#162), gate
  auth envelopes (#164), DAG executor (#163)
 
 ---
@@ -3064,7 +3064,7 @@ index 0000000..6118735
 From 99cb4cc20a0e337bf36d80bb0963b89ea8a3ce31 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:18:35 +0000
-Subject: [PATCH 6/7] feat(epics): planner gateway routing (#162), live route
+Subject: [PATCH 6/8] feat(epics): planner gateway routing (#162), live route
  recording (#167), radar producers (#172)
 
 ---
@@ -4237,7 +4237,7 @@ index 0000000..0a7f42e
 From c7d12a201c5d4c47ed48f517c0db61f4751793a1 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:32:36 +0000
-Subject: [PATCH 7/7] diag(temp): shard failures as annotations (round-36
+Subject: [PATCH 7/8] diag(temp): shard failures as annotations (round-36
  Windows hunt)
 
 ---
@@ -4283,6 +4283,61 @@ index e8db733..6e9db42 100644
 +              flush=True)
 +    print(f"::error::DIAG36 shard={args.shard + 1} failures={len(result.failures)} "
 +          f"errors={len(result.errors)} tests={result.testsRun}", flush=True)
+     return 0 if result.wasSuccessful() else 1
+ 
+ 
+-- 
+2.39.5
+
+
+From d82121491d2ec09e9d12ee2b6ac8169cc6cdad97 Mon Sep 17 00:00:00 2001
+From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:43:57 +0000
+Subject: [PATCH 8/8] test: strip diagnostic prints; MAP regen (final)
+
+---
+ docs/MAP.md               | 4 ++--
+ scripts/run_test_shard.py | 8 --------
+ 2 files changed, 2 insertions(+), 10 deletions(-)
+
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 721abbe..31388f0 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -240,7 +240,7 @@ edit the module docstring instead and run it again.
+ | `config_manager.py` | 1,070 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_native_watch, test_persona_switch_settings, test_philosophy, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
+ | `memory_manager.py` | 802 | The long-term memory: what the user has asked Ultron to remember. | test_atomic_file, test_edge_cases, test_memory_changes, test_memory_safety, test_proof_gate, test_runtime_files_ignored, test_session_memory_search, test_suite_assistant, test_suite_safety, test_unified_undo, test_verify_script |
+ 
+-## `scripts/` — 34 modules, 11,710 lines
++## `scripts/` — 34 modules, 11,702 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -267,7 +267,7 @@ edit the module docstring instead and run it again.
+ | `pr_readiness.py` | 256 | Audit one PR's promotion readiness; never merge or guess. | test_pr_readiness |
+ | `proof_gate.py` | 3,038 | PROOF GATE — does the claim hold, end to end, on this machine? | test_ast_guardian_bypasses, test_background_loops, test_glossary, test_proof_gate, test_self_change, test_suite_safety, test_tool_usage_loop, test_ui_bridge, test_workflow_hygiene |
+ | `restart_handoff.py` | 192 | scripts/restart_handoff.py — the detached launcher behind an update restart. | test_bugfix_pass, test_updater |
+-| `run_test_shard.py` | 87 | Run one deterministic, module-isolated shard of the unittest suite. | test_test_sharding |
++| `run_test_shard.py` | 79 | Run one deterministic, module-isolated shard of the unittest suite. | test_test_sharding |
+ | `stress_custom.py` | 200 | Reproducible local repair stress checks; no real model/provider calls. | — |
+ | `upstream_sync.py` | 982 | Compare upstream Mark with Ultron and say, in plain words, what moved and what needs a decision. | test_glossary, test_upstream_sync |
+ | `verify.py` | 237 | Offline migration verification; never starts a voice session or contacts a provider. | test_boot_guard, test_dependency_policy, test_health_center, test_ledger_selfcheck, test_local_ocr, test_mental, test_metacog, test_schedule_packs, test_self_change, test_shipping, test_suite_algorithms, test_suite_safety, test_verify_script, test_web_platforms, test_workflow_hygiene |
+diff --git a/scripts/run_test_shard.py b/scripts/run_test_shard.py
+index 6e9db42..e8db733 100644
+--- a/scripts/run_test_shard.py
++++ b/scripts/run_test_shard.py
+@@ -72,14 +72,6 @@ def main(argv=None) -> int:
+         flush=True,
+     )
+     result = unittest.TextTestRunner(verbosity=args.verbosity).run(suite)
+-    # DIAG36 (temporary): name every failure as an annotation — job logs are
+-    # unreachable from the sandbox, annotations are the only channel.
+-    for _case, _tb in list(result.failures) + list(result.errors):
+-        _line = (_tb.strip().splitlines() or ["?"])[-1][:160]
+-        print(f"::error::DIAG36 shard={args.shard + 1} {_case.id()} :: {_line}",
+-              flush=True)
+-    print(f"::error::DIAG36 shard={args.shard + 1} failures={len(result.failures)} "
+-          f"errors={len(result.errors)} tests={result.testsRun}", flush=True)
      return 0 if result.wasSuccessful() else 1
  
  
