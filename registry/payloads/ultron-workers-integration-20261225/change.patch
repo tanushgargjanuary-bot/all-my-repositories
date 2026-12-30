@@ -1,7 +1,7 @@
 From 2d349cf68c07e4ea6f439d193b69325ceea520ab Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:32:42 +0000
-Subject: [PATCH 1/8] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#165)?=
+Subject: [PATCH 1/9] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#165)?=
  =?UTF-8?q?,=20route=20scorecard=20(#167),=20opportunity=20dedupe=20core?=
  =?UTF-8?q?=20(#172)=20=E2=80=94=20first=20slices?=
 MIME-Version: 1.0
@@ -893,7 +893,7 @@ index 0000000..8678598
 From 0fccc3ec944e0c84ced520748949856774bfd41c Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:48:22 +0000
-Subject: [PATCH 2/8] diag(temp): sandbox verdicts as annotations (round-33
+Subject: [PATCH 2/9] diag(temp): sandbox verdicts as annotations (round-33
  Windows hunt)
 
 ---
@@ -958,7 +958,7 @@ index 8678598..c14353a 100644
 From 86aa75e41cea2f4a856035d13617efe37effdb09 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:00:11 +0000
-Subject: [PATCH 3/8] test: strip diagnostic prints; MAP regen (final)
+Subject: [PATCH 3/9] test: strip diagnostic prints; MAP regen (final)
 
 ---
  docs/MAP.md                     | 4 ++--
@@ -1022,7 +1022,7 @@ index c14353a..8678598 100644
 From 392ebf7954f23fcc4d2a3e58a02ceadbc003a9f1 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:19:34 +0000
-Subject: [PATCH 4/8] feat(epics): capability contract + parity (#162),
+Subject: [PATCH 4/9] feat(epics): capability contract + parity (#162),
  authorization envelope (#164), task DAG core (#163)
 
 ---
@@ -1977,7 +1977,7 @@ index 0000000..2bb65be
 From d01f4047ce18a791bf70f344dc89bd58a1c83927 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:37:07 +0000
-Subject: [PATCH 5/8] feat(epics): planner contract enforcement (#162), gate
+Subject: [PATCH 5/9] feat(epics): planner contract enforcement (#162), gate
  auth envelopes (#164), DAG executor (#163)
 
 ---
@@ -3064,7 +3064,7 @@ index 0000000..6118735
 From 99cb4cc20a0e337bf36d80bb0963b89ea8a3ce31 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:18:35 +0000
-Subject: [PATCH 6/8] feat(epics): planner gateway routing (#162), live route
+Subject: [PATCH 6/9] feat(epics): planner gateway routing (#162), live route
  recording (#167), radar producers (#172)
 
 ---
@@ -4237,7 +4237,7 @@ index 0000000..0a7f42e
 From c7d12a201c5d4c47ed48f517c0db61f4751793a1 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:32:36 +0000
-Subject: [PATCH 7/8] diag(temp): shard failures as annotations (round-36
+Subject: [PATCH 7/9] diag(temp): shard failures as annotations (round-36
  Windows hunt)
 
 ---
@@ -4293,7 +4293,7 @@ index e8db733..6e9db42 100644
 From d82121491d2ec09e9d12ee2b6ac8169cc6cdad97 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:43:57 +0000
-Subject: [PATCH 8/8] test: strip diagnostic prints; MAP regen (final)
+Subject: [PATCH 8/9] test: strip diagnostic prints; MAP regen (final)
 
 ---
  docs/MAP.md               | 4 ++--
@@ -4341,6 +4341,2481 @@ index 6e9db42..e8db733 100644
      return 0 if result.wasSuccessful() else 1
  
  
+-- 
+2.39.5
+
+
+From 02a79ff617b212f25aa5a493a8bf8a8c1e32237f Mon Sep 17 00:00:00 2001
+From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:04:22 +0000
+Subject: [PATCH 9/9] feat(epics): ten-issue round #162-#171 slices (gateway
+ default, DAG planner, envelopes, worker, PAI, voice, desktop, browser
+ artifact, repair experiments)
+
+---
+ CHANGELOG.md                              |   8 +
+ core/browser_artifact.py                  | 143 +++++++++++++++++
+ core/desktop_postconditions.py            | 111 +++++++++++++
+ core/disposable_worker.py                 |  92 +++++++++++
+ core/pai_gateway.py                       | 187 ++++++++++++++++++++++
+ core/route_scorecard.py                   |  24 +++
+ core/routing_runtime.py                   |   1 +
+ core/tool_gateway.py                      |   6 +
+ core/voice_turns.py                       | 183 +++++++++++++++++++++
+ custom_jarvis/planner.py                  |  72 +++++++--
+ custom_jarvis/repair_experiments.py       | 171 ++++++++++++++++++++
+ custom_jarvis/service.py                  |   6 +-
+ docs/CAPABILITY_CONTRACT_MAP.md           |  32 +++-
+ docs/MAP.md                               |  69 ++++----
+ docs/engineering/POLICY_PATCH_PROPOSAL.md |  32 ++++
+ main.py                                   |   4 +
+ tests/test_browser_artifact.py            |  83 ++++++++++
+ tests/test_desktop_postconditions.py      | 106 ++++++++++++
+ tests/test_disposable_worker.py           |  66 ++++++++
+ tests/test_gate_auth_context.py           |  33 ++++
+ tests/test_pai_gateway.py                 | 122 ++++++++++++++
+ tests/test_planner_dag.py                 | 153 ++++++++++++++++++
+ tests/test_planner_gateway.py             |   9 ++
+ tests/test_repair_experiments.py          |  99 ++++++++++++
+ tests/test_route_scorecard.py             |  38 +++++
+ tests/test_voice_turns.py                 | 102 ++++++++++++
+ 26 files changed, 1907 insertions(+), 45 deletions(-)
+ create mode 100644 core/browser_artifact.py
+ create mode 100644 core/desktop_postconditions.py
+ create mode 100644 core/disposable_worker.py
+ create mode 100644 core/pai_gateway.py
+ create mode 100644 core/voice_turns.py
+ create mode 100644 custom_jarvis/repair_experiments.py
+ create mode 100644 tests/test_browser_artifact.py
+ create mode 100644 tests/test_desktop_postconditions.py
+ create mode 100644 tests/test_disposable_worker.py
+ create mode 100644 tests/test_pai_gateway.py
+ create mode 100644 tests/test_planner_dag.py
+ create mode 100644 tests/test_repair_experiments.py
+ create mode 100644 tests/test_voice_turns.py
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index a54d28b..80755fc 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
+ 
+ ## [Unreleased]
+ 
++### Ten-issue round: gateway default, DAG-in-planner, envelopes, worker, PAI gateway, voice turns, desktop postconditions, browser artifacts, repair experiments (2026-12-30)
++
++**What changed.** The next ten epic fronts (#162–#171), each a first or next slice; every epic stays open. #162: the service constructs its planner with `route_through_gateway=True` — gateway routing is now the production default at that seam (planner class default unchanged), with the metacog service suite as soak evidence. #163: `AutonomousPlanner.execute_dag` runs validated task DAGs through the planner's own registry with the shared #162 contract pre-flight, `completed=` resume, and postcondition verification from tool-result markers. #164: `ExecutionContext` carries `authorization_context` and `main._execute_tool_approved` forwards the frozen call's envelope into both the context and handler `action_ctx`. #165: `core/disposable_worker.py` runs commands in throwaway, env-scrubbed workspaces (kept only on request; `dispose()` refuses non-worker paths), and `docs/engineering/POLICY_PATCH_PROPOSAL.md` gains hunk 7 proposing `self_change.rehearse()` route through the hardened sandbox — owner-applied, protected file untouched. #166: `core/pai_gateway.py` is a read-only context-pack gateway over an injected transport — active/in-validity/unsuperseded/fresh records only, provenance on every item, untrusted-content marking, char-budget truncation reported, dead sources become stated limitations; no retrieval engine is copied (none exists in this repo) and there is no write surface. #167: `RouteOutcome.recorded_at` + `RouteRecorder.mark_verified_window` — a goal-verified plan credits the conversation attempts recorded during its span; the service passes the live recorder to its planner. #168: `core/voice_turns.py` is a generation-bound turn controller (explicit states, stale chunks dropped and counted, interrupt stops playback and cancels exactly the old generation, panic stop from any state, transition latency measurable) — engines still report `barge_in=False` until their adapters wire detection. #169: `core/desktop_postconditions.py` judges fresh ui_tree snapshots (exists/value/enabled/absent/window-title; ambiguity is a named failure) and `verify_after` makes "dispatched" vs "verified" an honest three-state answer. #170: `core/browser_artifact.py` saves captured pages into the approved workspace atomically with a provenance manifest (URL, capture time, sha256, untrusted marking) and verifies by reopening — hash + expected sections, traversal rejected. #171: `custom_jarvis/repair_experiments.py` is the judgment core — evidence-required, falsifying-test-required, guardrail-regression-proof (with tolerances and explicit metric directions), ledger keeping rejected hypotheses as evidence; acceptance only ever means "may proceed to existing self-change stages".
++
++**Checked.** New suites for every slice (disposable worker, PAI gateway, voice turns, desktop postconditions, browser artifact, repair experiments, planner DAG) plus extended scorecard/gate/gateway suites; neighbours incl. metacog service + autonomy upgrades (real planner executions now through the gateway at the service seam) OK; ceilings held without raising (`evaluate_experiment` split into helpers); `scripts/fast_verify.py` 12/12; lint ratchet clean. The one local `test_routing_runtime` error (sandbox `libGL` missing) reproduces identically on the base commit. Hosted CI on the draft PR is the arbiter.
++
++**Boundary.** Per-epic remainders: #162 class-default flip/equivalence proof, #163 planner-loop unification + plan_state conversion, #164 handler adoption, #165 owner-applied hunk 7 + low-privilege worker, #166 live transport + PIS acceptance tests, #167 harness-fed verified outcomes (#198 stack), #168 engine wiring + hardware latency, #169 real-desktop workflows, #170 owner-machine run, #171 self-change pipeline integration. #172 persistence, #173 HUD inbox, #174 proof gate are the following round.
++
+ ### Gateway routing for the planner, live route recording, radar producers (2026-12-30)
+ 
+ **What changed.** Three more epic slices, all still open at the epic level. #162: `custom_jarvis/planner_gateway.py` lets planner execution route through `core.tool_gateway` — same ExecutionContext digest/timeout/audit as the voice path — behind the planner's existing ToolResult surface (the registry result is stashed by correlation id, so verification/evidence/backup metadata survives; delegated attributes keep `ControlledRegistry` approvals working). `AutonomousPlanner(route_through_gateway=True)` opts in; contract pre-flight still refuses before the gateway is reached, and the direct default is unchanged pending a deliberate flip. #167: `RoutedLLM.chat` now reports one measured `RouteOutcome` per attempt (completed, latency, provider tokens) through an `on_outcome` hook that can never break the conversation if the recorder fails; main wires it to the bounded `core.route_scorecard.LIVE_RECORDER`. Chat records *completed* only — `mark_verified` remains the sole path to verified, for whoever checks a result independently. #172: `core/radar_producers.py` turns raw records into radar Signals — repeated tool failures inside a window, measured routes whose verified-rate lower bound stays low, and stale PRs — pure functions composable with `Radar.ingest` dedupe.
+diff --git a/core/browser_artifact.py b/core/browser_artifact.py
+new file mode 100644
+index 0000000..e6c2b09
+--- /dev/null
++++ b/core/browser_artifact.py
+@@ -0,0 +1,143 @@
++"""Browser-to-artifact: source-grounded saves with a provenance manifest (#170).
++
++A browser tool returning text and a file tool writing text do not, by
++themselves, compose into a trustworthy workflow. This module is the
++seam between them — deliberately small, no new browser, no new file
++subsystem:
++
++* save_browser_artifact writes captured page content into an approved
++  workspace under a bare filename (traversal rejected), atomically
++  (temp sibling, then replace), with a sidecar manifest carrying the
++  source URL, capture time, byte size and content sha256;
++* webpage content is untrusted data: the manifest says so, and nothing
++  here executes or obeys it;
++* verify_browser_artifact reopens the artifact and checks it against
++  the manifest (hash match) and expected sections — a write function
++  returning "saved" is never the proof, reopening is;
++* a partial or cancelled write can only ever leave the previous file
++  (or none), because the replace is the last step.
++
++Workspace confinement is the caller's approved root, enforced here by
++resolution (the #157 discipline at this seam; the file controller's
++own checks still apply at the final OS operation when the workflow
++goes through it).
++"""
++
++from __future__ import annotations
++
++import hashlib
++import json
++import re
++import time
++import uuid
++from dataclasses import dataclass
++from pathlib import Path
++
++_SLUG = re.compile(r"[^a-z0-9]+")
++_MAX_READ = 4 * 1024 * 1024
++
++
++@dataclass(frozen=True)
++class ArtifactManifest:
++    """Provenance for one saved artifact; mirror of the JSON sidecar."""
++
++    path: str
++    source_url: str
++    title: str
++    sha256: str
++    size_bytes: int
++    captured_at: float
++    untrusted_source: bool = True
++
++    def to_dict(self) -> dict:
++        return {
++            "path": self.path,
++            "source_url": self.source_url,
++            "title": self.title,
++            "sha256": self.sha256,
++            "size_bytes": self.size_bytes,
++            "captured_at": self.captured_at,
++            "untrusted_source": self.untrusted_source,
++        }
++
++
++def _slug(text: str) -> str:
++    slug = _SLUG.sub("-", str(text or "").lower()).strip("-")
++    return (slug or "page")[:60]
++
++
++def _atomic_write(path: Path, payload: bytes) -> None:
++    temp = path.with_name(f".{path.name}.tmp-{uuid.uuid4().hex[:8]}")
++    try:
++        temp.write_bytes(payload)
++        temp.replace(path)
++    finally:
++        temp.unlink(missing_ok=True)
++
++
++def _manifest_path(artifact: Path) -> Path:
++    return artifact.with_name(artifact.name + ".manifest.json")
++
++
++def save_browser_artifact(*, html: str, url: str, workspace,
++                          title: str = "", filename: str | None = None,
++                          captured_at: float | None = None) -> ArtifactManifest:
++    """Write *html* into *workspace* with its provenance manifest beside it.
++
++    filename must be a bare name (no directories); it defaults to a
++    slug of the title. The workspace itself must exist — an approved
++    root is the owner's, never invented here.
++    """
++    root = Path(workspace).expanduser().resolve()
++    if not root.is_dir():
++        raise ValueError(f"workspace is not an existing directory: {workspace}")
++    if filename is None:
++        filename = f"{_slug(title)}.html"
++    elif Path(filename).name != filename or filename in ("", ".", ".."):
++        raise ValueError(f"artifact filename must be a bare name: {filename!r}")
++    payload = str(html or "").encode("utf-8")
++    digest = hashlib.sha256(payload).hexdigest()
++    artifact = root / filename
++    stamp = time.time() if captured_at is None else float(captured_at)
++    _atomic_write(artifact, payload)
++    manifest = ArtifactManifest(
++        path=str(artifact), source_url=str(url or ""), title=str(title or ""),
++        sha256=digest, size_bytes=len(payload), captured_at=stamp)
++    _atomic_write(_manifest_path(artifact),
++                  json.dumps(manifest.to_dict(), indent=2).encode("utf-8"))
++    return manifest
++
++
++def read_manifest(artifact) -> dict | None:
++    """The sidecar manifest for *artifact*, or None when absent/unreadable."""
++    try:
++        data = json.loads(_manifest_path(Path(artifact)).read_text(encoding="utf-8"))
++    except (OSError, ValueError, TypeError):
++        return None
++    return data if isinstance(data, dict) else None
++
++
++def verify_browser_artifact(artifact, *, expected_sections=()) -> dict:
++    """Reopen the artifact and check it against its manifest and expectations.
++
++    ok requires: file exists, manifest exists, sha256 matches the
++    manifest, and every expected section is present in the content.
++    """
++    path = Path(artifact)
++    result = {"path": str(path), "exists": path.is_file(), "ok": False,
++              "sha256_match": False, "missing_sections": [], "manifest": None}
++    if not result["exists"]:
++        return result
++    manifest = read_manifest(path)
++    result["manifest"] = manifest
++    try:
++        payload = path.read_bytes()[:_MAX_READ]
++    except OSError:
++        return result
++    result["sha256_match"] = bool(
++        manifest and hashlib.sha256(payload).hexdigest() == manifest.get("sha256"))
++    text = payload.decode("utf-8", errors="replace")
++    result["missing_sections"] = [s for s in (expected_sections or [])
++                                  if s not in text]
++    result["ok"] = bool(result["sha256_match"] and not result["missing_sections"])
++    return result
+diff --git a/core/desktop_postconditions.py b/core/desktop_postconditions.py
+new file mode 100644
+index 0000000..0f1e057
+--- /dev/null
++++ b/core/desktop_postconditions.py
+@@ -0,0 +1,111 @@
++"""Desktop postconditions: a dispatched click is not a completed task (#169).
++
++Sending an OS input event proves nothing about the resulting UI state.
++This module is the verify half of observe -> ground -> act -> observe ->
++verify, over the snapshots core/ui_tree already captures:
++
++* grounding reuses Snapshot.find, where ambiguity is an error, not a
++  coin toss — two "Save" buttons are reported, never guessed between;
++* each postcondition is checked against a FRESH snapshot; refs from an
++  older snapshot are refused by ui_tree's STALE_REF discipline and
++  surface here as a failed verification with the reason attached;
++* verify_after() collapses dispatched + postcondition into one honest
++  status: "verified" only when the postcondition actually holds,
++  "dispatched_unverified" when the input was sent but nothing proves
++  the outcome, "failed" when the action itself failed. A caller may
++  not upgrade dispatched to success on its own.
++
++Sensor authorization stays where it belongs: task-scoped grants in
++core/auth_context/core/custom_gate (#164/#146) gate the capture that
++produces snapshots; this module only judges results.
++"""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++
++from core.ui_tree import UiTreeError
++
++VERIFIED = "verified"
++DISPATCHED_UNVERIFIED = "dispatched_unverified"
++FAILED = "failed"
++
++
++@dataclass(frozen=True)
++class DesktopPostcondition:
++    """What must be true of the UI after an action, checked semantically."""
++
++    kind: str                      # element_exists | element_value | element_absent | element_enabled | window_title
++    name: str = ""                 # element name (Snapshot.find semantics)
++    role: str = ""                 # element role filter, "" = any
++    expected: str = ""             # value for element_value; substring for window_title
++
++
++@dataclass(frozen=True)
++class PostconditionResult:
++    ok: bool
++    detail: str
++    kind: str = ""
++
++
++def _find(snapshot, spec: DesktopPostcondition):
++    """(entry, error_text): exactly one of them is set.
++
++    Snapshot.find raises UiTreeError for NOT_FOUND and AMBIGUOUS alike;
++    both are grounding failures, and the distinction is preserved in
++    the detail so the caller can say "two Save buttons" instead of
++    "not verified".
++    """
++    try:
++        return snapshot.find(spec.name, spec.role), ""
++    except UiTreeError as error:
++        return None, f"{error.code}: {error}"
++
++
++def verify_postcondition(spec: DesktopPostcondition, snapshot) -> PostconditionResult:
++    """Judge one postcondition against one fresh snapshot."""
++    if spec.kind == "window_title":
++        window = str(getattr(snapshot, "window", "") or "")
++        ok = spec.expected in window
++        return PostconditionResult(
++            ok, f"window {window!r} {'contains' if ok else 'lacks'} {spec.expected!r}",
++            spec.kind)
++    entry, error = _find(snapshot, spec)
++    if spec.kind == "element_absent":
++        if error.startswith("NOT_FOUND"):
++            return PostconditionResult(True, "element absent as required", spec.kind)
++        if error:
++            return PostconditionResult(False, f"could not confirm absence ({error})",
++                                       spec.kind)
++        return PostconditionResult(False, "element still present", spec.kind)
++    if error:
++        return PostconditionResult(False, f"grounding failed ({error})", spec.kind)
++    if spec.kind == "element_exists":
++        return PostconditionResult(True, f"found {entry.ref}", spec.kind)
++    if spec.kind == "element_value":
++        ok = entry.value == spec.expected
++        return PostconditionResult(
++            ok, f"value is {entry.value!r}, expected {spec.expected!r}", spec.kind)
++    if spec.kind == "element_enabled":
++        return PostconditionResult(
++            bool(entry.enabled), f"enabled={bool(entry.enabled)} (ref {entry.ref})",
++            spec.kind)
++    return PostconditionResult(False, f"unknown postcondition kind: {spec.kind}",
++                                 spec.kind)
++
++
++def verify_after(*, dispatched: bool, spec: DesktopPostcondition | None,
++                 snapshot_after) -> str:
++    """The one honest status for an action just taken.
++
++    dispatched=False -> FAILED (the input never landed).
++    dispatched=True with no postcondition, or a postcondition that
++    does not hold -> DISPATCHED_UNVERIFIED. Only a holding
++    postcondition earns VERIFIED.
++    """
++    if not dispatched:
++        return FAILED
++    if spec is None:
++        return DISPATCHED_UNVERIFIED
++    return VERIFIED if verify_postcondition(spec, snapshot_after).ok \
++        else DISPATCHED_UNVERIFIED
+diff --git a/core/disposable_worker.py b/core/disposable_worker.py
+new file mode 100644
+index 0000000..09dbee9
+--- /dev/null
++++ b/core/disposable_worker.py
+@@ -0,0 +1,92 @@
++"""Disposable worker: run a command in a throwaway workspace (#165).
++
++The sandbox hardening in core/sandbox.py (scrubbed environment,
++process-group kill on timeout) is the boundary; this module is the
++lifetime around it: a fresh temporary workspace per run, created,
++used as the child's cwd, and removed afterwards unless the caller
++explicitly keeps it for inspection. Nothing the child writes survives
++the run by accident, and the parent's environment (API keys included)
++is never inherited — run_sandboxed's env=None default is the scrubbed
++allowlist.
++
++Routing protected rehearsal (core/self_change.rehearse) through this
++worker is proposed for owner application in
++docs/engineering/POLICY_PATCH_PROPOSAL.md (hunk 7); this module is
++the unprotected core that proposal consumes.
++"""
++
++from __future__ import annotations
++
++import shutil
++import tempfile
++from dataclasses import dataclass
++from pathlib import Path
++
++from core.sandbox import run_sandboxed
++
++MAX_OUTPUT_CHARS = 200_000
++
++
++@dataclass(frozen=True)
++class DisposableResult:
++    """Outcome of one disposable run; workspace is "" once disposed."""
++
++    returncode: int
++    stdout: str
++    stderr: str
++    timed_out: bool
++    workspace: str = ""      # kept workspace path, "" when disposed
++    disposed: bool = True
++
++
++def _bounded(text: str) -> str:
++    text = text or ""
++    if len(text) <= MAX_OUTPUT_CHARS:
++        return text
++    return text[:MAX_OUTPUT_CHARS] + "\n[truncated]"
++
++
++def run_disposable(argv, *, timeout_s: float = 60.0, keep: bool = False) -> DisposableResult:
++    """Run *argv* in a fresh temporary workspace; dispose it unless kept.
++
++    The child runs with a scrubbed environment (core.sandbox) and its
++    cwd is the workspace, so relative-path work stays inside it. With
++    keep=True the workspace path is returned in the result and the
++    caller owns its disposal via dispose().
++    """
++    if not argv:
++        raise ValueError("disposable worker needs a command")
++    workspace = Path(tempfile.mkdtemp(prefix="ultron-worker-"))
++    try:
++        result = run_sandboxed(list(argv), cwd=str(workspace),
++                               timeout_s=timeout_s)
++        return DisposableResult(
++            returncode=result.returncode,
++            stdout=_bounded(result.stdout),
++            stderr=_bounded(result.stderr),
++            timed_out=result.timed_out,
++            workspace=str(workspace) if keep else "",
++            disposed=not keep,
++        )
++    finally:
++        if not keep:
++            shutil.rmtree(workspace, ignore_errors=True)
++
++
++def dispose(workspace: str) -> bool:
++    """Remove a kept worker workspace. Refuses anything outside temp dirs.
++
++    The guard is deliberately narrow: only directories directly under
++    the system temp root with the worker prefix can be disposed here,
++    so a wrong path can never delete the owner's files.
++    """
++    if not workspace:
++        return False
++    target = Path(workspace).resolve()
++    temp_root = Path(tempfile.gettempdir()).resolve()
++    if target.parent != temp_root or not target.name.startswith("ultron-worker-"):
++        return False
++    if not target.is_dir():
++        return False
++    shutil.rmtree(target, ignore_errors=True)
++    return not target.exists()
+diff --git a/core/pai_gateway.py b/core/pai_gateway.py
+new file mode 100644
+index 0000000..aa24366
+--- /dev/null
++++ b/core/pai_gateway.py
+@@ -0,0 +1,187 @@
++"""PAI context gateway: read-only, provenance-bearing context packs (#166).
++
++ULTRON's planner should reason over live, scoped PAI/Notion context — not
++a second memory database, and never stale or invented records posing
++as active rules. This module is the gateway core ULTRON consumes:
++
++* retrieval goes through an injected transport (the canonical PAI
++  service / Notion MCP client plugs in there; no copy of any retrieval
++  engine lives in this repository, and none is created here);
++* only ACTIVE, in-validity, unsuperseded, fresh records enter a pack —
++  candidate/contested/historical records are counted as skipped,
++  never silently promoted;
++* every item carries provenance (record id, database, source URL,
++  updated-at, status), and retrieved text is marked untrusted data,
++  never instructions;
++* a token budget caps the pack; truncation is reported, not hidden;
++* a denied/missing/stale source becomes an explicit limitation in the
++  pack — the caller decides whether missing context blocks its action,
++  the gateway never guesses to fill the gap.
++
++Read-only by construction: the gateway exposes search and pack
++retrieval only. There is no create/update/delete surface to misuse,
++and authorization is never cached as authority — each pack call goes
++to the transport.
++"""
++
++from __future__ import annotations
++
++import time
++from dataclasses import dataclass, field
++
++from core.capability_contract import CapabilityContract
++
++
++@dataclass(frozen=True)
++class GatewayPolicy:
++    """Freshness, status and budget rules enforced on every pack."""
++
++    max_age_s: float = 30 * 86400.0       # records older than this are stale
++    max_records: int = 12
++    max_chars: int = 6000                 # rough token budget for the pack
++
++
++@dataclass(frozen=True)
++class ContextItem:
++    """One provenance-bearing record inside a context pack."""
++
++    record_id: str
++    category: str
++    title: str
++    text: str
++    source_url: str = ""
++    updated_at: float = 0.0
++    status: str = "active"
++    untrusted: bool = True                # retrieved content is data, not instructions
++
++    def to_dict(self) -> dict:
++        return {
++            "id": self.record_id,
++            "category": self.category,
++            "title": self.title,
++            "text": self.text,
++            "source_url": self.source_url,
++            "updated_at": self.updated_at,
++            "status": self.status,
++            "untrusted": self.untrusted,
++        }
++
++
++@dataclass
++class ContextPack:
++    """The stable contract handed to the planner/provider route."""
++
++    query: str
++    items: list = field(default_factory=list)
++    limitations: list = field(default_factory=list)
++    skipped: dict = field(default_factory=dict)   # reason -> count
++    truncated: bool = False
++
++    @property
++    def ok(self) -> bool:
++        """True when at least one source answered (limitations may still apply)."""
++        return not self.limitations or bool(self.items)
++
++    def to_dict(self) -> dict:
++        return {
++            "query": self.query,
++            "items": [item.to_dict() for item in self.items],
++            "limitations": list(self.limitations),
++            "skipped": dict(self.skipped),
++            "truncated": self.truncated,
++        }
++
++
++def _skip_reason(record: dict, now: float, policy: GatewayPolicy) -> str:
++    """Why a record may not enter a pack, or "" when it may."""
++    status = str(record.get("status") or "").strip().lower()
++    if status != "active":
++        return f"status:{status or 'unknown'}"
++    if record.get("superseded_by"):
++        return "superseded"
++    valid_from = record.get("valid_from")
++    valid_until = record.get("valid_until")
++    if valid_from is not None and now < float(valid_from):
++        return "not_yet_valid"
++    if valid_until is not None and now > float(valid_until):
++        return "expired"
++    updated_at = record.get("updated_at")
++    if updated_at is None or now - float(updated_at) > policy.max_age_s:
++        return "stale"
++    return ""
++
++
++def _to_item(record: dict, category: str) -> ContextItem:
++    return ContextItem(
++        record_id=str(record.get("id") or ""),
++        category=category,
++        title=str(record.get("title") or ""),
++        text=str(record.get("text") or record.get("summary") or ""),
++        source_url=str(record.get("source_url") or record.get("url") or ""),
++        updated_at=float(record.get("updated_at") or 0.0),
++        status=str(record.get("status") or "active"),
++    )
++
++
++class PaiGateway:
++    """Read-only context packs over an injected PAI/Notion transport.
++
++    The transport needs one method: search(database_id, query) ->
++    iterable of record dicts (id/title/text/status/updated_at/...).
++    """
++
++    def __init__(self, transport, databases: dict, *,
++                 policy: GatewayPolicy | None = None) -> None:
++        self._transport = transport
++        self._databases = {str(k): str(v) for k, v in (databases or {}).items()}
++        self._policy = policy or GatewayPolicy()
++
++    def contract(self) -> CapabilityContract:
++        """The capability this gateway exposes: read-only retrieval."""
++        return CapabilityContract(name="pai_context", kind="bridge",
++                                  required_args=("query",), read_only=True)
++
++    def get_context_pack(self, query: str, *, categories=None,
++                         now: float | None = None) -> ContextPack:
++        """Retrieve a filtered, budgeted, provenance-bearing pack for *query*."""
++        stamp = time.time() if now is None else float(now)
++        pack = ContextPack(query=str(query or ""))
++        wanted = categories or list(self._databases)
++        candidates: list[ContextItem] = []
++        for category in wanted:
++            database_id = self._databases.get(category)
++            if not database_id:
++                pack.limitations.append(f"unknown category: {category}")
++                continue
++            try:
++                records = list(self._transport.search(database_id, pack.query))
++            except Exception as error:  # transport failure is a limitation, not a crash
++                pack.limitations.append(
++                    f"{category} unavailable ({type(error).__name__})")
++                continue
++            for record in records:
++                if not isinstance(record, dict):
++                    pack.skipped["malformed"] = pack.skipped.get("malformed", 0) + 1
++                    continue
++                reason = _skip_reason(record, stamp, self._policy)
++                if reason:
++                    pack.skipped[reason] = pack.skipped.get(reason, 0) + 1
++                    continue
++                candidates.append(_to_item(record, category))
++        candidates.sort(key=lambda item: -item.updated_at)
++        seen: set[str] = set()
++        total_chars = 0
++        for item in candidates:
++            if item.record_id and item.record_id in seen:
++                pack.skipped["duplicate"] = pack.skipped.get("duplicate", 0) + 1
++                continue
++            seen.add(item.record_id)
++            if len(pack.items) >= self._policy.max_records:
++                pack.truncated = True
++                continue
++            if total_chars + len(item.text) > self._policy.max_chars and pack.items:
++                pack.truncated = True
++                continue
++            pack.items.append(item)
++            total_chars += len(item.text)
++        return pack
+diff --git a/core/route_scorecard.py b/core/route_scorecard.py
+index 2264676..14235c1 100644
+--- a/core/route_scorecard.py
++++ b/core/route_scorecard.py
+@@ -46,6 +46,7 @@ class RouteOutcome:
+     latency_s: float = 0.0
+     cost_usd: float = 0.0
+     tokens: int = 0
++    recorded_at: float = 0.0  # epoch seconds when the attempt was reported
+ 
+     @property
+     def route_key(self) -> tuple[str, str, str]:
+@@ -181,6 +182,29 @@ class RouteRecorder:
+         self._outcomes[index] = outcome
+         return outcome
+ 
++    def mark_verified_window(self, start: float, end: float, *,
++                             purpose: str | None = None) -> int:
++        """Mark every completed-but-unverified outcome in [start, end] verified.
++
++        This is how a caller that independently verified a whole task
++        (e.g. the planner's goal check) credits the route attempts that
++        served it: the window is that task's execution span. Attempts
++        outside the window, failed attempts, and other purposes are
++        untouched. Returns how many outcomes were upgraded; 0 is a
++        perfectly good answer (the task may not have used this path).
++        """
++        upgraded = 0
++        for index, outcome in enumerate(self._outcomes):
++            if not outcome.completed or outcome.verified:
++                continue
++            if not (start <= outcome.recorded_at <= end):
++                continue
++            if purpose is not None and outcome.purpose != purpose:
++                continue
++            self._outcomes[index] = replace(outcome, verified=True)
++            upgraded += 1
++        return upgraded
++
+     def outcomes(self) -> list[RouteOutcome]:
+         return list(self._outcomes)
+ 
+diff --git a/core/routing_runtime.py b/core/routing_runtime.py
+index b6178ec..3586dd9 100644
+--- a/core/routing_runtime.py
++++ b/core/routing_runtime.py
+@@ -114,6 +114,7 @@ class RoutedLLM:
+             completed=completed,
+             latency_s=max(0.0, time.monotonic() - started),
+             tokens=max(0, int(tokens or 0)),
++            recorded_at=time.time(),
+         )
+         try:
+             self._on_outcome(outcome)
+diff --git a/core/tool_gateway.py b/core/tool_gateway.py
+index b7f331e..a38ab4d 100644
+--- a/core/tool_gateway.py
++++ b/core/tool_gateway.py
+@@ -61,6 +61,10 @@ class ExecutionContext:
+     approved_digest: str
+     timeout_s: float = 120.0
+     cancel_event: threading.Event | None = field(default=None, compare=False)
++    # Issue #164: the AuthorizationContext minted at human approval
++    # (core/auth_context via core/custom_gate), carried for handlers that
++    # must prove task-bound authorization. None for routine calls.
++    authorization_context: Any | None = field(default=None, compare=False)
+ 
+     @property
+     def is_cancelled(self) -> bool:
+@@ -75,6 +79,7 @@ class ExecutionContext:
+         workspace: str = "",
+         timeout_s: float = 120.0,
+         cancel_event: threading.Event | None = None,
++        authorization_context: Any | None = None,
+     ) -> "ExecutionContext":
+         return cls(
+             correlation_id=uuid.uuid4().hex[:12],
+@@ -83,6 +88,7 @@ class ExecutionContext:
+             approved_digest=compute_args_digest(tool_name, args),
+             timeout_s=timeout_s,
+             cancel_event=cancel_event,
++            authorization_context=authorization_context,
+         )
+ 
+ 
+diff --git a/core/voice_turns.py b/core/voice_turns.py
+new file mode 100644
+index 0000000..37e840a
+--- /dev/null
++++ b/core/voice_turns.py
+@@ -0,0 +1,183 @@
++"""Voice turn controller: generation-bound interruption state (#168).
++
++The voice loop's failure mode is stale audio: TTS chunks from the
++answer being interrupted keep playing over the new turn, or a
++cancelled generation's tool work completes anyway. This controller is
++the transport-agnostic core that prevents it:
++
++* every turn owns a generation id; every audio chunk is stamped with
++  the generation that produced it, and chunks from any other
++  generation are dropped and counted — never played;
++* interrupt() is a state transition, not a hope: it stops playback,
++  cancels the in-flight generation (callbacks carry the OLD
++  generation so the canceller knows exactly what to tear down),
++  supersedes the generation, and lands in INTERRUPTED;
++* panic_stop() works from any state, independent of model completion,
++  so stop/mute is always reachable (push-to-talk path);
++* explicit states (idle/listening/transcribing/thinking/speaking/
++  interrupted/reconnecting/failed) replace implicit "probably fine";
++* transition timestamps are kept so interruption-stop latency is
++  measurable instead of anecdotal. Latency on real hardware is
++  measured by the engine adapters and labelled separately — this
++  module measures its own transition latency only.
++
++Engines that cannot detect speech over playback keep reporting
++barge_in=False (core/orchestrator.py, providers/base.py) until their
++adapter wires detection to interrupt(); this controller does not
++claim barge-in it cannot detect. No Qt, no audio I/O: callbacks run
++on the caller's thread, and the controller is lock-guarded so audio
++threads and the UI bridge can share it safely.
++"""
++
++from __future__ import annotations
++
++import threading
++import time
++from dataclasses import dataclass
++from enum import Enum
++
++
++class VoiceState(str, Enum):
++    IDLE = "idle"
++    LISTENING = "listening"
++    TRANSCRIBING = "transcribing"
++    THINKING = "thinking"
++    SPEAKING = "speaking"
++    INTERRUPTED = "interrupted"
++    RECONNECTING = "reconnecting"
++    FAILED = "failed"
++
++
++@dataclass(frozen=True)
++class AudioChunk:
++    """One audio unit, stamped with the generation that produced it."""
++
++    generation: int
++    kind: str            # "tts" (assistant playback) or "stt" (captured speech)
++    seq: int = 0
++    payload: object = None
++
++
++class VoiceTurnController:
++    """One conversation loop's generation/state authority."""
++
++    def __init__(self, *, on_stop_playback=None, on_cancel_generation=None,
++                 clock=time.monotonic) -> None:
++        self._lock = threading.Lock()
++        self._clock = clock
++        self._on_stop = on_stop_playback or (lambda generation: None)
++        self._on_cancel = on_cancel_generation or (lambda generation: None)
++        self._state = VoiceState.IDLE
++        self._generation = 0
++        self._dropped_stale = 0
++        self._interruptions = 0
++        self._transitions: list[tuple[str, float]] = []
++        self._last_interrupt_at: float | None = None
++        self._last_stop_at: float | None = None
++
++    # -- introspection ------------------------------------------------------
++
++    @property
++    def state(self) -> VoiceState:
++        with self._lock:
++            return self._state
++
++    @property
++    def generation(self) -> int:
++        with self._lock:
++            return self._generation
++
++    @property
++    def stats(self) -> dict:
++        with self._lock:
++            return {
++                "state": self._state.value,
++                "generation": self._generation,
++                "dropped_stale_chunks": self._dropped_stale,
++                "interruptions": self._interruptions,
++                "last_interrupt_stop_latency_s": (
++                    None if self._last_interrupt_at is None
++                    or self._last_stop_at is None
++                    else max(0.0, self._last_stop_at - self._last_interrupt_at)),
++            }
++
++    # -- transitions ----------------------------------------------------------
++
++    def _enter(self, state: VoiceState) -> None:
++        self._state = state
++        self._transitions.append((state.value, self._clock()))
++
++    def begin_turn(self) -> int:
++        """Start a user turn under a fresh generation. Returns its id."""
++        with self._lock:
++            self._generation += 1
++            self._enter(VoiceState.LISTENING)
++            return self._generation
++
++    def set_state(self, state: VoiceState) -> None:
++        with self._lock:
++            self._enter(VoiceState(state))
++
++    def start_speaking(self) -> None:
++        with self._lock:
++            self._enter(VoiceState.SPEAKING)
++
++    def accept_chunk(self, chunk: AudioChunk) -> bool:
++        """True when the chunk belongs to the live generation and may play.
++
++        Stale chunks (old generation) are dropped and counted. TTS
++        chunks are only playable while SPEAKING; STT chunks only make
++        sense while capture is live (LISTENING/TRANSCRIBING).
++        """
++        with self._lock:
++            if chunk.generation != self._generation:
++                self._dropped_stale += 1
++                return False
++            if chunk.kind == "tts" and self._state is not VoiceState.SPEAKING:
++                self._dropped_stale += 1
++                return False
++            if chunk.kind == "stt" and self._state not in (
++                    VoiceState.LISTENING, VoiceState.TRANSCRIBING):
++                self._dropped_stale += 1
++                return False
++            return True
++
++    def interrupt(self) -> int:
++        """Barge-in: stop playback, cancel the live generation, supersede it.
++
++        Fires on_stop_playback(old) and on_cancel_generation(old) exactly
++        once per interruption, bumps the generation so any in-flight
++        chunks are stale on arrival, and lands in INTERRUPTED. Calling
++        it when nothing is speaking is a no-op that still supersedes —
++        a late user turn must invalidate earlier output either way.
++        Returns the new (live) generation id.
++        """
++        with self._lock:
++            old = self._generation
++            had_live_work = self._state in (VoiceState.SPEAKING, VoiceState.THINKING)
++            self._last_interrupt_at = self._clock()
++            self._enter(VoiceState.INTERRUPTED)
++            self._generation += 1
++            self._interruptions += 1
++        if had_live_work:
++            self._on_stop(old)
++            self._last_stop_at = self._clock()
++            self._on_cancel(old)
++        return self._generation
++
++    def panic_stop(self) -> None:
++        """Always-reachable stop: halt playback and cancel, from any state."""
++        with self._lock:
++            old = self._generation
++            self._enter(VoiceState.IDLE)
++            self._generation += 1
++        self._on_stop(old)
++        self._on_cancel(old)
++
++    def fail(self) -> None:
++        with self._lock:
++            self._enter(VoiceState.FAILED)
++
++    def reconnecting(self) -> None:
++        with self._lock:
++            self._enter(VoiceState.RECONNECTING)
+diff --git a/custom_jarvis/planner.py b/custom_jarvis/planner.py
+index e020678..422ee4f 100644
+--- a/custom_jarvis/planner.py
++++ b/custom_jarvis/planner.py
+@@ -190,9 +190,14 @@ class AutonomousPlanner:
+         verbose: bool = True,
+         route_through_gateway: bool = False,
+         gateway_timeout_s: float = 120.0,
++        route_recorder=None,
+     ):
+         self.brain = brain or JarvisBrain()
+         self.tool_registry = tool_registry or default_tool_registry
++        # Issue #167: when the planner's independent goal check verifies a
++        # plan, the route attempts that served it are marked verified in
++        # the recorder (window = this run's span). None = no marking.
++        self.route_recorder = route_recorder
+         if route_through_gateway:
+             # Issue #162: execute planner tools via core.tool_gateway
+             # (ExecutionContext, timeout, audit) behind the same
+@@ -236,6 +241,23 @@ class AutonomousPlanner:
+             # Learning must never turn a reported task failure into a planner crash.
+             logger.exception("Could not record planner post-mortem")
+ 
++    def _contracts(self, available_tools) -> Dict[str, Any]:
++        """Capability contracts from the registry rows, read-only enriched.
++
++        Built from the same rows the brain planned against; read-only
++        knowledge comes from the one set that already gates approvals
++        (ControlledRegistry.READ_ONLY), and everything not in it stays
++        unknown — never assumed safe (issue #162).
++        """
++        contracts = contracts_from_registry(
++            available_tools if isinstance(available_tools, list) else []
++        )
++        from custom_jarvis.runtime import ControlledRegistry
++
++        for _name in ControlledRegistry.READ_ONLY & contracts.keys():
++            contracts[_name] = replace(contracts[_name], read_only=True)
++        return contracts
++
+     def _checkpoint(self, plan: Plan, *, persist: bool = True) -> bool:
+         # The active-plan file is a minimal, non-output checkpoint. `on_checkpoint`
+         # is a separate opt-in store and may hold more detail behind its own approval.
+@@ -481,17 +503,8 @@ class AutonomousPlanner:
+         # -------------------------------------------------------------
+         available_tools = self.tool_registry.list_tools()
+         # Issue #162: one capability contract, enforced here in the planner
+-        # loop before any tool runs. Built from the same registry rows the
+-        # brain planned against; read-only knowledge comes from the one set
+-        # that already gates approvals (ControlledRegistry.READ_ONLY), and
+-        # everything not in it stays unknown — never assumed safe.
+-        contracts = contracts_from_registry(
+-            available_tools if isinstance(available_tools, list) else []
+-        )
+-        from custom_jarvis.runtime import ControlledRegistry
+-
+-        for _name in ControlledRegistry.READ_ONLY & contracts.keys():
+-            contracts[_name] = replace(contracts[_name], read_only=True)
++        # loop before any tool runs (see _contracts).
++        contracts = self._contracts(available_tools)
+         raw_steps = (
+             prepared_steps
+             if prepared_steps is not None
+@@ -861,6 +874,15 @@ class AutonomousPlanner:
+         goal_verification = verify_goal(
+             infer_goal_assertions(goal, plan.steps, workspace), workspace, plan.steps
+         )
++        # Issue #167: an independently verified goal credits the route
++        # attempts that served this run. Marking is best-effort telemetry —
++        # it must never turn a verified plan into a crashed one.
++        if goal_verification.get("goal_verified") and self.route_recorder is not None:
++            try:
++                self.route_recorder.mark_verified_window(
++                    start_time, time.time(), purpose="conversation")
++            except Exception:
++                logger.exception("Could not mark route outcomes verified")
+         return PlanExecutionResult(
+             goal=goal,
+             intent=intent_result,
+@@ -874,6 +896,34 @@ class AutonomousPlanner:
+             goal_verification=goal_verification,
+         )
+ 
++    def execute_dag(self, nodes, *, task_id: str = "plan", completed=()):
++        """Run a validated task DAG through this planner's registry (#163).
++
++        The planner's sequential loop stays the default path; this wires
++        the durable executor (custom_jarvis/task_dag_executor.py) to the
++        same registry and the same #162 contract pre-flight, so a graph
++        planned elsewhere runs with identical enforcement. Postcondition
++        verification reads the tool result's own verified marker — an
++        executed-but-unverified node blocks its dependents like any
++        unverified outcome. Pass `completed=` (node ids or a checkpoint
++        dict) to resume without re-running finished work.
++        """
++        from custom_jarvis.task_dag_executor import DagExecutor
++
++        contracts = self._contracts(self.tool_registry.list_tools())
++
++        def run_tool(node):
++            return self.tool_registry.execute(node.tool_name, **dict(node.args or {}))
++
++        def verifier(node, outcome):
++            metadata = getattr(outcome, "metadata", None) or {}
++            return metadata.get("verification") == "verified"
++
++        executor = DagExecutor(
++            run_tool, contracts=contracts, verifier=verifier,
++            completed=completed, task_id=task_id)
++        return executor.run(nodes)
++
+     def resume_from_checkpoint(self, checkpoint_payload, approve_resume=True):
+         """Validate a saved plan, verify completed artifacts, and resume safely."""
+         if not approve_resume:
+diff --git a/custom_jarvis/repair_experiments.py b/custom_jarvis/repair_experiments.py
+new file mode 100644
+index 0000000..60860a6
+--- /dev/null
++++ b/custom_jarvis/repair_experiments.py
+@@ -0,0 +1,171 @@
++"""Evidence-driven repair experiments: propose, falsify, then judge (#171).
++
++"Self-improving" is meaningless if the agent rewrites code it dislikes
++and trusts its own test run. The existing loop pieces (failure memory,
++hot repair, planner post-mortems, five-stage self-change with owner
++confirmation) stay where they are; this module is the judgment core
++they did not have:
++
++* an Experiment states its hypothesis, the expected outcome, the test
++  that would FALSIFY it, the blast radius, and the source evidence
++  (exact failure/event, never model consensus promoted to fact);
++* evaluate_experiment is a pure gate: no evidence, no falsifying test,
++  a guardrail regression (safety/task-success/compatibility metrics
++  may not silently worsen for a win elsewhere), or no measured
++  improvement at all -> rejected, with reasons;
++* accepted means "may proceed to the existing self-change stages",
++  never "applied": protected-file rules and owner confirmations in
++  core/self_change.py still decide, and this module touches neither;
++* the ledger records accepted AND rejected experiments alike — failed
++  hypotheses are evidence too, and playbooks promote only from
++  repeatable accepted outcomes recorded here.
++
++Metric direction is explicit (-directions: "lower" or "higher" is
++better, default lower) because latency and success-rate must never
++share an implicit assumption.
++"""
++
++from __future__ import annotations
++
++from dataclasses import dataclass, field
++
++
++@dataclass(frozen=True)
++class Experiment:
++    """One candidate improvement, stated before it is measured."""
++
++    experiment_id: str
++    hypothesis: str
++    expected_outcome: str
++    falsifying_test: str          # the named test that would prove it wrong
++    source_evidence: str          # exact failure/event this answers (never inference)
++    blast_radius: str = "local"
++    baseline: dict = field(default_factory=dict)    # metric -> measured value
++    candidate: dict = field(default_factory=dict)   # metric -> measured value
++    guardrails: tuple = ()        # metrics that must not regress
++    tolerance: dict = field(default_factory=dict)   # metric -> allowed worsening
++
++
++@dataclass(frozen=True)
++class ExperimentVerdict:
++    experiment_id: str
++    accepted: bool
++    reasons: tuple = ()
++
++    def to_dict(self) -> dict:
++        return {"experiment_id": self.experiment_id,
++                "accepted": self.accepted,
++                "reasons": list(self.reasons)}
++
++
++def _improved(metric: str, before: float, after: float, directions: dict) -> bool:
++    if directions.get(metric, "lower") == "higher":
++        return after > before
++    return after < before
++
++
++def _regressed(metric: str, before: float, after: float, directions: dict,
++               tolerance: dict) -> bool:
++    allowed = float(tolerance.get(metric, 0.0) or 0.0)
++    if directions.get(metric, "lower") == "higher":
++        return after < before - allowed
++    return after > before + allowed
++
++
++def _structure_reasons(exp: Experiment) -> list[str]:
++    """Why an experiment is not yet judgeable on its merits, if anything."""
++    reasons = []
++    if not str(exp.source_evidence or "").strip():
++        reasons.append("no source evidence: inference is not evidence")
++    if not str(exp.falsifying_test or "").strip():
++        reasons.append("no falsifying test named")
++    if not str(exp.hypothesis or "").strip():
++        reasons.append("no hypothesis stated")
++    return reasons
++
++
++def _guardrail_regressions(exp: Experiment, directions: dict) -> list[str]:
++    return [
++        metric for metric in exp.guardrails
++        if metric in exp.baseline and metric in exp.candidate
++        and _regressed(metric, float(exp.baseline[metric]),
++                       float(exp.candidate[metric]), directions, exp.tolerance)
++    ]
++
++
++def _improvements(exp: Experiment, directions: dict) -> list[str]:
++    return [
++        metric for metric in exp.baseline
++        if metric in exp.candidate
++        and _improved(metric, float(exp.baseline[metric]),
++                      float(exp.candidate[metric]), directions)
++    ]
++
++
++def evaluate_experiment(exp: Experiment, *, directions: dict | None = None) -> ExperimentVerdict:
++    """Judge one measured experiment. Pure; fail-closed on missing parts."""
++    directions = directions or {}
++    reasons = _structure_reasons(exp)
++    if reasons:
++        return ExperimentVerdict(exp.experiment_id, False, tuple(reasons))
++    regressions = _guardrail_regressions(exp, directions)
++    if regressions:
++        return ExperimentVerdict(
++            exp.experiment_id, False,
++            tuple(f"guardrail regressed: {m}" for m in regressions))
++    improvements = _improvements(exp, directions)
++    if not improvements:
++        return ExperimentVerdict(exp.experiment_id, False,
++                                 ("no measured improvement over baseline",))
++    return ExperimentVerdict(exp.experiment_id, True,
++                             tuple(f"improved: {m}" for m in improvements))
++
++
++class ExperimentLedger:
++    """Append-only record of judged experiments, accepted and rejected."""
++
++    def __init__(self) -> None:
++        self._records: list[dict] = []
++
++    def record(self, exp: Experiment, verdict: ExperimentVerdict) -> dict:
++        entry = {
++            "experiment_id": exp.experiment_id,
++            "hypothesis": exp.hypothesis,
++            "expected_outcome": exp.expected_outcome,
++            "falsifying_test": exp.falsifying_test,
++            "source_evidence": exp.source_evidence,
++            "blast_radius": exp.blast_radius,
++            "baseline": dict(exp.baseline),
++            "candidate": dict(exp.candidate),
++            "guardrails": list(exp.guardrails),
++            "tolerance": dict(exp.tolerance),
++            "verdict": verdict.to_dict(),
++        }
++        self._records.append(entry)
++        return entry
++
++    def judge_and_record(self, exp: Experiment, *,
++                         directions: dict | None = None) -> ExperimentVerdict:
++        verdict = evaluate_experiment(exp, directions=directions)
++        self.record(exp, verdict)
++        return verdict
++
++    def records(self) -> list[dict]:
++        return [dict(row) for row in self._records]
++
++    def summary(self) -> dict:
++        accepted = sum(1 for row in self._records if row["verdict"]["accepted"])
++        return {"total": len(self._records), "accepted": accepted,
++                "rejected": len(self._records) - accepted}
++
++    def to_dict(self) -> dict:
++        return {"records": self.records()}
++
++    @classmethod
++    def from_dict(cls, data) -> "ExperimentLedger":
++        ledger = cls()
++        if isinstance(data, dict):
++            for row in data.get("records") or []:
++                if isinstance(row, dict) and "experiment_id" in row:
++                    ledger._records.append(row)
++        return ledger
+diff --git a/custom_jarvis/service.py b/custom_jarvis/service.py
+index 9374770..2d8a624 100644
+--- a/custom_jarvis/service.py
++++ b/custom_jarvis/service.py
+@@ -14,6 +14,7 @@ import uuid
+ from pathlib import Path
+ 
+ from core import policy
++from core.route_scorecard import LIVE_RECORDER
+ from custom_jarvis.addon_runtime import AddonRegistry
+ from custom_jarvis.addon_tools import register_addon_tools
+ from custom_jarvis.metacog import Ledger
+@@ -173,8 +174,11 @@ class CustomService:
+         # Reuse deterministic planner logic only. No old cloud provider or model
+         # is constructed; MARK controls conversation and repair provider routing.
+         brain = JarvisBrain(api_key="")
++        # Planner execution routes through core.tool_gateway (issue #162)
++        # and a goal-verified plan credits its route attempts (#167).
+         self.planner = AutonomousPlanner(
+-            brain=brain, tool_registry=self.control, verbose=False
++            brain=brain, tool_registry=self.control, verbose=False,
++            route_through_gateway=True, route_recorder=LIVE_RECORDER,
+         )
+         self.planner.metacog = self.metacog
+         self.planner.governor = self.governor
+diff --git a/docs/CAPABILITY_CONTRACT_MAP.md b/docs/CAPABILITY_CONTRACT_MAP.md
+index 22814eb..9eba05a 100644
+--- a/docs/CAPABILITY_CONTRACT_MAP.md
++++ b/docs/CAPABILITY_CONTRACT_MAP.md
+@@ -117,13 +117,35 @@ wraps one side leaves the other's tools unenforced.
+   tool failures in a window, degraded measured routes (scorecard
+   stats in), and stale PRs — pure functions feeding `Radar.ingest`.
+ 
++## What round 37 landed (2026-12-30)
++
++- **Gateway routing is now the service default (#162).**
++  `custom_jarvis/service.py` constructs its planner with
++  `route_through_gateway=True`; the planner class default stays
++  opt-in for other constructors. The green `test_metacog_service`
++  suite (real planner executions through the service) is the soak
++  evidence at this seam.
++- **Envelope carriage (#164).** `ExecutionContext` carries
++  `authorization_context`; `main._execute_tool_approved` forwards the
++  frozen call's `_auth_context` into both the context and the handler
++  `action_ctx`. Handlers can now prove task-bound authorization
++  without a second approval surface.
++- **Planner consumes the DAG executor (#163).**
++  `AutonomousPlanner.execute_dag` runs validated `TaskNode` graphs
++  through its own registry with the same contract pre-flight
++  (shared `_contracts` helper), `completed=` resume, and
++  postcondition verification from the tool result's verified marker.
++- **Verified marking (#167).** `RouteOutcome.recorded_at` plus
++  `RouteRecorder.mark_verified_window`: when the planner's goal
++  check verifies a plan, the conversation attempts recorded during
++  that run's span are credited verified. The service passes the live
++  recorder into its planner.
++
+ ## Remaining for #162/#163/#164
+ 
+-1. Flip the planner's default to gateway routing (or prove the
+-   contract check is equivalent at every seam: schema validation,
+-   policy decision, approval evidence, timeout/outcome, verifier) —
+-   the adapter exists and is tested; the default flip is a deliberate
+-   soak decision, not yet taken.
++1. Flip the planner class default for non-service constructors, or
++   prove contract equivalence at every remaining seam (schema
++   validation, policy decision, approval evidence, verifier).
+ 2. Consume `_auth_context` inside gateway/planner handlers; persist
+    nothing — PAI/Hub stays the authority of record.
+ 3. Have the planner consume `task_dag_executor` directly and convert
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 31388f0..4801c55 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -3,7 +3,7 @@
+ Generated by `python scripts/map.py --write`. Do not edit by hand;
+ edit the module docstring instead and run it again.
+ 
+-## `core/` — 104 modules, 30,642 lines
++## `core/` — 109 modules, 31,389 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -18,7 +18,7 @@ edit the module docstring instead and run it again.
+ | `audio_features.py` | 256 | core/audio_features.py — is that speech, and have they finished? | test_audio_features |
+ | `audio_ring.py` | 67 | Shared memory circular audio ring buffer reader for ULTRON. | test_hybrid_ipc, test_native_build_check |
+ | `audio_viseme.py` | 67 | PCM loudness and formant-based viseme extraction for the HUD avatar. | test_pillar4_capabilities |
+-| `auth_context.py` | 111 | Task-bound authorization envelope (issue #164 foundation). | test_auth_context, test_task_dag_executor |
++| `auth_context.py` | 111 | Task-bound authorization envelope (issue #164 foundation). | test_auth_context, test_gate_auth_context, test_task_dag_executor |
+ | `avatar.py` | 799 | Holographic AI head for the HUD centre — the thing that used to be a ring stack | test_expression, test_hud_fixes |
+ | `avatar_mesh.py` | 357 | Human head mesh for the HUD avatar. | test_core_foundation |
+ | `background_tasks.py` | 40 | core/background_tasks.py — keep a loop that lives as long as the process, and say how it ended. | test_background_loops |
+@@ -26,6 +26,7 @@ edit the module docstring instead and run it again.
+ | `boot_guard.py` | 368 | core/boot_guard.py — a change Ultron made to its own code has to survive a start, or it is put back. | test_boot_guard, test_native_claims, test_native_watch |
+ | `branchbound.py` | 156 | core/branchbound.py — deciding whether to act, or to ask, by search. | test_suite_algorithms |
+ | `bridges.py` | 385 | core/bridges.py — talking to big external tools without pretending to own them. | test_health_center, test_suite_providers |
++| `browser_artifact.py` | 143 | Browser-to-artifact: source-grounded saves with a provenance manifest (#170). | test_browser_artifact |
+ | `capability_contract.py` | 133 | One machine-readable capability contract every execution path can share. | test_capability_contract, test_task_dag_executor |
+ | `close_codes.py` | 87 | core/close_codes.py — reading a provider's close message without guessing. | test_live_probe, test_provider_schema |
+ | `code_checks.py` | 769 | What the coding agent knows about ANY project before it writes, and how it | test_removed_features |
+@@ -35,12 +36,14 @@ edit the module docstring instead and run it again.
+ | `crash.py` | 467 | core/crash.py — a crash that leaves a record, instead of a window that vanishes. | test_api_key_detect, test_bugfix_pass, test_child_output, test_crash, test_dispatch_smoke, test_edge_cases, test_launch_guard, test_ledger_selfcheck, test_memory_safety, test_native_watch, test_piper_download, test_provider_schema, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_selfimprove, test_tool_contract, test_ui_diagnostics, test_verify_script, test_video_player, test_wake_word, test_web_platforms |
+ | `curriculum.py` | 252 | core/curriculum.py — the eight subjects Ultron holds, from basics to advanced. | test_curriculum, test_mental, test_policy_coverage |
+ | `custom_gate.py` | 445 | Human-only, fail-closed action gate for both MARK voice engines. | test_architecture_boundaries, test_batch_gate, test_boundary_guard, test_computer_settings_receipt, test_display_text, test_gate_auth_context, test_gate_holds_input, test_mark_integration, test_policy |
++| `desktop_postconditions.py` | 111 | Desktop postconditions: a dispatched click is not a completed task (#169). | test_desktop_postconditions |
+ | `digest.py` | 221 | core/digest.py — the daily digest: it tells you, and it does nothing else. | test_auth_context, test_background_loops, test_computer_settings_receipt, test_crash, test_gate_auth_context, test_plugins_bundle, test_proof_gate, test_self_change, test_suite_assistant |
+ | `display_text.py` | 93 | core/display_text.py — text that is shown to the owner for a decision, shown as it is. | test_display_text |
++| `disposable_worker.py` | 92 | Disposable worker: run a command in a throwaway workspace (#165). | test_disposable_worker |
+ | `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_bootstrap, test_boundary_guard, test_hybrid_ipc, test_live_probe, test_live_transport, test_planner_gateway, test_setup_overlay_detect, test_workflow_hygiene |
+ | `evolution_rubrics.py` | 99 | Dynamic rubric generation and multi-paradigm architecture tournament for Ultron. | test_evolution_rubrics |
+ | `expression.py` | 293 | core/expression.py — what the face is feeling, as numbers. | test_expression, test_launchers, test_plugins_bundle, test_upstream_sync |
+-| `failures.py` | 130 | Where a failure goes when nothing can be done about it. | test_background_loops, test_child_output, test_computer_capability, test_config_safety, test_crash, test_dispatch_smoke, test_file_controller_hardening, test_gemini_resilience, test_health_center, test_hybrid_ipc, test_installer, test_leaf_generations, test_memory_safety, test_native_watch, test_providers_panel_reports, test_radar_producers, test_self_change, test_suite_assistant, test_tool_contract, test_tool_gateway, test_triggers, test_tts_fallback, test_video_player, test_wake_word |
++| `failures.py` | 130 | Where a failure goes when nothing can be done about it. | test_background_loops, test_child_output, test_computer_capability, test_config_safety, test_crash, test_dispatch_smoke, test_file_controller_hardening, test_gemini_resilience, test_health_center, test_hybrid_ipc, test_installer, test_leaf_generations, test_memory_safety, test_native_watch, test_providers_panel_reports, test_radar_producers, test_repair_experiments, test_self_change, test_suite_assistant, test_tool_contract, test_tool_gateway, test_triggers, test_tts_fallback, test_video_player, test_wake_word |
+ | `fuzzy.py` | 488 | core/fuzzy.py — matching what somebody said to what is actually installed. | test_fuzzy |
+ | `gemini.py` | 1,024 | One place where the assistant's one-shot Gemini calls are made. | test_api_key_detect, test_gemini_api_version, test_gemini_local_auto_fallback, test_gemini_resilience, test_live_probe, test_local_fallback, test_routing_runtime, test_suite_assistant, test_suite_providers |
+ | `github.py` | 202 | core/github.py — GitHub, natively, with the token kept where tokens belong. | test_boot_guard, test_dependency_policy, test_file_controller_hardening, test_hybrid_ipc, test_lint_ratchet, test_native_build_check, test_native_watch, test_pr_readiness, test_readme, test_removed_features, test_schedule_packs, test_self_change, test_suite_algorithms, test_suite_safety, test_supervisor_source, test_upstream_sync, test_web_platforms, test_workflow_hygiene |
+@@ -64,43 +67,44 @@ edit the module docstring instead and run it again.
+ | `opportunity_radar.py` | 144 | Deduplicated opportunity signals: normalize, fingerprint, suppress. | test_opportunity_radar, test_radar_producers |
+ | `orchestrator.py` | 1,363 | The second way to hold the conversation: speech in, a model, speech out. | test_core_foundation, test_native_claims |
+ | `outcome.py` | 274 | core/outcome.py — what a tool tells the model when it is done. | test_action_audit, test_autonomy_upgrades, test_boot_guard, test_bugfix_pass, test_hybrid_ipc, test_memory_safety, test_metacog, test_metacog_service, test_planner_gateway, test_task_dag_executor, test_tool_gateway, test_upstream_sync |
++| `pai_gateway.py` | 187 | PAI context gateway: read-only, provenance-bearing context packs (#166). | test_pai_gateway |
+ | `paths.py` | 26 | core/paths.py — where Ultron keeps its own state, decided in one place. | test_applescript_quoting, test_ast_guardian_bypasses, test_bugfix_pass, test_crash, test_edge_cases, test_file_processor_safety, test_native_build_check, test_removed_features, test_updater, test_upstream_sync, test_wallpaper_url |
+ | `personas.py` | 96 | Assistant personas: behavior and face animation, independent of appearance. | test_personas |
+ | `philosophy.py` | 399 | core/philosophy.py — the minds Ultron thinks with. | test_bootstrap, test_philosophy, test_policy_coverage |
+ | `platform_support.py` | 175 | core/platform_support.py — what this particular machine can actually let the | test_core_foundation |
+ | `platforms.py` | 134 | core/platforms.py — the other technical platforms, read-only and honest. | test_api_key_detect, test_applescript_quoting, test_web_platforms |
+ | `plugin_loader.py` | 407 | Plugin discovery, validation, collision detection, and dispatch. | test_dispatch_smoke, test_fast_gate_groups, test_leaf_reload, test_plugins_bundle, test_provider_schema, test_suite_safety, test_tool_contract |
+-| `policy.py` | 480 | core/policy.py — risk tiers that decide whether an action needs a human. | test_action_audit, test_architecture_boundaries, test_ast_guardian, test_ast_guardian_bypasses, test_boundary_guard, test_bugfix_pass, test_fast_gate_groups, test_gate_holds_input, test_leaf_reload, test_local_detector, test_mcp_client, test_mental, test_policy, test_policy_coverage, test_prompt_editor, test_prompt_gate, test_self_change, test_self_modify_gate, test_suite_assistant, test_suite_providers, test_suite_safety, test_tool_contract, test_update_releases, test_wallpaper_url |
++| `policy.py` | 480 | core/policy.py — risk tiers that decide whether an action needs a human. | test_action_audit, test_architecture_boundaries, test_ast_guardian, test_ast_guardian_bypasses, test_boundary_guard, test_bugfix_pass, test_fast_gate_groups, test_gate_holds_input, test_leaf_reload, test_local_detector, test_mcp_client, test_mental, test_pai_gateway, test_policy, test_policy_coverage, test_prompt_editor, test_prompt_gate, test_self_change, test_self_modify_gate, test_suite_assistant, test_suite_providers, test_suite_safety, test_tool_contract, test_update_releases, test_wallpaper_url |
+ | `process_watch.py` | 519 | core/process_watch.py — supervising the jobs Ultron did not start. | test_process_watch, test_sidecar |
+ | `prompt_store.py` | 409 | The system prompt, as a thing the owner can read and the assistant can edit. | test_prompt_editor, test_prompt_gate |
+ | `radar_producers.py` | 151 | Opportunity-radar signal producers: raw events in, Signals out (#172). | test_radar_producers |
+ | `reconnect_policy.py` | 152 | core/reconnect_policy.py — why the session dropped, and what to do about it. | test_api_key_detect, test_suite_providers |
+ | `reputation.py` | 205 | core/reputation.py — how much to trust a tool, as a number with an error bar. | test_suite_algorithms |
+-| `route_scorecard.py` | 196 | Measured route quality: cost and latency per *verified* success. | test_radar_producers, test_route_scorecard, test_routing_recording |
++| `route_scorecard.py` | 220 | Measured route quality: cost and latency per *verified* success. | test_planner_dag, test_radar_producers, test_route_scorecard, test_routing_recording |
+ | `routing.py` | 686 | core/routing.py — which provider and model answers which kind of request. | test_branch_report, test_edge_cases, test_routing, test_routing_recording, test_routing_runtime, test_sandbox_hardening, test_self_healing, test_session_memory_search, test_setup_overlay_detect |
+-| `routing_runtime.py` | 415 | Runtime adapter from the pure routing table to configured LLM clients. | test_routing_recording, test_routing_runtime |
++| `routing_runtime.py` | 416 | Runtime adapter from the pure routing table to configured LLM clients. | test_routing_recording, test_routing_runtime |
+ | `sandbox.py` | 227 | OS-level subprocess containment for ULTRON (Windows Job Objects + POSIX rlimit). | test_architecture_boundaries, test_native_claims, test_sandbox, test_sandbox_hardening, test_ui_diagnostics |
+ | `secret_store.py` | 136 | Reversible secret protection for ULTRON configuration stores. | test_architecture_boundaries, test_secret_store |
+ | `self_change.py` | 735 | core/self_change.py — Ultron changing its own body, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_health_center, test_policy_coverage, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
+ | `selfimprove.py` | 408 | core/selfimprove.py — self-improvement that has to prove itself first. | test_selfimprove |
+-| `sidecar.py` | 209 | core/sidecar.py — the compiled supervisor, seen from the Python side. | test_atspi_sidecar, test_child_output, test_process_watch, test_proof_gate, test_routing_runtime, test_sidecar, test_suite_assistant |
++| `sidecar.py` | 209 | core/sidecar.py — the compiled supervisor, seen from the Python side. | test_atspi_sidecar, test_browser_artifact, test_child_output, test_process_watch, test_proof_gate, test_route_scorecard, test_routing_runtime, test_sidecar, test_suite_assistant |
+ | `situation.py` | 528 | core/situation.py - what is already on this machine, read as data. | test_process_watch, test_situation |
+ | `skill_docs.py` | 161 | core/skill_docs.py - the written skills under `skills/`, made readable. | test_skill_docs |
+-| `stt.py` | 93 | Speech-to-Text engines for MARK XL. | test_local_fallback, test_proof_gate, test_routing_runtime |
++| `stt.py` | 93 | Speech-to-Text engines for MARK XL. | test_local_fallback, test_proof_gate, test_routing_runtime, test_voice_turns |
+ | `themes.py` | 51 | Named visual presets for the Ultron HUD; UI code owns applying the palette. | test_themes |
+ | `tool_catalog.py` | 268 | core/tool_catalog.py — Ultron's knowledge of its own hands. | test_capability_contract, test_capability_guide, test_health_center, test_suite_safety |
+-| `tool_gateway.py` | 288 | Unified capability gateway and execution contracts for ULTRON. | test_architecture_boundaries, test_planner_gateway, test_tool_gateway |
++| `tool_gateway.py` | 294 | Unified capability gateway and execution contracts for ULTRON. | test_architecture_boundaries, test_gate_auth_context, test_planner_gateway, test_tool_gateway |
+ | `tool_prompt.py` | 120 | How a tool is described to the model — and what makes it ever get called. | test_triggers |
+ | `tool_usage.py` | 245 | Which tools are actually called — the other half of a trigger. | test_bugfix_pass, test_config_safety, test_tool_gateway, test_tool_usage_loop, test_triggers |
+ | `trie.py` | 140 | core/trie.py — a prefix tree for "what could they be about to say?". | test_suite_algorithms |
+-| `tts.py` | 478 | Text-to-Speech engines for MARK XL. | test_api_key_detect, test_local_fallback, test_piper_download, test_proof_gate, test_tts_fallback |
++| `tts.py` | 478 | Text-to-Speech engines for MARK XL. | test_api_key_detect, test_local_fallback, test_piper_download, test_proof_gate, test_tts_fallback, test_voice_turns |
+ | `ui_action.py` | 426 | core/ui_action.py — acting on a ref, and knowing when not to. | test_ui_action, test_ui_atspi, test_ui_ladder |
+ | `ui_atspi.py` | 435 | core/ui_atspi.py — a native Linux accessibility-tree adapter. | test_atspi_sidecar, test_proof_gate, test_ui_atspi, test_ui_control_action |
+ | `ui_atspi_sidecar.py` | 356 | Bridge the app venv to the distro's system-Python AT-SPI binding. | test_atspi_sidecar, test_ui_atspi |
+ | `ui_browser.py` | 326 | core/ui_browser.py — a real tree for the one place the desktop tree is empty. | test_ui_control_action |
+ | `ui_events.py` | 78 | Window and foreground-state wait helpers (zero subprocesses on Windows). | test_pillar4_capabilities |
+ | `ui_ladder.py` | 304 | core/ui_ladder.py — what to do when the button tree is not there. | test_ui_ladder |
+-| `ui_tree.py` | 536 | core/ui_tree.py — the screen as structure, not as pixels. | test_proof_gate, test_suite_providers, test_ui_action, test_ui_atspi, test_ui_control_action, test_ui_tree, test_verify_atspi |
++| `ui_tree.py` | 536 | core/ui_tree.py — the screen as structure, not as pixels. | test_desktop_postconditions, test_proof_gate, test_suite_providers, test_ui_action, test_ui_atspi, test_ui_control_action, test_ui_tree, test_verify_atspi |
+ | `ui_windows.py` | 451 | core/ui_windows.py — the Windows side: UI Automation, without moving the mouse. | test_proof_gate, test_ui_bridge, test_ui_control_action |
+ | `undo.py` | 365 | core/undo.py — one shared undo stack for every action that changes state. | test_bugfix_pass, test_file_controller_hardening, test_file_processor_undo, test_mute_state, test_suite_providers, test_suite_safety, test_tool_contract, test_unified_undo |
+ | `undo_windows.py` | 429 | Windows handle-relative undo primitives. | test_unified_undo |
+@@ -108,22 +112,23 @@ edit the module docstring instead and run it again.
+ | `usage_accounting.py` | 85 | Provider usage normalization without prompts, credentials or guessed units. | test_routing_runtime |
+ | `viseme.py` | 279 | Text → mouth shape, fused with the audio the avatar is actually speaking. | test_core_foundation |
+ | `voice_style.py` | 134 | core/voice_style.py — make written text survive being spoken. | test_suite_assistant |
++| `voice_turns.py` | 183 | Voice turn controller: generation-bound interruption state (#168). | test_voice_turns |
+ | `wake_word.py` | 253 | Local wake-word detection for JARVIS ("Hey Jarvis"). | test_wake_word |
+ | `webapi.py` | 159 | core/webapi.py — one bounded, cached JSON reader for the public web. | test_schedule_packs, test_web_platforms |
+ | `worktree_isolation.py` | 44 | Ephemeral git worktree isolation for safe automated code edits and tests. | test_pillar4_capabilities |
+ 
+-## `custom_jarvis/` — 41 modules, 15,930 lines
++## `custom_jarvis/` — 42 modules, 16,155 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+ | `addon_runtime.py` | 692 | Optional execution evidence layer; retains the existing approval boundary. | test_autonomy_upgrades, test_repair_judgment, test_shipping, test_unified_undo |
+ | `addon_tools.py` | 539 | Additive, bounded inspection skills. No imports execute projects or install packages. | test_autonomy_upgrades |
+ | `autonomy_governor.py` | 122 | One shared, lock-protected session budget; never authorizes a tool. | test_autonomy_upgrades, test_decision_layers |
+-| `brain.py` | 1,379 | Jarvis Brain - LLM reasoning, intent classification, and skill routing. | test_autonomy_upgrades, test_plan_state, test_planner_contract_enforcement, test_planner_gateway, test_setup_overlay_detect |
++| `brain.py` | 1,379 | Jarvis Brain - LLM reasoning, intent classification, and skill routing. | test_autonomy_upgrades, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_gateway, test_setup_overlay_detect |
+ | `compat.py` | 196 | Optional-dependency adapters; importing this module needs only Python. | test_autonomy_upgrades |
+ | `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_boundary_guard, test_capability_contract, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_live_probe, test_local_detector, test_local_model, test_mcp_client, test_policy, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
+-| `evidence.py` | 203 | Bounded file verification and conflict-aware write backups. | test_autonomy_upgrades, test_bandit_weighted, test_crash, test_dependency_policy, test_doc_references, test_evolve_script, test_fuzzy, test_meta_tool_radar, test_plan_state, test_proof_gate, test_provider_schema, test_repair_judgment, test_suite_algorithms, test_suite_assistant, test_unified_undo |
+-| `failure_memory.py` | 175 | Bounded local incident signatures and cooldowns, not an authorization policy. | test_autonomy_upgrades |
++| `evidence.py` | 203 | Bounded file verification and conflict-aware write backups. | test_autonomy_upgrades, test_bandit_weighted, test_crash, test_dependency_policy, test_doc_references, test_evolve_script, test_fuzzy, test_meta_tool_radar, test_plan_state, test_proof_gate, test_provider_schema, test_repair_experiments, test_repair_judgment, test_suite_algorithms, test_suite_assistant, test_unified_undo |
++| `failure_memory.py` | 175 | Bounded local incident signatures and cooldowns, not an authorization policy. | test_autonomy_upgrades, test_repair_experiments |
+ | `goal_verifier.py` | 147 | Deterministic, workspace-confined assertions; never executes project code. | test_autonomy_upgrades |
+ | `health_center.py` | 421 | Persistent notices for detected failures, with safe background repair proposals. | test_health_center, test_policy_coverage |
+ | `hot_repair.py` | 664 | Versioned hot adapters: contract testing, atomic activation and safe rollback. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+@@ -134,27 +139,28 @@ edit the module docstring instead and run it again.
+ | `metacog.py` | 609 | custom_jarvis/metacog.py — knowing what it knows, and learning how it learns. | test_autonomy_upgrades, test_bandit_weighted, test_decision_layers, test_ledger_selfcheck, test_metacog, test_metacog_service |
+ | `metacog_tools.py` | 404 | custom_jarvis/metacog_tools.py — the metacognitive tools, as tools. | test_autonomy_upgrades |
+ | `pack_tools.py` | 89 | custom_jarvis/pack_tools.py — the handles that let Ultron extend itself. | test_schedule_packs |
+-| `plan_state.py` | 319 | One plan on disk, so a restart does not lose the work. | test_autonomy_upgrades, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_gateway |
+-| `planner.py` | 983 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_gateway, test_self_healing |
++| `plan_state.py` | 319 | One plan on disk, so a restart does not lose the work. | test_autonomy_upgrades, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_gateway |
++| `planner.py` | 1,033 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_gateway, test_self_healing |
+ | `planner_gateway.py` | 105 | Route planner tool execution through the unified gateway (#162). | test_planner_gateway |
+ | `preflight.py` | 248 | Read-only preconditions, dependency-aware incidents and optimistic drift guards. | test_autonomy_upgrades |
+ | `repair_adapter.py` | 429 | A bounded Python-shaped argument adapter language, NOT arbitrary Python exec. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
++| `repair_experiments.py` | 171 | Evidence-driven repair experiments: propose, falsify, then judge (#171). | test_repair_experiments |
+ | `repair_judgment.py` | 127 | Deterministic repair applicability, not model confidence or authorization. | test_repair_judgment |
+ | `runtime.py` | 181 | Explicit execution boundaries for the native command center. | test_architecture_boundaries, test_boundary_guard, test_dispatch_smoke, test_health_center, test_repair_judgment, test_routing_recording, test_routing_runtime, test_self_healing, test_suite_providers |
+ | `schedule.py` | 153 | custom_jarvis/schedule.py — when to interrupt you, and when not to. | test_expression, test_schedule_packs, test_session_memory_search, test_suite_providers, test_upstream_sync |
+ | `self_healing.py` | 531 | Bounded, evidence-driven repair orchestration and explicit provider escalation. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `selfupdate.py` | 250 | custom_jarvis/selfupdate.py — update from GitHub without losing the session. | test_shipping |
+-| `service.py` | 812 | MARK-hosted service: deterministic skills and evidence-scoped repair. | test_autonomy_upgrades, test_decision_layers, test_gemini_api_version, test_hud_fixes, test_mark_integration, test_metacog_service, test_schedule_packs, test_shipping, test_suite_assistant |
++| `service.py` | 816 | MARK-hosted service: deterministic skills and evidence-scoped repair. | test_autonomy_upgrades, test_decision_layers, test_gemini_api_version, test_hud_fixes, test_mark_integration, test_metacog_service, test_planner_gateway, test_schedule_packs, test_shipping, test_suite_assistant |
+ | `settings.py` | 17 | Isolated deterministic-engine defaults; MARK owns all provider configuration. | test_collect_install, test_config_safety, test_curriculum, test_file_controller_hardening, test_fuzzy, test_local_fallback, test_migrate_legacy, test_mute_state, test_persona_switch_settings, test_providers_panel_reports, test_providers_panel_threads, test_repair_judgment, test_routing_runtime, test_runtime_files_ignored, test_tool_usage_loop, test_triggers, test_ui_settings_writes, test_upstream_sync, test_verify_script |
+ | `ship.py` | 432 | custom_jarvis/ship.py — sending the work to GitHub without sending a secret. | test_api_key_detect, test_installer, test_readme, test_runtime_files_ignored, test_shipping |
+ | `ship_tools.py` | 146 | custom_jarvis/ship_tools.py — the four handles for shipping and updating. | test_shipping |
+ | `shortlist.py` | 132 | BM25 ranking: pick the few stored rules that match what was just said. | test_decision_layers |
+ | `skillpacks.py` | 227 | custom_jarvis/skillpacks.py — Ultron writes new skills itself, as data. | test_meta_tool_radar, test_schedule_packs |
+ | `skills.py` | 585 | Auditable skill recipes: deterministic tool plans, never generated Python code. | test_agent_playbook, test_autonomy_upgrades, test_capability_guide, test_curriculum, test_glossary, test_mark_integration, test_meta_tool_radar, test_metacog_service, test_schedule_packs, test_shipping, test_skill_docs |
+-| `task_dag.py` | 140 | Durable dependency-aware task DAG: model + validation (issue #163). | test_task_dag, test_task_dag_executor |
+-| `task_dag_executor.py` | 233 | Durable task-DAG executor: runs validated graphs, resumes safely (#163). | test_task_dag_executor |
++| `task_dag.py` | 140 | Durable dependency-aware task DAG: model + validation (issue #163). | test_planner_dag, test_task_dag, test_task_dag_executor |
++| `task_dag_executor.py` | 233 | Durable task-DAG executor: runs validated graphs, resumes safely (#163). | test_planner_dag, test_task_dag_executor |
+ | `telemetry.py` | 105 | Notice when Ultron itself gets slower, without a threshold that goes stale. | test_decision_layers, test_planner_gateway, test_system_monitor |
+-| `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_capability_contract, test_edge_cases, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_planner_contract_enforcement, test_planner_gateway, test_policy_coverage, test_provider_schema, test_repair_judgment, test_routing_recording, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
++| `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_capability_contract, test_edge_cases, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_planner_contract_enforcement, test_planner_dag, test_planner_gateway, test_policy_coverage, test_provider_schema, test_repair_judgment, test_routing_recording, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
+ | `update_releases.py` | 262 | Validate signed release metadata before a future staged updater uses it. | test_update_releases |
+ | `vision.py` | 139 | Optional OpenAI-compatible vision transport; disabled until explicitly configured. | test_autonomy_upgrades, test_edge_cases, test_live_config, test_live_transport, test_local_detector, test_metacog_service, test_native_claims, test_routing_recording, test_routing_runtime, test_ui_bridge, test_ui_ladder |
+ 
+@@ -163,7 +169,7 @@ edit the module docstring instead and run it again.
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+ | `crypto_ident.py` | 113 | crypto_ident — what is this string, and what is this file? | test_plugins_bundle, test_suite_safety |
+-| `custom_jarvis.py` | 67 | Our extra evidence/repair capabilities, hosted inside the original MARK HUD. | test_api_key_detect, test_architecture_boundaries, test_autonomy_upgrades, test_bandit_weighted, test_capability_contract, test_child_output, test_decision_layers, test_dispatch_smoke, test_fast_gate_groups, test_health_center, test_ledger_selfcheck, test_local_fallback, test_mark_integration, test_mcp_client, test_meta_tool_radar, test_metacog, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_gateway, test_policy, test_repair_judgment, test_schedule_packs, test_self_healing, test_self_modify_gate, test_shipping, test_source_hygiene, test_suite_assistant, test_suite_safety, test_task_dag, test_task_dag_executor, test_tool_contract, test_unified_undo, test_update_releases, test_upstream_sync, test_web_platforms |
++| `custom_jarvis.py` | 67 | Our extra evidence/repair capabilities, hosted inside the original MARK HUD. | test_api_key_detect, test_architecture_boundaries, test_autonomy_upgrades, test_bandit_weighted, test_capability_contract, test_child_output, test_decision_layers, test_dispatch_smoke, test_fast_gate_groups, test_health_center, test_ledger_selfcheck, test_local_fallback, test_mark_integration, test_mcp_client, test_meta_tool_radar, test_metacog, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_gateway, test_policy, test_repair_experiments, test_repair_judgment, test_schedule_packs, test_self_healing, test_self_modify_gate, test_shipping, test_source_hygiene, test_suite_assistant, test_suite_safety, test_task_dag, test_task_dag_executor, test_tool_contract, test_unified_undo, test_update_releases, test_upstream_sync, test_web_platforms |
+ | `dev_cron.py` | 140 | dev_cron — explain a cron expression in words, and say when it runs next. | test_plugins_bundle, test_suite_safety |
+ | `dev_hash.py` | 70 | dev_hash — hashes, HMAC and base64, in one place. | test_plugins_bundle, test_suite_safety |
+ | `dev_json.py` | 88 | dev_json — look at JSON properly instead of guessing. | test_plugins_bundle, test_suite_safety |
+@@ -226,7 +232,7 @@ edit the module docstring instead and run it again.
+ | `engine_pipeline.py` | 17 | Backward-compatible re-export shim for ``core.orchestrator``. | test_architecture_boundaries, test_audio_features, test_core_foundation, test_live_config, test_live_transport, test_routing_runtime, test_suite_assistant |
+ | `key_detect.py` | 212 | Paste-any-key onboarding: recognise which platform an API key belongs to. | test_api_key_detect |
+ | `llm_openai.py` | 826 | One file, every OpenAI-compatible endpoint — local servers and hosted APIs alike. | test_bugfix_pass, test_edge_cases, test_routing_runtime, test_suite_providers |
+-| `registry.py` | 203 | Discovery and configuration for the providers folder. | test_app_resolver, test_auth_context, test_autonomy_upgrades, test_capability_contract, test_dispatch_smoke, test_edge_cases, test_live_config, test_live_transport, test_mark_integration, test_mcp_client, test_mental, test_planner_contract_enforcement, test_planner_gateway, test_plugins_bundle, test_policy_coverage, test_proof_gate, test_providers_panel_reports, test_repair_judgment, test_schedule_packs, test_suite_safety, test_task_dag_executor, test_tool_contract, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
++| `registry.py` | 203 | Discovery and configuration for the providers folder. | test_app_resolver, test_auth_context, test_autonomy_upgrades, test_capability_contract, test_dispatch_smoke, test_edge_cases, test_live_config, test_live_transport, test_mark_integration, test_mcp_client, test_mental, test_planner_contract_enforcement, test_planner_dag, test_planner_gateway, test_plugins_bundle, test_policy_coverage, test_proof_gate, test_providers_panel_reports, test_repair_judgment, test_schedule_packs, test_suite_safety, test_task_dag_executor, test_tool_contract, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
+ | `schema.py` | 458 | Tool declarations, translated — and trimmed to what a small model can hold. | test_edge_cases, test_hybrid_ipc, test_live_config, test_mcp_client, test_prompt_gate, test_provider_schema, test_repair_judgment, test_self_modify_gate, test_tool_contract |
+ | `stt_whisper.py` | 394 | Speech recognition — on this machine, or through a transcription API. | test_local_fallback, test_suite_providers |
+ | `tts_elevenlabs.py` | 301 | ElevenLabs speech synthesis — the multilingual voice. | test_suite_providers |
+@@ -270,7 +276,7 @@ edit the module docstring instead and run it again.
+ | `run_test_shard.py` | 79 | Run one deterministic, module-isolated shard of the unittest suite. | test_test_sharding |
+ | `stress_custom.py` | 200 | Reproducible local repair stress checks; no real model/provider calls. | — |
+ | `upstream_sync.py` | 982 | Compare upstream Mark with Ultron and say, in plain words, what moved and what needs a decision. | test_glossary, test_upstream_sync |
+-| `verify.py` | 237 | Offline migration verification; never starts a voice session or contacts a provider. | test_boot_guard, test_dependency_policy, test_health_center, test_ledger_selfcheck, test_local_ocr, test_mental, test_metacog, test_schedule_packs, test_self_change, test_shipping, test_suite_algorithms, test_suite_safety, test_verify_script, test_web_platforms, test_workflow_hygiene |
++| `verify.py` | 237 | Offline migration verification; never starts a voice session or contacts a provider. | test_boot_guard, test_browser_artifact, test_dependency_policy, test_health_center, test_ledger_selfcheck, test_local_ocr, test_mental, test_metacog, test_schedule_packs, test_self_change, test_shipping, test_suite_algorithms, test_suite_safety, test_verify_script, test_web_platforms, test_workflow_hygiene |
+ | `verify_all.py` | 135 | Every capability check, one table, one verdict. | test_suite_algorithms, test_suite_safety |
+ | `verify_atspi.py` | 66 | Read-only diagnostic for ULTRON's optional native Linux AT-SPI bridge. | test_verify_atspi |
+ | `verify_audio.py` | 140 | Microphone and speaker, driven the way the app drives them. | test_suite_algorithms |
+@@ -279,7 +285,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 174 modules, 44,306 lines
++## `tests/` — 181 modules, 45,117 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -306,6 +312,7 @@ edit the module docstring instead and run it again.
+ | `test_bootstrap.py` | 547 | tests/test_bootstrap.py — the double-click path. | test_bootstrap, test_suite_safety |
+ | `test_boundary_guard.py` | 299 | Regression tests for the boundary guard in core/custom_gate.py (#178, #177). | test_policy_coverage |
+ | `test_branch_report.py` | 53 | Tests for the branch report: parsing, grouping, and the shallow-clone note. | — |
++| `test_browser_artifact.py` | 83 | Issue #170: browser saves carry provenance and verify by reopening. | — |
+ | `test_bugfix_pass.py` | 717 | tests/test_bugfix_pass.py — defects found by reading the code, not by looking. | test_bugfix_pass |
+ | `test_capability_contract.py` | 74 | Issue #162 first slice: one contract shape, parity made mechanical. | — |
+ | `test_capability_guide.py` | 97 | Routing checks for the capability guide. | — |
+@@ -322,8 +329,10 @@ edit the module docstring instead and run it again.
+ | `test_curriculum.py` | 247 | The syllabus Ultron holds, and the four things that make it usable. | test_curriculum |
+ | `test_decision_layers.py` | 263 | tests/test_decision_layers.py — the four algorithms that decide something. | test_decision_layers |
+ | `test_dependency_policy.py` | 470 | Dependencies and CI: the rules the requirements file states about itself, enforced. | — |
++| `test_desktop_postconditions.py` | 106 | Issue #169: dispatched input is never reported as verified success. | — |
+ | `test_dispatch_smoke.py` | 167 | Smoke tests for the two seams every tool call and every module passes through. | test_fast_gate_groups |
+ | `test_display_text.py` | 116 | core/display_text.py: what the owner is shown for a decision is what was sent, or says it is not. | — |
++| `test_disposable_worker.py` | 66 | Issue #165: disposable worker runs in a throwaway, env-scrubbed workspace. | — |
+ | `test_doc_references.py` | 90 | A document that tells you where something is must be right about where it is. | — |
+ | `test_edge_cases.py` | 341 | tests/test_edge_cases.py — the inputs nobody types on purpose. | test_edge_cases |
+ | `test_evolution_rubrics.py` | 71 | Tests for the dynamic evolution rubric generator and autonomous architecture selector. | — |
+@@ -337,7 +346,7 @@ edit the module docstring instead and run it again.
+ | `test_file_processor_undo.py` | 69 | Tests that processed files can be restored with undo. | — |
+ | `test_find_files_sensitive.py` | 62 | A folder search must not walk into a key store. | — |
+ | `test_fuzzy.py` | 401 | tests/test_fuzzy.py — the matcher, measured as an accuracy, not a vibe. | test_fuzzy |
+-| `test_gate_auth_context.py` | 104 | Issue #164: a human approval mints a task-bound authorization envelope. | — |
++| `test_gate_auth_context.py` | 137 | Issue #164: a human approval mints a task-bound authorization envelope. | — |
+ | `test_gate_holds_input.py` | 120 | While the owner is being asked something, nothing but a read runs. | — |
+ | `test_gemini_api_version.py` | 176 | Every Gemini client the program builds says which API version it wants. | test_config_safety, test_live_probe |
+ | `test_gemini_local_auto_fallback.py` | 44 | Test automatic local model failover when cloud rungs are exhausted. | test_gemini_resilience |
+@@ -378,6 +387,7 @@ edit the module docstring instead and run it again.
+ | `test_native_claims.py` | 141 | What the documents say about the native core must match what the native core does. | — |
+ | `test_native_watch.py` | 587 | The freeze watch: Ultron starts the Rust helper, which notes when Ultron stops answering. | — |
+ | `test_opportunity_radar.py` | 82 | Issue #172 first slice: one finding per failure, however often polled. | — |
++| `test_pai_gateway.py` | 122 | Issue #166: PAI context packs are read-only, active-only, provenance-first. | — |
+ | `test_persona_switch_settings.py` | 186 | Switching persona or theme: what is saved, what is kept, and what the window says. | test_persona_switch_settings |
+ | `test_personas.py` | 43 | Tests for persona names, labels, and prompts. | — |
+ | `test_philosophy.py` | 286 | The minds Ultron thinks with, and the three things that make them safe. | test_philosophy |
+@@ -385,7 +395,8 @@ edit the module docstring instead and run it again.
+ | `test_piper_download.py` | 197 | `providers/tts_piper.py` `download`: a voice is listed as installed only when both of its files are whole. | — |
+ | `test_plan_state.py` | 260 | A plan must survive a restart. These tests kill the process and start it again. | — |
+ | `test_planner_contract_enforcement.py` | 86 | Issue #162: the planner loop enforces the capability contract. | — |
+-| `test_planner_gateway.py` | 128 | Issue #162: planner execution can route through core.tool_gateway. | — |
++| `test_planner_dag.py` | 153 | Issues #163/#167: the planner runs task DAGs and credits verified routes. | — |
++| `test_planner_gateway.py` | 137 | Issue #162: planner execution can route through core.tool_gateway. | — |
+ | `test_plugins_bundle.py` | 262 | Tests for the twelve shipped plugins, run through the real plugin loader. | — |
+ | `test_policy.py` | 313 | Offline tests for risk-tiered consent (core/policy.py + core/custom_gate.py). | — |
+ | `test_policy_coverage.py` | 98 | Tripwires for known core/policy.py table drift (issues #176, #180). | test_policy |
+@@ -400,8 +411,9 @@ edit the module docstring instead and run it again.
+ | `test_radar_producers.py` | 104 | Issue #172: producers turn raw records into deduplicated Signals. | — |
+ | `test_readme.py` | 152 | tests/test_readme.py — the front page must not claim anything the tree lacks. | test_readme, test_verify_script |
+ | `test_removed_features.py` | 144 | What the owner took out stays out. | — |
++| `test_repair_experiments.py` | 99 | Issue #171: a repair candidate must earn acceptance from evidence. | — |
+ | `test_repair_judgment.py` | 717 | Judgment gates, real file outcomes, fault injection and generated lifecycle tests. | — |
+-| `test_route_scorecard.py` | 90 | Issue #167 first slice: measured cost per verified success. | — |
++| `test_route_scorecard.py` | 128 | Issue #167 first slice: measured cost per verified success. | — |
+ | `test_routing.py` | 434 | Offline tests for provider routing and voice switching (core/routing.py). | — |
+ | `test_routing_recording.py` | 141 | Issue #167: live route outcomes are recorded per attempt. | — |
+ | `test_routing_runtime.py` | 609 | Tests for provider routing at run time. | — |
+@@ -452,6 +464,7 @@ edit the module docstring instead and run it again.
+ | `test_verify_atspi.py` | 59 | Privacy and availability tests for the read-only AT-SPI diagnostic. | — |
+ | `test_verify_script.py` | 247 | `scripts/verify.py`: it catches what the suite leaves behind, and it does only its job. | — |
+ | `test_video_player.py` | 33 | Malformed model arguments must fail closed rather than crash video playback. | — |
++| `test_voice_turns.py` | 102 | Issue #168: generation-bound voice interruption state machine. | — |
+ | `test_wake_word.py` | 178 | `core/wake_word.py`: one "Hey Jarvis" is one wake, and going to sleep forgets what was heard before. | — |
+ | `test_wallpaper_url.py` | 454 | `desktop_control wallpaper_url` downloads a picture from the public web, and only that. | — |
+ | `test_web_platforms.py` | 325 | tests/test_web_platforms.py — the web layer, with no network in the room. | test_web_platforms |
+diff --git a/docs/engineering/POLICY_PATCH_PROPOSAL.md b/docs/engineering/POLICY_PATCH_PROPOSAL.md
+index 40b3474..d84de2a 100644
+--- a/docs/engineering/POLICY_PATCH_PROPOSAL.md
++++ b/docs/engineering/POLICY_PATCH_PROPOSAL.md
+@@ -216,6 +216,38 @@ writes found except where noted). Proposed:
+   replace with `play`/`stop`/`mute`/`unmute` ROUTINE. (`desktop_control`'s
+   fake `screenshot` entry is covered by hunk 2.)
+ 
++## Hunk 7 — route `self_change.rehearse()` through the hardened sandbox (#165)
++
++Verified 2026-12-30. `core/self_change.py` is protected; this hunk is
++a proposal for owner application via the five-stage self-change, not
++an edit made by the agent. `rehearse()` currently runs the candidate
++check with a plain `subprocess.run(command, cwd=folder, ...)` — the
++child inherits the full parent environment (API keys included) and a
++timeout raises `TimeoutExpired` while grandchildren may survive.
++`core/sandbox.run_sandboxed` (hardened in the round-33 slice: scrubbed
++default env, POSIX process-group kill, Windows Job Object) is the
++boundary rehearsal should use. Proposed change inside `rehearse()`,
++outcome shape unchanged:
++
++- Replace the `subprocess.run(...)` call with
++  `run_sandboxed(command, cwd=str(folder), timeout_s=timeout)` and
++  read `result.returncode` / `result.stdout` / `result.stderr` from
++  the `SandboxResult`.
++- Replace the `except subprocess.TimeoutExpired` outcome with a
++  `result.timed_out` check producing the same
++  `{"ok": False, "tail": "the rehearsal did not finish in time", ...}`
++ dict (process-group kill means no orphaned grandchildren to clean
++  up afterwards).
++- The disposable-workspace lifetime already matches
++  `core/disposable_worker.py`; rehearse keeps its own copy-tree
++  because it must apply the proposal bytes before running — only the
++  execution boundary changes.
++
++After applying: `tests/test_self_change_lifecycle.py` (round 32)
++must stay green unchanged, and a rehearsal of a `verify.py` command
++should be re-run by hand on the owner machine (Windows Job Object
++path) before the change is trusted.
++
+ ## After applying (owner, via self-change)
+ 
+ 1. Flip `CentralPolicyLimitationTests` in `tests/test_boundary_guard.py` to
+diff --git a/main.py b/main.py
+index e1760c1..147890a 100644
+--- a/main.py
++++ b/main.py
+@@ -1865,6 +1865,7 @@ class JarvisLive:
+             name,
+             args,
+             workspace=str(self.ui.current_file or ""),
++            authorization_context=getattr(fc, "_auth_context", None),
+         )
+         action_ctx = {
+             "player": self.ui,
+@@ -1875,6 +1876,9 @@ class JarvisLive:
+             # approved (issue #179); empty for routine calls. Never
+             # taken from model args — it rides the frozen call object.
+             "approval_token": getattr(fc, "_approval_token", None),
++            # Authorization envelope minted at the same approval (#164);
++            # None for routine calls. Same frozen-call channel as above.
++            "authorization_context": getattr(fc, "_auth_context", None),
+         }
+         gw_outcome = await gateway.dispatch(
+             name,
+diff --git a/tests/test_browser_artifact.py b/tests/test_browser_artifact.py
+new file mode 100644
+index 0000000..cdb840a
+--- /dev/null
++++ b/tests/test_browser_artifact.py
+@@ -0,0 +1,83 @@
++"""Issue #170: browser saves carry provenance and verify by reopening.
++
++Artifacts land in the approved workspace under bare filenames
++(traversal refused), with a manifest (source URL, capture time,
++sha256); verification reopens the file — a tampered artifact or a
++missing expected section is not ok, whatever the write returned.
++"""
++
++from __future__ import annotations
++
++import tempfile
++import unittest
++from pathlib import Path
++
++from core.browser_artifact import read_manifest, save_browser_artifact, verify_browser_artifact
++
++HTML = "<html><head><title>Report</title></head><body><h1>Findings</h1>42</body></html>"
++
++
++class BrowserArtifactTests(unittest.TestCase):
++    def setUp(self):
++        self._tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(self._tmp.cleanup)
++        self.ws = Path(self._tmp.name)
++
++    def test_save_writes_artifact_and_manifest(self):
++        manifest = save_browser_artifact(
++            html=HTML, url="https://example.invalid/r", workspace=self.ws,
++            title="Research Report", captured_at=1000.0)
++        self.assertTrue(Path(manifest.path).is_file())
++        self.assertEqual(manifest.sha256, manifest.sha256.lower())
++        self.assertEqual(manifest.source_url, "https://example.invalid/r")
++        sidecar = read_manifest(manifest.path)
++        self.assertEqual(sidecar["captured_at"], 1000.0)
++        self.assertTrue(sidecar["untrusted_source"])
++
++    def test_default_filename_is_a_slug(self):
++        manifest = save_browser_artifact(
++            html=HTML, url="u", workspace=self.ws, title="My Research!! 2026")
++        self.assertEqual(Path(manifest.path).name, "my-research-2026.html")
++
++    def test_verify_ok_with_expected_sections(self):
++        manifest = save_browser_artifact(
++            html=HTML, url="u", workspace=self.ws, title="T")
++        result = verify_browser_artifact(
++            manifest.path, expected_sections=("<h1>Findings</h1>",))
++        self.assertTrue(result["ok"], result)
++        self.assertTrue(result["sha256_match"])
++
++    def test_tampered_artifact_fails_verification(self):
++        manifest = save_browser_artifact(
++            html=HTML, url="u", workspace=self.ws, title="T")
++        Path(manifest.path).write_text(HTML + "tampered", encoding="utf-8")
++        result = verify_browser_artifact(manifest.path)
++        self.assertFalse(result["ok"])
++        self.assertFalse(result["sha256_match"])
++
++    def test_missing_section_fails_verification(self):
++        manifest = save_browser_artifact(
++            html=HTML, url="u", workspace=self.ws, title="T")
++        result = verify_browser_artifact(
++            manifest.path, expected_sections=("<h1>Absent</h1>",))
++        self.assertFalse(result["ok"])
++        self.assertEqual(result["missing_sections"], ["<h1>Absent</h1>"])
++
++    def test_missing_file_is_not_ok(self):
++        result = verify_browser_artifact(self.ws / "nope.html")
++        self.assertFalse(result["ok"])
++        self.assertFalse(result["exists"])
++
++    def test_path_traversal_filename_rejected(self):
++        with self.assertRaises(ValueError):
++            save_browser_artifact(html=HTML, url="u", workspace=self.ws,
++                                  filename="../escape.html")
++
++    def test_missing_workspace_rejected(self):
++        with self.assertRaises(ValueError):
++            save_browser_artifact(html=HTML, url="u",
++                                  workspace=self.ws / "does-not-exist")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_desktop_postconditions.py b/tests/test_desktop_postconditions.py
+new file mode 100644
+index 0000000..c9ca9b4
+--- /dev/null
++++ b/tests/test_desktop_postconditions.py
+@@ -0,0 +1,106 @@
++"""Issue #169: dispatched input is never reported as verified success.
++
++Postconditions are judged against fresh ui_tree snapshots: semantic
++element existence/value/enabled, absence, and window title. Ambiguous
++grounding (two "Save" buttons) is a failure with the reason attached,
++and verify_after() is the only path to a VERIFIED status.
++"""
++
++from __future__ import annotations
++
++import unittest
++
++from core.desktop_postconditions import (
++    DISPATCHED_UNVERIFIED,
++    FAILED,
++    VERIFIED,
++    DesktopPostcondition,
++    verify_after,
++    verify_postcondition,
++)
++from core.ui_tree import Node, Snapshot
++
++
++def _snapshot(window="Report — Editor"):
++    return Snapshot.capture(
++        Node(role="window", name="Report", children=(
++            Node(role="button", name="Save", actions=("invoke",)),
++            Node(role="textbox", name="Title", value="Draft",
++                 actions=("set_value",)),
++            Node(role="button", name="Delete", enabled=False,
++                 actions=("invoke",)),
++        )),
++        app="Editor", window=window)
++
++
++class DesktopPostconditionTests(unittest.TestCase):
++    def test_element_exists(self):
++        result = verify_postcondition(
++            DesktopPostcondition("element_exists", name="Save", role="button"),
++            _snapshot())
++        self.assertTrue(result.ok, result.detail)
++
++    def test_element_value_match_and_mismatch(self):
++        spec = DesktopPostcondition("element_value", name="Title",
++                                    role="textbox", expected="Draft")
++        self.assertTrue(verify_postcondition(spec, _snapshot()).ok)
++        spec = DesktopPostcondition("element_value", name="Title",
++                                    role="textbox", expected="Final")
++        self.assertFalse(verify_postcondition(spec, _snapshot()).ok)
++
++    def test_element_enabled(self):
++        spec = DesktopPostcondition("element_enabled", name="Delete",
++                                    role="button")
++        self.assertFalse(verify_postcondition(spec, _snapshot()).ok)
++        spec = DesktopPostcondition("element_enabled", name="Save",
++                                    role="button")
++        self.assertTrue(verify_postcondition(spec, _snapshot()).ok)
++
++    def test_element_absent(self):
++        spec = DesktopPostcondition("element_absent", name="Export",
++                                    role="button")
++        self.assertTrue(verify_postcondition(spec, _snapshot()).ok)
++        spec = DesktopPostcondition("element_absent", name="Save",
++                                    role="button")
++        self.assertFalse(verify_postcondition(spec, _snapshot()).ok)
++
++    def test_window_title_substring(self):
++        spec = DesktopPostcondition("window_title", expected="Report")
++        self.assertTrue(verify_postcondition(spec, _snapshot()).ok)
++        spec = DesktopPostcondition("window_title", expected="Settings")
++        self.assertFalse(verify_postcondition(spec, _snapshot()).ok)
++
++    def test_ambiguous_target_fails_with_reason(self):
++        snap = Snapshot.capture(
++            Node(role="window", children=(
++                Node(role="button", name="Save", actions=("invoke",)),
++                Node(role="button", name="Save", actions=("invoke",)),
++            )), app="Editor", window="W")
++        result = verify_postcondition(
++            DesktopPostcondition("element_exists", name="Save", role="button"),
++            snap)
++        self.assertFalse(result.ok)
++        self.assertIn("AMBIGUOUS", result.detail)
++
++    def test_missing_element_fails_not_found(self):
++        result = verify_postcondition(
++            DesktopPostcondition("element_exists", name="Nope"), _snapshot())
++        self.assertFalse(result.ok)
++        self.assertIn("NOT_FOUND", result.detail)
++
++    def test_verify_after_statuses(self):
++        snap = _snapshot()
++        spec = DesktopPostcondition("element_exists", name="Save", role="button")
++        self.assertEqual(verify_after(dispatched=False, spec=spec,
++                                      snapshot_after=snap), FAILED)
++        self.assertEqual(verify_after(dispatched=True, spec=None,
++                                      snapshot_after=snap), DISPATCHED_UNVERIFIED)
++        bad = DesktopPostcondition("element_exists", name="Nope")
++        self.assertEqual(verify_after(dispatched=True, spec=bad,
++                                      snapshot_after=snap), DISPATCHED_UNVERIFIED)
++        self.assertEqual(verify_after(dispatched=True, spec=spec,
++                                      snapshot_after=snap), VERIFIED)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_disposable_worker.py b/tests/test_disposable_worker.py
+new file mode 100644
+index 0000000..cea988a
+--- /dev/null
++++ b/tests/test_disposable_worker.py
+@@ -0,0 +1,66 @@
++"""Issue #165: disposable worker runs in a throwaway, env-scrubbed workspace.
++
++Child output is captured, the workspace is disposed by default, the
++parent's environment does not leak into the child, and dispose()
++refuses anything that is not a worker workspace.
++"""
++
++from __future__ import annotations
++
++import os
++import sys
++import unittest
++from pathlib import Path
++
++from core.disposable_worker import dispose, run_disposable
++
++
++class DisposableWorkerTests(unittest.TestCase):
++    def test_runs_and_disposes_by_default(self):
++        result = run_disposable([sys.executable, "-c", "print('hello')"])
++        self.assertEqual(result.returncode, 0)
++        self.assertIn("hello", result.stdout)
++        self.assertTrue(result.disposed)
++        self.assertEqual(result.workspace, "")
++
++    def test_keep_then_dispose(self):
++        result = run_disposable([sys.executable, "-c", "print('hi')"], keep=True)
++        self.assertFalse(result.disposed)
++        self.assertTrue(Path(result.workspace).is_dir())
++        self.assertTrue(dispose(result.workspace))
++        self.assertFalse(Path(result.workspace).exists())
++
++    def test_parent_secrets_are_not_inherited(self):
++        os.environ["ULTRON_WORKER_TEST_SECRET"] = "shh"
++        try:
++            result = run_disposable(
++                [sys.executable, "-c",
++                 "import os; print(os.environ.get('ULTRON_WORKER_TEST_SECRET', 'ABSENT'))"])
++        finally:
++            del os.environ["ULTRON_WORKER_TEST_SECRET"]
++        self.assertIn("ABSENT", result.stdout)
++        self.assertNotIn("shh", result.stdout)
++
++    def test_child_cwd_is_the_workspace(self):
++        result = run_disposable(
++            [sys.executable, "-c", "import os; print(os.getcwd())"], keep=True)
++        self.addCleanup(lambda: dispose(result.workspace))
++        self.assertEqual(Path(result.stdout.strip()), Path(result.workspace).resolve())
++
++    def test_timeout_is_reported_and_workspace_disposed(self):
++        result = run_disposable(
++            [sys.executable, "-c", "import time; time.sleep(30)"], timeout_s=2)
++        self.assertTrue(result.timed_out)
++
++    def test_empty_command_is_refused(self):
++        with self.assertRaises(ValueError):
++            run_disposable([])
++
++    def test_dispose_refuses_non_worker_paths(self):
++        self.assertFalse(dispose(""))
++        self.assertFalse(dispose("/etc"))
++        self.assertFalse(dispose(str(Path.home())))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_gate_auth_context.py b/tests/test_gate_auth_context.py
+index 5f88665..747067e 100644
+--- a/tests/test_gate_auth_context.py
++++ b/tests/test_gate_auth_context.py
+@@ -100,5 +100,38 @@ class GateAuthContextTests(unittest.TestCase):
+         self.assertIsNone(seen["ctx"])
+ 
+ 
++class GatewayCarriageTests(unittest.TestCase):
++    """Issue #164: the envelope rides ExecutionContext to handlers."""
++
++    def test_execution_context_carries_authorization_context(self):
++        from core.auth_context import mint
++        from core.tool_gateway import ExecutionContext
++
++        ctx = mint(task_id="voice:9", principal="owner",
++                   capability_id="computer_settings", action="restart",
++                   args={"action": "restart"}, ttl_s=600.0, now=1000.0)
++        execution = ExecutionContext.create(
++            "computer_settings", {"action": "restart"},
++            authorization_context=ctx)
++        self.assertIs(execution.authorization_context, ctx)
++
++    def test_execution_context_defaults_to_no_authorization(self):
++        from core.tool_gateway import ExecutionContext
++
++        execution = ExecutionContext.create("system_status", {})
++        self.assertIsNone(execution.authorization_context)
++
++    def test_main_forwards_envelope_from_frozen_call(self):
++        from pathlib import Path
++
++        main_src = (Path(__file__).resolve().parents[1] / "main.py").read_text(
++            encoding="utf-8")
++        self.assertIn(
++            'authorization_context=getattr(fc, "_auth_context", None)', main_src)
++        self.assertIn(
++            '"authorization_context": getattr(fc, "_auth_context", None)',
++            main_src)
++
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/test_pai_gateway.py b/tests/test_pai_gateway.py
+new file mode 100644
+index 0000000..004969a
+--- /dev/null
++++ b/tests/test_pai_gateway.py
+@@ -0,0 +1,122 @@
++"""Issue #166: PAI context packs are read-only, active-only, provenance-first.
++
++Candidate/contested/historical/superseded/expired/stale records never
++enter a pack as active rules; budgets truncate loudly; a dead source
++becomes a stated limitation instead of invented context; retrieved
++text is marked untrusted data.
++"""
++
++from __future__ import annotations
++
++import unittest
++
++from core.pai_gateway import GatewayPolicy, PaiGateway
++
++NOW = 1_700_000_000.0
++DAY = 86400.0
++
++
++def record(rid, status="active", age_days=1, **over):
++    row = {"id": rid, "title": f"title-{rid}", "text": f"text-{rid}",
++           "status": status, "updated_at": NOW - age_days * DAY,
++           "source_url": f"https://example.invalid/{rid}"}
++    row.update(over)
++    return row
++
++
++class FakeTransport:
++    def __init__(self, by_db, failing=()):
++        self.by_db = by_db
++        self.failing = set(failing)
++        self.queries = []
++
++    def search(self, database_id, query):
++        self.queries.append((database_id, query))
++        if database_id in self.failing:
++            raise RuntimeError("denied")
++        return list(self.by_db.get(database_id, []))
++
++
++class PaiGatewayTests(unittest.TestCase):
++    def _gateway(self, records, failing=(), **policy_kw):
++        transport = FakeTransport({"db1": records}, failing=failing)
++        return PaiGateway(transport, {"claims": "db1"},
++                          policy=GatewayPolicy(**policy_kw))
++
++    def test_active_fresh_record_enters_with_provenance(self):
++        pack = self._gateway([record("a")]).get_context_pack("q", now=NOW)
++        self.assertTrue(pack.ok)
++        self.assertEqual(len(pack.items), 1)
++        item = pack.items[0]
++        self.assertEqual(item.source_url, "https://example.invalid/a")
++        self.assertEqual(item.status, "active")
++        self.assertTrue(item.untrusted)
++        self.assertEqual(pack.limitations, [])
++
++    def test_non_active_statuses_never_become_rules(self):
++        records = [record("c", status="candidate"),
++                   record("x", status="contested"),
++                   record("h", status="historical"),
++                   record("ok")]
++        pack = self._gateway(records).get_context_pack("q", now=NOW)
++        self.assertEqual([i.record_id for i in pack.items], ["ok"])
++        self.assertEqual(pack.skipped.get("status:candidate"), 1)
++        self.assertEqual(pack.skipped.get("status:contested"), 1)
++        self.assertEqual(pack.skipped.get("status:historical"), 1)
++
++    def test_superseded_expired_and_not_yet_valid_are_skipped(self):
++        records = [record("s", superseded_by="b"),
++                   record("e", valid_until=NOW - 1),
++                   record("f", valid_from=NOW + DAY),
++                   record("ok")]
++        pack = self._gateway(records).get_context_pack("q", now=NOW)
++        self.assertEqual([i.record_id for i in pack.items], ["ok"])
++        self.assertEqual(pack.skipped.get("superseded"), 1)
++        self.assertEqual(pack.skipped.get("expired"), 1)
++        self.assertEqual(pack.skipped.get("not_yet_valid"), 1)
++
++    def test_stale_records_are_skipped_and_reported(self):
++        pack = self._gateway([record("old", age_days=90)]).get_context_pack(
++            "q", now=NOW)
++        self.assertEqual(pack.items, [])
++        self.assertEqual(pack.skipped.get("stale"), 1)
++
++    def test_dead_source_is_a_limitation_not_invented_context(self):
++        pack = self._gateway([], failing={"db1"}).get_context_pack("q", now=NOW)
++        self.assertEqual(pack.items, [])
++        self.assertFalse(pack.ok)
++        self.assertTrue(any("unavailable" in line for line in pack.limitations))
++
++    def test_unknown_category_is_a_limitation(self):
++        gateway = self._gateway([record("a")])
++        pack = gateway.get_context_pack("q", categories=["nope"], now=NOW)
++        self.assertTrue(any("unknown category" in line
++                            for line in pack.limitations))
++
++    def test_char_budget_truncates_loudly(self):
++        records = [record("a", text="x" * 100), record("b", text="y" * 100)]
++        pack = self._gateway(records, max_chars=150).get_context_pack("q", now=NOW)
++        self.assertEqual(len(pack.items), 1)
++        self.assertTrue(pack.truncated)
++
++    def test_duplicates_fold(self):
++        pack = self._gateway([record("a"), record("a")]).get_context_pack(
++            "q", now=NOW)
++        self.assertEqual(len(pack.items), 1)
++        self.assertEqual(pack.skipped.get("duplicate"), 1)
++
++    def test_contract_is_read_only_retrieval(self):
++        contract = self._gateway([]).contract()
++        self.assertEqual(contract.name, "pai_context")
++        self.assertTrue(contract.read_only)
++        self.assertTrue(contract.safe_to_retry_blind)
++
++    def test_pack_dict_is_planner_shaped(self):
++        pack = self._gateway([record("a")]).get_context_pack("q", now=NOW)
++        data = pack.to_dict()
++        self.assertEqual(data["items"][0]["id"], "a")
++        self.assertTrue(data["items"][0]["untrusted"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_planner_dag.py b/tests/test_planner_dag.py
+new file mode 100644
+index 0000000..51882e2
+--- /dev/null
++++ b/tests/test_planner_dag.py
+@@ -0,0 +1,153 @@
++"""Issues #163/#167: the planner runs task DAGs and credits verified routes.
++
++execute_dag wires the durable executor to the planner's registry with
++the same #162 contract pre-flight; postcondition nodes need the tool
++result's verified marker. A goal-verified plan marks the route
++attempts recorded during its span (#167).
++"""
++
++from __future__ import annotations
++
++import tempfile
++import time
++import unittest
++from pathlib import Path
++from types import SimpleNamespace
++from unittest.mock import MagicMock, patch
++
++from core.route_scorecard import RouteOutcome, RouteRecorder
++from custom_jarvis import plan_state
++from custom_jarvis.planner import AutonomousPlanner
++from custom_jarvis.task_dag import TaskNode
++from custom_jarvis.task_dag_executor import BLOCKED, COMPLETED, FAILED
++from custom_jarvis.tools import ToolRegistry, ToolResult
++
++
++def _node(node_id, deps=(), args=None, **kw):
++    return TaskNode(node_id=node_id, tool_name=kw.pop("tool_name", "tool"),
++                    args=args or {}, depends_on=tuple(deps), **kw)
++
++
++class PlannerDagTests(unittest.TestCase):
++    def setUp(self):
++        self.calls = []
++        registry = ToolRegistry()
++
++        @registry.register(name="tool")
++        def tool(path="x"):
++            self.calls.append(path)
++            return ToolResult(True, output="done",
++                              metadata={"verification": "verified"})
++
++        @registry.register(name="plain")
++        def plain():
++            self.calls.append("plain")
++            return ToolResult(True, output="done")  # executed, unverified
++
++        @registry.register(name="bad")
++        def bad():
++            self.calls.append("bad")
++            return ToolResult(False, error="nope")
++
++        self.planner = AutonomousPlanner(
++            brain=MagicMock(), tool_registry=registry, verbose=False)
++
++    def test_chain_executes_in_order(self):
++        result = self.planner.execute_dag(
++            [_node("a", args={"path": "a"}), _node("b", ["a"], args={"path": "b"})],
++            task_id="t1")
++        self.assertTrue(result.ok, result.statuses)
++        self.assertEqual(self.calls, ["a", "b"])
++
++    def test_failed_dependency_blocks_dependent(self):
++        result = self.planner.execute_dag(
++            [_node("a", tool_name="bad"), _node("b", ["a"])])
++        self.assertEqual(result.statuses["a"], FAILED)
++        self.assertEqual(result.statuses["b"], BLOCKED)
++
++    def test_postcondition_needs_verified_marker(self):
++        result = self.planner.execute_dag(
++            [_node("a", tool_name="plain", postcondition="checked")])
++        self.assertEqual(result.statuses["a"], "unverified")
++        result2 = self.planner.execute_dag(
++            [_node("a", tool_name="tool", postcondition="checked")])
++        self.assertEqual(result2.statuses["a"], COMPLETED)
++
++    def test_contract_refusal_preempts_execution(self):
++        registry = ToolRegistry()
++
++        @registry.register(name="needs_path")
++        def needs_path(path):
++            self.calls.append(path)
++            return ToolResult(True, output="ok")
++
++        planner = AutonomousPlanner(
++            brain=MagicMock(), tool_registry=registry, verbose=False)
++        result = planner.execute_dag([_node("a", tool_name="needs_path")])
++        self.assertEqual(result.statuses["a"], FAILED)
++        self.assertIn("contract refusal", result.errors["a"])
++        self.assertEqual(self.calls, [])
++
++    def test_resume_skips_completed_nodes(self):
++        nodes = [_node("a", args={"path": "a"}), _node("b", ["a"], args={"path": "b"})]
++        first = self.planner.execute_dag(nodes)
++        self.calls.clear()
++        second = self.planner.execute_dag(nodes, completed=first.to_checkpoint())
++        self.assertTrue(second.ok)
++        self.assertEqual(self.calls, [])
++
++
++class PlannerRouteMarkingTests(unittest.TestCase):
++    def setUp(self):
++        self._tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(self._tmp.cleanup)
++        self.ws = Path(self._tmp.name)
++        patcher = patch.object(plan_state, "FOLDER", self.ws / "state")
++        patcher.start()
++        self.addCleanup(patcher.stop)
++        self.recorder = RouteRecorder()
++        registry = ToolRegistry()
++        registry.engine = SimpleNamespace(workspace=str(self.ws))
++
++        @registry.register(name="write_file")
++        def write_file(path, content=""):
++            target = self.ws / path
++            target.parent.mkdir(parents=True, exist_ok=True)
++            target.write_text(content, encoding="utf-8")
++            # Stand in for the brain's routed LLM call serving this plan:
++            # recorded during the run, inside the marking window.
++            self.recorder.record(RouteOutcome(
++                purpose="conversation", provider="Groq", model="m",
++                completed=True, recorded_at=time.time()))
++            return ToolResult(True, output="written",
++                              metadata={"verification": "verified"})
++
++        brain = MagicMock()
++        self.planner = AutonomousPlanner(
++            brain=brain, tool_registry=registry, verbose=False,
++            route_recorder=self.recorder)
++
++    def test_goal_verified_plan_marks_window_outcomes(self):
++        result = self.planner.execute(
++            "write the report",
++            prepared_steps=[{"tool_name": "write_file",
++                             "tool_args": {"path": "report.txt",
++                                           "content": "hello"}}])
++        self.assertTrue(result.success, result.final_message)
++        stats = self.recorder.summarise()
++        self.assertEqual(stats[0].verified, 1)
++        self.assertEqual(stats[0].attempts, 1)
++
++    def test_unverified_plan_marks_nothing(self):
++        result = self.planner.execute(
++            "write the report",
++            prepared_steps=[{"tool_name": "write_file",
++                             "tool_args": {"path": "report.txt",
++                                           "content": "hello"}}],
++            plan_only=True)
++        self.assertTrue(result.success)
++        self.assertEqual(self.recorder.outcomes(), [])  # nothing ran, nothing marked
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_planner_gateway.py b/tests/test_planner_gateway.py
+index 2cafa9a..cb33136 100644
+--- a/tests/test_planner_gateway.py
++++ b/tests/test_planner_gateway.py
+@@ -124,5 +124,14 @@ class PlannerGatewayIntegrationTests(unittest.TestCase):
+         self.assertEqual(self.calls, [])  # gateway never reached
+ 
+ 
++class ServiceWiringTests(unittest.TestCase):
++    def test_service_planner_routes_through_gateway_by_default(self):
++        """Issue #162 default flip lives at the service construction site."""
++        src = (Path(__file__).resolve().parents[1]
++               / "custom_jarvis" / "service.py").read_text(encoding="utf-8")
++        self.assertIn("route_through_gateway=True", src)
++        self.assertIn("route_recorder=LIVE_RECORDER", src)
++
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/test_repair_experiments.py b/tests/test_repair_experiments.py
+new file mode 100644
+index 0000000..cb3564b
+--- /dev/null
++++ b/tests/test_repair_experiments.py
+@@ -0,0 +1,99 @@
++"""Issue #171: a repair candidate must earn acceptance from evidence.
++
++The gate is fail-closed: no source evidence, no falsifying test, a
++guardrail regression, or no measured improvement all reject. The
++ledger keeps rejected experiments too — failed hypotheses are
++evidence, and acceptance here only means "may proceed to self-change
++stages", never "applied".
++"""
++
++from __future__ import annotations
++
++import unittest
++
++from custom_jarvis.repair_experiments import (
++    Experiment,
++    ExperimentLedger,
++    evaluate_experiment,
++)
++
++
++def experiment(**over):
++    kw = dict(
++        experiment_id="exp-1",
++        hypothesis="Caching the snapshot halves repeated reads",
++        expected_outcome="read latency drops ≥30% with no new failures",
++        falsifying_test="tests/test_thing.py::test_reads_are_fresh",
++        source_evidence="failure_memory: read_file timed out 12x on 2026-12-30",
++        baseline={"latency_s": 1.0, "errors": 12},
++        candidate={"latency_s": 0.6, "errors": 12},
++        guardrails=("errors",),
++    )
++    kw.update(over)
++    return Experiment(**kw)
++
++
++class RepairExperimentTests(unittest.TestCase):
++    def test_measured_improvement_without_guardrail_regression_accepts(self):
++        verdict = evaluate_experiment(experiment())
++        self.assertTrue(verdict.accepted, verdict.reasons)
++
++    def test_no_evidence_rejects(self):
++        verdict = evaluate_experiment(experiment(source_evidence=""))
++        self.assertFalse(verdict.accepted)
++        self.assertTrue(any("evidence" in r for r in verdict.reasons))
++
++    def test_no_falsifying_test_rejects(self):
++        verdict = evaluate_experiment(experiment(falsifying_test=""))
++        self.assertFalse(verdict.accepted)
++
++    def test_no_hypothesis_rejects(self):
++        verdict = evaluate_experiment(experiment(hypothesis=""))
++        self.assertFalse(verdict.accepted)
++
++    def test_guardrail_regression_rejects_even_with_improvement(self):
++        verdict = evaluate_experiment(
++            experiment(candidate={"latency_s": 0.5, "errors": 13}))
++        self.assertFalse(verdict.accepted)
++        self.assertTrue(any("guardrail regressed: errors" in r
++                            for r in verdict.reasons))
++
++    def test_guardrail_within_tolerance_passes(self):
++        verdict = evaluate_experiment(
++            experiment(candidate={"latency_s": 0.5, "errors": 13},
++                       tolerance={"errors": 1}))
++        self.assertTrue(verdict.accepted, verdict.reasons)
++
++    def test_no_improvement_rejects(self):
++        verdict = evaluate_experiment(experiment(
++            candidate={"latency_s": 1.0, "errors": 12}))
++        self.assertFalse(verdict.accepted)
++        self.assertTrue(any("no measured improvement" in r
++                            for r in verdict.reasons))
++
++    def test_higher_is_better_direction(self):
++        verdict = evaluate_experiment(
++            experiment(baseline={"success_rate": 0.8, "errors": 2},
++                       candidate={"success_rate": 0.9, "errors": 2}),
++            directions={"success_rate": "higher"})
++        self.assertTrue(verdict.accepted, verdict.reasons)
++
++    def test_ledger_records_both_verdicts_and_round_trips(self):
++        ledger = ExperimentLedger()
++        ledger.judge_and_record(experiment())
++        ledger.judge_and_record(experiment(
++            experiment_id="exp-2", candidate={"latency_s": 2.0, "errors": 99}))
++        summary = ledger.summary()
++        self.assertEqual(summary, {"total": 2, "accepted": 1, "rejected": 1})
++        restored = ExperimentLedger.from_dict(ledger.to_dict())
++        self.assertEqual(restored.summary(), summary)
++        self.assertEqual(restored.records()[0]["experiment_id"], "exp-1")
++
++    def test_from_dict_tolerates_garbage(self):
++        self.assertEqual(ExperimentLedger.from_dict(None).summary()["total"], 0)
++        self.assertEqual(
++            ExperimentLedger.from_dict({"records": ["junk"]}).summary()["total"], 0)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_route_scorecard.py b/tests/test_route_scorecard.py
+index 61a630e..a23dbbd 100644
+--- a/tests/test_route_scorecard.py
++++ b/tests/test_route_scorecard.py
+@@ -86,5 +86,43 @@ class RouteScorecardTests(unittest.TestCase):
+         self.assertIn("conversation", table)
+ 
+ 
++class RecorderWindowMarkingTests(unittest.TestCase):
++    """Issue #167: a verified task credits exactly its serving attempts."""
++
++    def _recorder(self):
++        from core.route_scorecard import RouteRecorder
++
++        recorder = RouteRecorder()
++        recorder.record(RouteOutcome("conversation", "Groq", "m",
++                                     completed=True, recorded_at=100.0))
++        recorder.record(RouteOutcome("conversation", "Groq", "m",
++                                     completed=True, recorded_at=150.0))
++        recorder.record(RouteOutcome("conversation", "Groq", "m",
++                                     completed=False, recorded_at=120.0))
++        recorder.record(RouteOutcome("sidecar", "Groq", "m",
++                                     completed=True, recorded_at=120.0))
++        recorder.record(RouteOutcome("conversation", "Groq", "m",
++                                     completed=True, recorded_at=900.0))
++        return recorder
++
++    def test_marks_only_completed_in_window_for_purpose(self):
++        recorder = self._recorder()
++        upgraded = recorder.mark_verified_window(100.0, 200.0,
++                                                 purpose="conversation")
++        self.assertEqual(upgraded, 2)
++        (stats,) = [s for s in recorder.summarise()
++                    if s.purpose == "conversation"]
++        self.assertEqual(stats.verified, 2)
++        self.assertEqual(stats.attempts, 4)
++
++    def test_window_without_purpose_marks_all_purposes(self):
++        recorder = self._recorder()
++        self.assertEqual(recorder.mark_verified_window(0.0, 200.0), 3)
++
++    def test_empty_window_marks_nothing(self):
++        recorder = self._recorder()
++        self.assertEqual(recorder.mark_verified_window(500.0, 600.0), 0)
++
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/test_voice_turns.py b/tests/test_voice_turns.py
+new file mode 100644
+index 0000000..6333fd6
+--- /dev/null
++++ b/tests/test_voice_turns.py
+@@ -0,0 +1,102 @@
++"""Issue #168: generation-bound voice interruption state machine.
++
++Stale chunks from a superseded generation are dropped and counted;
++interrupt() stops playback and cancels exactly the old generation;
++panic_stop works from any state; chunk acceptance respects both
++generation and state.
++"""
++
++from __future__ import annotations
++
++import unittest
++
++from core.voice_turns import AudioChunk, VoiceState, VoiceTurnController
++
++
++class VoiceTurnControllerTests(unittest.TestCase):
++    def _controller(self):
++        calls = {"stop": [], "cancel": []}
++        controller = VoiceTurnController(
++            on_stop_playback=calls["stop"].append,
++            on_cancel_generation=calls["cancel"].append)
++        return controller, calls
++
++    def test_begin_turn_starts_listening_with_fresh_generation(self):
++        controller, _ = self._controller()
++        gen = controller.begin_turn()
++        self.assertEqual(gen, 1)
++        self.assertEqual(controller.state, VoiceState.LISTENING)
++        self.assertEqual(controller.begin_turn(), 2)
++
++    def test_tts_chunk_accepted_only_while_speaking(self):
++        controller, _ = self._controller()
++        gen = controller.begin_turn()
++        self.assertFalse(controller.accept_chunk(AudioChunk(gen, "tts")))
++        controller.start_speaking()
++        self.assertTrue(controller.accept_chunk(AudioChunk(gen, "tts")))
++        self.assertEqual(controller.stats["dropped_stale_chunks"], 1)
++
++    def test_stale_generation_chunks_are_dropped_after_interrupt(self):
++        controller, _ = self._controller()
++        gen = controller.begin_turn()
++        controller.start_speaking()
++        live = controller.interrupt()
++        self.assertNotEqual(live, gen)
++        self.assertFalse(controller.accept_chunk(AudioChunk(gen, "tts")))
++        self.assertEqual(controller.stats["dropped_stale_chunks"], 1)
++
++    def test_interrupt_fires_stop_and_cancel_once_for_old_generation(self):
++        controller, calls = self._controller()
++        gen = controller.begin_turn()
++        controller.start_speaking()
++        controller.interrupt()
++        self.assertEqual(calls["stop"], [gen])
++        self.assertEqual(calls["cancel"], [gen])
++        self.assertEqual(controller.state, VoiceState.INTERRUPTED)
++        self.assertEqual(controller.stats["interruptions"], 1)
++
++    def test_interrupt_without_live_work_supersedes_quietly(self):
++        controller, calls = self._controller()
++        controller.begin_turn()  # listening, nothing spoken yet
++        controller.interrupt()
++        self.assertEqual(calls["stop"], [])
++        self.assertEqual(calls["cancel"], [])
++        self.assertEqual(controller.stats["interruptions"], 1)
++
++    def test_panic_stop_works_from_idle(self):
++        controller, calls = self._controller()
++        controller.panic_stop()
++        self.assertEqual(controller.state, VoiceState.IDLE)
++        self.assertEqual(len(calls["stop"]), 1)
++        self.assertEqual(len(calls["cancel"]), 1)
++
++    def test_stt_chunk_accepted_while_listening_only(self):
++        controller, _ = self._controller()
++        gen = controller.begin_turn()
++        self.assertTrue(controller.accept_chunk(AudioChunk(gen, "stt")))
++        controller.start_speaking()
++        self.assertFalse(controller.accept_chunk(AudioChunk(gen, "stt")))
++
++    def test_fail_and_reconnect_states(self):
++        controller, _ = self._controller()
++        controller.fail()
++        self.assertEqual(controller.state, VoiceState.FAILED)
++        controller.reconnecting()
++        self.assertEqual(controller.state, VoiceState.RECONNECTING)
++
++    def test_interrupt_latency_is_measured(self):
++        ticks = iter([0.0, 1.0, 1.25, 2.0, 2.5])
++        controller = VoiceTurnController(
++            clock=lambda: next(ticks),
++            on_stop_playback=lambda gen: None,
++            on_cancel_generation=lambda gen: None)
++        controller.begin_turn()
++        controller.start_speaking()
++        controller.interrupt()
++        latency = controller.stats["last_interrupt_stop_latency_s"]
++        self.assertIsNotNone(latency)
++        self.assertGreaterEqual(latency, 0.0)
++
++
++if __name__ == "__main__":
++    unittest.main()
 -- 
 2.39.5
 
