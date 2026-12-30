@@ -1,899 +1,7 @@
-From 2d349cf68c07e4ea6f439d193b69325ceea520ab Mon Sep 17 00:00:00 2001
-From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
-Date: Wed, 30 Dec 2026 17:32:42 +0000
-Subject: [PATCH 01/12] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#16?=
- =?UTF-8?q?5),=20route=20scorecard=20(#167),=20opportunity=20dedupe=20core?=
- =?UTF-8?q?=20(#172)=20=E2=80=94=20first=20slices?=
-MIME-Version: 1.0
-Content-Type: text/plain; charset=UTF-8
-Content-Transfer-Encoding: 8bit
-
----
- CHANGELOG.md                          |   8 ++
- core/opportunity_radar.py             | 144 +++++++++++++++++++++++++
- core/route_scorecard.py               | 146 ++++++++++++++++++++++++++
- core/sandbox.py                       |  79 +++++++++++++-
- docs/EPIC_BATCH_ISSUES_165_167_172.md |  53 ++++++++++
- docs/MAP.md                           |  13 ++-
- tests/test_opportunity_radar.py       |  82 +++++++++++++++
- tests/test_route_scorecard.py         |  90 ++++++++++++++++
- tests/test_sandbox_hardening.py       |  96 +++++++++++++++++
- 9 files changed, 703 insertions(+), 8 deletions(-)
- create mode 100644 core/opportunity_radar.py
- create mode 100644 core/route_scorecard.py
- create mode 100644 docs/EPIC_BATCH_ISSUES_165_167_172.md
- create mode 100644 tests/test_opportunity_radar.py
- create mode 100644 tests/test_route_scorecard.py
- create mode 100644 tests/test_sandbox_hardening.py
-
-diff --git a/CHANGELOG.md b/CHANGELOG.md
-index 5df0073..d59b01e 100644
---- a/CHANGELOG.md
-+++ b/CHANGELOG.md
-@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
- 
- ## [Unreleased]
- 
-+### Epic batch begins: sandbox hardening, route scorecard, radar dedupe (2026-12-29)
-+
-+**What changed.** First completable slices of epics #165, #167 and #172 (full scope note in `docs/EPIC_BATCH_ISSUES_165_167_172.md`; the epics stay open). `core/sandbox.py`: a failed Windows Job Object assignment now raises and kills the child instead of running uncontained, POSIX timeouts kill the whole process group so grandchildren no longer survive, and the default child environment is scrubbed — parent secrets, `HOME` and `PYTHONPATH` are no longer inherited unless a caller passes env explicitly (#165). New `core/route_scorecard.py` aggregates per-route attempts vs independently verified successes with Wilson lower bounds and cost/latency per verified success, ranking only adequately measured routes (#167 foundation). New `core/opportunity_radar.py` normalizes signal subjects (SHAs, timestamps, UUIDs, line refs stripped), fingerprints them stably, and dedupes them behind a score threshold so a rerun surfaces once per window instead of every poll (#172 core).
-+
-+**Checked.** New suites `test_sandbox_hardening`, `test_route_scorecard`, `test_opportunity_radar` plus neighbours (`test_sandbox`, `test_routing`, `test_code_checks` family, `test_meta_tool_radar`); `scripts/fast_verify.py` and the lint ratchet. Hosted CI on the draft PR is the arbiter for the rest.
-+
-+**Boundary.** `core/self_change.py` rehearsal still calls `subprocess.run` directly — routing it through `run_sandboxed` needs an owner-applied proposal (protected file). Live route-outcome recording and radar signal producers are later slices of #167/#172.
-+
- ### ULTRON workers integration and documentation coherence pass, 2026-12-27
- 
- **What changed.** The deterministic `ultron_workers` package (ring transport, computer-use tiers, local-model discovery, context budgeting, health checks, retry shapes, symbolic inference with the need policy), the metacog calibration bridge, paste-any-key provider detection and the math bug hunter are integrated with their test suites (36 files against 1.2.38). In the same pass the documents were made to match the tree: `docs/INDEX.md` now lists every guide (CHANGELOG, CONTRIBUTING, SECURITY and eleven more were missing); the broken links in `docs/specifications/SYSTEM_OVERVIEW.md` and `docs/engineering/PREVIOUS_HANDOVER.md` are repaired; the 82 machine-local links in `docs/ULTRON_INTEGRATION_CANDIDATES.md` are repository-relative now (two targets that no longer exist are plain text); `docs/DEEP-SCAN.md` is regenerated for the current tree; the two historical prompt files moved to `docs/engineering/prompts/` with root pointers kept; stale banners in `docs/CAPABILITY_AWARENESS.md` and `docs/PERFORMANCE.md` now say what is true; and the 1.2.37/1.2.38 note points at the record that exists. One sentence in the `scripts/deep_scan.py` report template named a test file that was consolidated away years of builds ago; it names `tests/test_suite_assistant.py` now. No other code was touched.
-diff --git a/core/opportunity_radar.py b/core/opportunity_radar.py
-new file mode 100644
-index 0000000..b4aede8
---- /dev/null
-+++ b/core/opportunity_radar.py
-@@ -0,0 +1,144 @@
-+"""Deduplicated opportunity signals: normalize, fingerprint, suppress.
-+
-+Issue #172's first slice. A proactive assistant that re-surfaces the
-+same failure on every poll trains its owner to ignore it. This module
-+is the dedupe core every signal source (exact-head CI failures,
-+repeated tool failures, health issues, stale PRs) feeds:
-+
-+* normalize() strips volatile tokens (commit SHAs, timestamps, UUIDs,
-+  line numbers) so a rerun of the same failure fingerprints identically;
-+* fingerprint() is a stable sha256 over kind + normalized subject +
-+  normalized detail;
-+* Radar.ingest() returns only NEW findings at or above the score
-+  threshold, ranked; repeats inside the window increment the known
-+  finding's count instead of surfacing again. After the window, the
-+  same fingerprint may surface once more (a still-broken thing deserves
-+  one reminder, not silence forever).
-+
-+Signal inventory this core is built for (producers are later slices):
-+exact-head CI failure/regression, stale or blocked PR, repeated test
-+failures, repeated tool failures, false-success claims, slow/expensive
-+routes, broken provider availability, capability gaps, missing
-+end-to-end proof. Scoring is impact x confidence x (1 + urgency),
-+each clamped to [0, 1] by the caller-facing Signal fields.
-+"""
-+
-+from __future__ import annotations
-+
-+import hashlib
-+import re
-+import time
-+from dataclasses import dataclass, field
-+
-+_SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
-+_UUID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"
-+                   r"[0-9a-f]{4}-[0-9a-f]{12}\b")
-+_TIME = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[t ]\d{2}:\d{2}(?::\d{2})?"
-+                   r"(?:\.\d+)?(?:z|[+-]\d{2}:?\d{2})?)?\b")
-+_LINE_REF = re.compile(r"(?::\d+)+$")
-+
-+
-+def normalize(text: str) -> str:
-+    """Strip volatile tokens so reruns of one failure match themselves."""
-+    out = str(text or "").lower()          # first: regexes assume lowercase
-+    out = _UUID.sub("<id>", out)
-+    out = _TIME.sub("<time>", out)
-+    out = _SHA.sub("<sha>", out)
-+    out = _LINE_REF.sub("", out.strip())
-+    return " ".join(out.split())
-+
-+
-+@dataclass(frozen=True)
-+class Signal:
-+    """One observed event from any signal source."""
-+
-+    kind: str                      # e.g. "ci_failure", "tool_failure"
-+    subject: str                   # what it is about, e.g. a test id or PR
-+    detail: str = ""               # evidence summary (no secrets)
-+    impact: float = 0.5            # 0..1 expected value of acting
-+    urgency: float = 0.0           # 0..1 time pressure
-+    confidence: float = 0.5        # 0..1 evidence strength
-+    source: str = ""
-+
-+    @property
-+    def score(self) -> float:
-+        impact = min(1.0, max(0.0, float(self.impact)))
-+        confidence = min(1.0, max(0.0, float(self.confidence)))
-+        urgency = min(1.0, max(0.0, float(self.urgency)))
-+        return round(impact * confidence * (1.0 + urgency), 6)
-+
-+
-+def fingerprint(signal: Signal) -> str:
-+    """Stable identity for a signal across reruns and repolls."""
-+    payload = "|".join([
-+        normalize(signal.kind),
-+        normalize(signal.subject),
-+        normalize(signal.detail),
-+    ])
-+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
-+
-+
-+@dataclass
-+class Finding:
-+    """A deduplicated, surfaceable opportunity."""
-+
-+    fingerprint: str
-+    kind: str
-+    subject: str
-+    detail: str = ""
-+    score: float = 0.0
-+    count: int = 1                 # observations folded into this finding
-+    first_seen: float = 0.0
-+    last_seen: float = 0.0
-+    sources: set = field(default_factory=set)
-+
-+
-+class Radar:
-+    """Stateful dedupe + threshold gate over a stream of Signals."""
-+
-+    def __init__(self, *, min_score: float = 0.25,
-+                 window_s: float = 24 * 3600.0) -> None:
-+        self.min_score = float(min_score)
-+        self.window_s = float(window_s)
-+        self._known: dict[str, Finding] = {}
-+
-+    def ingest(self, signals, now: float | None = None) -> list[Finding]:
-+        """Fold signals in; return only new, above-threshold findings.
-+
-+        Repeats inside the window update count/last_seen silently.
-+        A fingerprint unseen for longer than the window surfaces once
-+        more as a fresh finding. Order: score descending, then subject.
-+        """
-+        stamp = time.time() if now is None else float(now)
-+        fresh: list[Finding] = []
-+        for signal in signals:
-+            fp = fingerprint(signal)
-+            known = self._known.get(fp)
-+            if known is not None and stamp - known.last_seen <= self.window_s:
-+                known.count += 1
-+                known.last_seen = stamp
-+                known.score = max(known.score, signal.score)
-+                if signal.source:
-+                    known.sources.add(signal.source)
-+                continue
-+            finding = Finding(
-+                fingerprint=fp,
-+                kind=signal.kind,
-+                subject=signal.subject,
-+                detail=signal.detail,
-+                score=signal.score,
-+                count=1,
-+                first_seen=stamp,
-+                last_seen=stamp,
-+                sources={signal.source} if signal.source else set(),
-+            )
-+            self._known[fp] = finding
-+            if finding.score >= self.min_score:
-+                fresh.append(finding)
-+        fresh.sort(key=lambda f: (-f.score, f.subject))
-+        return fresh
-+
-+    def known(self) -> list[Finding]:
-+        """Every finding currently remembered, highest score first."""
-+        return sorted(self._known.values(),
-+                      key=lambda f: (-f.score, f.subject))
-diff --git a/core/route_scorecard.py b/core/route_scorecard.py
-new file mode 100644
-index 0000000..e588511
---- /dev/null
-+++ b/core/route_scorecard.py
-@@ -0,0 +1,146 @@
-+"""Measured route quality: cost and latency per *verified* success.
-+
-+Issue #167's first slice. The routing table (core/routing.py) chooses by
-+configuration order and quota state; nothing yet ranks routes by what a
-+correctly completed task actually cost. This module is the measurement
-+core that ranking will consume:
-+
-+* callers record one RouteOutcome per attempt — completed (finished
-+  without error) is NOT verified (an independent postcondition passed);
-+* summarise() aggregates per (purpose, provider, model): attempts,
-+  verified count, Wilson lower bound on the verified rate, mean
-+  latency, total cost, and cost/latency per verified success;
-+* rank() orders only routes with enough verified samples
-+  (min_verified) — a route with zero evidence never outranks a measured
-+  one, and under-sampled routes are reported separately, never hidden.
-+
-+Cost figures are caller-supplied estimates (core/cost_accounting.py's
-+CostMeter already estimates per-token cost at record_use time); this
-+module deliberately does not price anything itself. Recording live
-+outcomes from RoutedLLM.chat — with a verifier defining "verified" —
-+is the next slice; until then the scorecard is fed by evaluations
-+(core/capability harness goals) and tests, and says so.
-+"""
-+
-+from __future__ import annotations
-+
-+from dataclasses import dataclass
-+
-+from core.numerics import wilson_lower
-+
-+
-+@dataclass(frozen=True)
-+class RouteOutcome:
-+    """One attempt on one route, as measured by the caller."""
-+
-+    purpose: str
-+    provider: str
-+    model: str = ""
-+    verified: bool = False    # an independent postcondition passed
-+    completed: bool = False   # finished without error (may be unverified)
-+    latency_s: float = 0.0
-+    cost_usd: float = 0.0
-+    tokens: int = 0
-+
-+    @property
-+    def route_key(self) -> tuple[str, str, str]:
-+        return (self.purpose, self.provider.lower(), self.model)
-+
-+
-+@dataclass
-+class RouteStats:
-+    """Aggregated measurements for one (purpose, provider, model)."""
-+
-+    purpose: str
-+    provider: str
-+    model: str = ""
-+    attempts: int = 0
-+    verified: int = 0
-+    completed: int = 0
-+    total_latency_s: float = 0.0
-+    total_cost_usd: float = 0.0
-+    total_tokens: int = 0
-+
-+    @property
-+    def route_key(self) -> tuple[str, str, str]:
-+        return (self.purpose, self.provider.lower(), self.model)
-+
-+    @property
-+    def verified_rate_lower(self) -> float:
-+        """Wilson lower bound: small samples never read as certainty."""
-+        return wilson_lower(self.verified, self.attempts)
-+
-+    @property
-+    def mean_latency_s(self) -> float:
-+        return self.total_latency_s / self.attempts if self.attempts else 0.0
-+
-+    @property
-+    def cost_per_verified_usd(self) -> float | None:
-+        """What one independently verified success cost; None if none yet."""
-+        if not self.verified:
-+            return None
-+        return self.total_cost_usd / self.verified
-+
-+    @property
-+    def latency_per_verified_s(self) -> float | None:
-+        if not self.verified:
-+            return None
-+        return self.total_latency_s / self.verified
-+
-+
-+def summarise(outcomes) -> list[RouteStats]:
-+    """Aggregate outcomes per route, in first-seen order."""
-+    by_key: dict[tuple[str, str, str], RouteStats] = {}
-+    for outcome in outcomes:
-+        stats = by_key.get(outcome.route_key)
-+        if stats is None:
-+            stats = RouteStats(purpose=outcome.purpose,
-+                               provider=outcome.provider,
-+                               model=outcome.model)
-+            by_key[outcome.route_key] = stats
-+        stats.attempts += 1
-+        stats.verified += 1 if outcome.verified else 0
-+        stats.completed += 1 if outcome.completed else 0
-+        stats.total_latency_s += max(0.0, float(outcome.latency_s or 0.0))
-+        stats.total_cost_usd += max(0.0, float(outcome.cost_usd or 0.0))
-+        stats.total_tokens += max(0, int(outcome.tokens or 0))
-+    return list(by_key.values())
-+
-+
-+def rank(stats: list[RouteStats], purpose: str, *,
-+         min_verified: int = 3) -> tuple[list[RouteStats], list[RouteStats]]:
-+    """Split one purpose's routes into (ranked, insufficient-data).
-+
-+    Ranked routes have at least ``min_verified`` independently verified
-+    successes and are ordered by cost per verified success, then
-+    verified-rate lower bound (higher first), then mean latency.
-+    Everything else is returned separately so a caller can see — never
-+    silently skip — what is unmeasured.
-+    """
-+    mine = [s for s in stats if s.purpose == purpose]
-+    ranked = [s for s in mine if s.verified >= max(1, min_verified)]
-+    insufficient = [s for s in mine if s.verified < max(1, min_verified)]
-+    ranked.sort(key=lambda s: (s.cost_per_verified_usd is None,
-+                               s.cost_per_verified_usd or 0.0,
-+                               -s.verified_rate_lower,
-+                               s.mean_latency_s))
-+    return ranked, insufficient
-+
-+
-+def render_markdown(stats: list[RouteStats]) -> str:
-+    """A compact truth table fragment for ops/docs surfaces."""
-+    lines = [
-+        "| Purpose | Route | Attempts | Verified | Rate (Wilson low) | "
-+        "Cost / verified | Latency / verified |",
-+        "|---|---|---|---|---|---|---|",
-+    ]
-+    for s in stats:
-+        cost = (f"${s.cost_per_verified_usd:.6f}"
-+                if s.cost_per_verified_usd is not None else "—")
-+        lat = (f"{s.latency_per_verified_s:.2f}s"
-+               if s.latency_per_verified_s is not None else "—")
-+        route = f"{s.provider}/{s.model}" if s.model else s.provider
-+        lines.append(
-+            f"| {s.purpose} | {route} | {s.attempts} | {s.verified} | "
-+            f"{s.verified_rate_lower:.2f} | {cost} | {lat} |")
-+    return "\n".join(lines) + "\n"
-diff --git a/core/sandbox.py b/core/sandbox.py
-index 4c556f7..d311484 100644
---- a/core/sandbox.py
-+++ b/core/sandbox.py
-@@ -4,12 +4,27 @@ Provides ``JobSandbox`` and ``run_sandboxed`` so untrusted/generated commands
- and child servers cannot outlive the parent, exceed memory/process caps, or
- hang indefinitely. Uses ``ctypes`` ``kernel32.dll`` on Windows (zero external
- dependencies) and ``resource.setrlimit`` on POSIX.
-+
-+CHANGED 2026-12-29 — harden the boundary actually enforced (issue #165)
-+    Three gaps closed: a failed ``AssignProcessToJobObject`` now raises
-+    (and the child is killed) instead of silently running uncontained; a
-+    POSIX timeout kills the child's whole process group, not just the
-+    direct child (grandchildren no longer survive); and ``env=None`` now
-+    means a scrubbed minimal environment instead of inheriting every
-+    secret in the parent's environment. Callers that truly need variables
-+    pass ``env`` explicitly, as ``core/code_checks.py`` already does.
-+    Still not a filesystem/network namespace — that remaining design
-+    (disposable worker, no host mounts, no network) is issue #165's
-+    larger half; the rehearsal path in protected core/self_change.py
-+    needs its own owner-applied proposal to call run_sandboxed at all.
- """
- from __future__ import annotations
- 
- import ctypes
- import ctypes.wintypes as wintypes
-+import os
- import platform
-+import signal
- import subprocess
- from dataclasses import dataclass
- from typing import Any, Sequence
-@@ -106,6 +121,48 @@ class JobSandbox:
-             self._handle = None
- 
- 
-+# The only parent-environment variables a sandboxed child needs to start an
-+# interpreter and write to its own temp files (issue #165). Notably absent:
-+# HOME/USERPROFILE, PYTHONPATH (code injection), and every *_KEY/*_TOKEN/
-+# *SECRET* the parent may hold. Callers pass an explicit env when they
-+# deliberately need more, as core/code_checks.py does.
-+_SCRUBBED_ENV_KEYS = frozenset({
-+    "PATH", "PATHEXT", "SystemRoot", "WINDIR", "ComSpec", "OS",
-+    "TEMP", "TMP", "TMPDIR", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE",
-+    "TZ", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
-+    "PROCESSOR_IDENTIFIER",
-+})
-+
-+
-+def scrubbed_env(extra: dict[str, str] | None = None) -> dict[str, str]:
-+    """The minimal environment for a sandboxed child (issue #165)."""
-+    env = {key: os.environ[key] for key in _SCRUBBED_ENV_KEYS
-+           if key in os.environ}
-+    if extra:
-+        env.update(extra)
-+    return env
-+
-+
-+def _kill_tree(proc: subprocess.Popen[Any]) -> None:
-+    """Kill a timed-out child and, on POSIX, its whole process group."""
-+    if _OS != "Windows":
-+        try:
-+            os.killpg(proc.pid, signal.SIGKILL)   # pgid == pid (start_new_session)
-+            return
-+        except (ProcessLookupError, PermissionError, OSError) as error:
-+            # Already gone, or not ours to signal: fall through to the
-+            # direct kill below, but leave a trace (issue #165).
-+            from core import failures
-+            failures.note("sandbox.killpg", error,
-+                          detail="falling back to direct kill")
-+    try:
-+        proc.kill()
-+    except OSError as error:
-+        from core import failures
-+        failures.note("sandbox.kill", error,
-+                      detail="child already exited before the kill")
-+
-+
- @dataclass(frozen=True)
- class SandboxResult:
-     returncode: int
-@@ -123,7 +180,12 @@ def run_sandboxed(
-     max_processes: int = 16,
-     env: dict[str, str] | None = None,
- ) -> SandboxResult:
--    """Run *cmd* inside an OS Job Object (Windows) or rlimit-bounded child (POSIX)."""
-+    """Run *cmd* inside an OS Job Object (Windows) or rlimit-bounded child (POSIX).
-+
-+    ``env=None`` runs the child with :func:`scrubbed_env` — the parent's
-+    API keys and tokens are not inherited (issue #165). Pass an explicit
-+    env only when the child deliberately needs those variables.
-+    """
-     popen_kw: dict[str, Any] = {
-         "cwd": cwd,
-         "stdout": subprocess.PIPE,
-@@ -131,7 +193,7 @@ def run_sandboxed(
-         "text": True,
-         "encoding": "utf-8",
-         "errors": "replace",
--        "env": env,
-+        "env": scrubbed_env() if env is None else env,
-     }
-     if _OS == "Windows":
-         popen_kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-@@ -143,14 +205,23 @@ def run_sandboxed(
-             resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
- 
-         popen_kw["preexec_fn"] = _apply_rlimit
-+        # Own session/process group so a timeout can kill the whole tree,
-+        # grandchildren included (issue #165).
-+        popen_kw["start_new_session"] = True
- 
-     with JobSandbox(memory_mb=memory_mb, max_processes=max_processes) as job:
-         proc = subprocess.Popen(list(cmd), **popen_kw)
--        job.assign(proc)
-+        try:
-+            job.assign(proc)
-+        except BaseException:
-+            # Not contained means not run: kill the child, then fail loudly.
-+            _kill_tree(proc)
-+            proc.wait()
-+            raise
-         try:
-             out, err = proc.communicate(timeout=timeout_s)
-             return SandboxResult(proc.returncode, out, err, timed_out=False)
-         except subprocess.TimeoutExpired:
--            proc.kill()
-+            _kill_tree(proc)
-             out, err = proc.communicate()
-             return SandboxResult(-1, out, err, timed_out=True)
-diff --git a/docs/EPIC_BATCH_ISSUES_165_167_172.md b/docs/EPIC_BATCH_ISSUES_165_167_172.md
-new file mode 100644
-index 0000000..405779b
---- /dev/null
-+++ b/docs/EPIC_BATCH_ISSUES_165_167_172.md
-@@ -0,0 +1,53 @@
-+# Epic batch, round 33 — first slices for #165, #167, #172 (2026-12-29)
-+
-+Honest scope note: these are the first *completable* slices of three
-+epics, not the epics done. Each issue stays open until its remaining
-+work lands.
-+
-+## #165 — sandbox hardening (partial)
-+
-+Landed in `core/sandbox.py` (`tests/test_sandbox_hardening.py`):
-+
-+- A failed `AssignProcessToJobObject` now raises and the child is
-+  killed — uncontained no longer masquerades as contained.
-+- POSIX timeouts kill the whole process group (`start_new_session` +
-+  `killpg`), so grandchildren do not survive a timeout.
-+- `env=None` now means a scrubbed minimal environment
-+  (`scrubbed_env()`): parent API keys/tokens, `HOME`, and `PYTHONPATH`
-+  are not inherited. Callers pass explicit env deliberately
-+  (`core/code_checks.py` already does).
-+
-+Remaining for #165: a disposable low-privilege worker with a read-only
-+base and one writable candidate workspace, no network, and routing
-+`core/self_change.py::rehearse()` (protected; direct `subprocess.run`
-+today) through `run_sandboxed` — that last step needs an owner-applied
-+proposal against the protected file.
-+
-+## #167 — measured routing foundation (partial)
-+
-+Landed in `core/route_scorecard.py` (`tests/test_route_scorecard.py`):
-+per-route aggregation of attempts vs independently *verified*
-+successes (completed ≠ verified), Wilson lower bound on the verified
-+rate, mean latency, and cost per verified success; `rank()` orders
-+only routes with enough verified samples and reports the rest as
-+insufficient-data instead of guessing.
-+
-+Remaining for #167: recording live outcomes from `RoutedLLM.chat`
-+with a verifier defining "verified", the capability matrix from
-+configured providers, and ranking wired into route choice under the
-+existing quota/consent rules.
-+
-+## #172 — opportunity radar dedupe core (partial)
-+
-+Landed in `core/opportunity_radar.py` (`tests/test_opportunity_radar.py`):
-+signal normalization (SHAs, timestamps, UUIDs, line refs stripped so a
-+rerun fingerprints identically), stable fingerprints, a stateful
-+dedupe/threshold gate that surfaces each finding once per window and
-+counts repeats silently, and impact×confidence×(1+urgency) scoring.
-+
-+Remaining for #172: the signal producers (exact-head CI, stale PRs,
-+repeated tool failures, health issues), persistence of radar state,
-+and the surfacing surface itself. The existing meta-tool radar
-+(`custom_jarvis/meta_tool_radar.py`) keeps its own sequence mining;
-+this core is the cross-source dedupe layer it and future producers
-+feed.
-diff --git a/docs/MAP.md b/docs/MAP.md
-index b5afc6d..1e5916f 100644
---- a/docs/MAP.md
-+++ b/docs/MAP.md
-@@ -3,7 +3,7 @@
- Generated by `python scripts/map.py --write`. Do not edit by hand;
- edit the module docstring instead and run it again.
- 
--## `core/` — 99 modules, 29,745 lines
-+## `core/` — 101 modules, 30,106 lines
- 
- | Module | Lines | What it is | Test |
- |---|---|---|---|
-@@ -59,6 +59,7 @@ edit the module docstring instead and run it again.
- | `memory_consent.py` | 96 | core/memory_consent.py — remembering is a decision the user makes, not a side effect. | test_memory_safety, test_suite_safety |
- | `native_core.py` | 250 | core/native_core.py — the Rust helper (`native/ultron-core`), seen from the Python side: the freeze watch. | test_native_build_check, test_native_watch |
- | `numerics.py` | 154 | core/numerics.py — the small amount of numerical mathematics this project needs. | test_suite_algorithms |
-+| `opportunity_radar.py` | 144 | Deduplicated opportunity signals: normalize, fingerprint, suppress. | test_opportunity_radar |
- | `orchestrator.py` | 1,363 | The second way to hold the conversation: speech in, a model, speech out. | test_core_foundation, test_native_claims |
- | `outcome.py` | 274 | core/outcome.py — what a tool tells the model when it is done. | test_action_audit, test_autonomy_upgrades, test_boot_guard, test_bugfix_pass, test_hybrid_ipc, test_memory_safety, test_metacog, test_metacog_service, test_tool_gateway, test_upstream_sync |
- | `paths.py` | 26 | core/paths.py — where Ultron keeps its own state, decided in one place. | test_applescript_quoting, test_ast_guardian_bypasses, test_bugfix_pass, test_crash, test_edge_cases, test_file_processor_safety, test_native_build_check, test_removed_features, test_updater, test_upstream_sync, test_wallpaper_url |
-@@ -72,9 +73,10 @@ edit the module docstring instead and run it again.
- | `prompt_store.py` | 409 | The system prompt, as a thing the owner can read and the assistant can edit. | test_prompt_editor, test_prompt_gate |
- | `reconnect_policy.py` | 152 | core/reconnect_policy.py — why the session dropped, and what to do about it. | test_api_key_detect, test_suite_providers |
- | `reputation.py` | 205 | core/reputation.py — how much to trust a tool, as a number with an error bar. | test_suite_algorithms |
--| `routing.py` | 686 | core/routing.py — which provider and model answers which kind of request. | test_branch_report, test_edge_cases, test_routing, test_routing_runtime, test_self_healing, test_session_memory_search, test_setup_overlay_detect |
-+| `route_scorecard.py` | 146 | Measured route quality: cost and latency per *verified* success. | test_route_scorecard |
-+| `routing.py` | 686 | core/routing.py — which provider and model answers which kind of request. | test_branch_report, test_edge_cases, test_routing, test_routing_runtime, test_sandbox_hardening, test_self_healing, test_session_memory_search, test_setup_overlay_detect |
- | `routing_runtime.py` | 374 | Runtime adapter from the pure routing table to configured LLM clients. | test_routing_runtime |
--| `sandbox.py` | 156 | OS-level subprocess containment for ULTRON (Windows Job Objects + POSIX rlimit). | test_architecture_boundaries, test_native_claims, test_sandbox, test_ui_diagnostics |
-+| `sandbox.py` | 227 | OS-level subprocess containment for ULTRON (Windows Job Objects + POSIX rlimit). | test_architecture_boundaries, test_native_claims, test_sandbox, test_sandbox_hardening, test_ui_diagnostics |
- | `secret_store.py` | 136 | Reversible secret protection for ULTRON configuration stores. | test_architecture_boundaries, test_secret_store |
- | `self_change.py` | 735 | core/self_change.py — Ultron changing its own body, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_health_center, test_policy_coverage, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
- | `selfimprove.py` | 408 | core/selfimprove.py — self-improvement that has to prove itself first. | test_selfimprove |
-@@ -271,7 +273,7 @@ edit the module docstring instead and run it again.
- | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
- | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
- 
--## `tests/` — 162 modules, 43,037 lines
-+## `tests/` — 165 modules, 43,305 lines
- 
- | Module | Lines | What it is | Test |
- |---|---|---|---|
-@@ -366,6 +368,7 @@ edit the module docstring instead and run it again.
- | `test_native_build_check.py` | 241 | The check that builds `native/ultron-core`, and what it is allowed to claim. | — |
- | `test_native_claims.py` | 141 | What the documents say about the native core must match what the native core does. | — |
- | `test_native_watch.py` | 587 | The freeze watch: Ultron starts the Rust helper, which notes when Ultron stops answering. | — |
-+| `test_opportunity_radar.py` | 82 | Issue #172 first slice: one finding per failure, however often polled. | — |
- | `test_persona_switch_settings.py` | 186 | Switching persona or theme: what is saved, what is kept, and what the window says. | test_persona_switch_settings |
- | `test_personas.py` | 43 | Tests for persona names, labels, and prompts. | — |
- | `test_philosophy.py` | 286 | The minds Ultron thinks with, and the three things that make them safe. | test_philosophy |
-@@ -386,10 +389,12 @@ edit the module docstring instead and run it again.
- | `test_readme.py` | 152 | tests/test_readme.py — the front page must not claim anything the tree lacks. | test_readme, test_verify_script |
- | `test_removed_features.py` | 144 | What the owner took out stays out. | — |
- | `test_repair_judgment.py` | 717 | Judgment gates, real file outcomes, fault injection and generated lifecycle tests. | — |
-+| `test_route_scorecard.py` | 90 | Issue #167 first slice: measured cost per verified success. | — |
- | `test_routing.py` | 434 | Offline tests for provider routing and voice switching (core/routing.py). | — |
- | `test_routing_runtime.py` | 609 | Tests for provider routing at run time. | — |
- | `test_runtime_files_ignored.py` | 213 | Every file the app can leave in the project folder is ignored by git, or this fails. | — |
- | `test_sandbox.py` | 28 | Tests for core/sandbox.py — Windows Job Objects and POSIX rlimit containment. | — |
-+| `test_sandbox_hardening.py` | 96 | Issue #165 first slice: the sandbox enforces what it claims. | — |
- | `test_schedule_packs.py` | 354 | tests/test_schedule_packs.py — the queue, the packs, and the GitHub reminders. | test_schedule_packs |
- | `test_scroll_units.py` | 92 | `actions/computer_control.py` `_scroll`: "scroll down 3" is three wheel notches on every system. | — |
- | `test_secret_store.py` | 41 | Tests for core/secret_store.py — reversible Windows DPAPI secret protection. | — |
-diff --git a/tests/test_opportunity_radar.py b/tests/test_opportunity_radar.py
-new file mode 100644
-index 0000000..b3a500a
---- /dev/null
-+++ b/tests/test_opportunity_radar.py
-@@ -0,0 +1,82 @@
-+"""Issue #172 first slice: one finding per failure, however often polled.
-+
-+A rerun of the same CI failure (new SHA, new timestamp, new line
-+number) must fingerprint identically and fold into one finding; only
-+new, above-threshold findings surface; repeats inside the window stay
-+quiet but counted.
-+"""
-+
-+from __future__ import annotations
-+
-+import unittest
-+
-+from core.opportunity_radar import Radar, Signal, fingerprint, normalize
-+
-+
-+def _ci(sha, when, line, score_kw=None):
-+    kw = dict(impact=0.9, urgency=0.5, confidence=0.9, source="ci")
-+    kw.update(score_kw or {})
-+    return Signal(
-+        kind="ci_failure",
-+        subject=f"test_login at auth.py:{line}",
-+        detail=f"head {sha} run {when} AssertionError",
-+        **kw)
-+
-+
-+class OpportunityRadarTests(unittest.TestCase):
-+    def test_reruns_with_new_sha_and_time_dedupe(self):
-+        a = _ci("abc1234", "2026-12-29T10:00:00Z", 41)
-+        b = _ci("def5678", "2026-12-29T11:30:00Z", 57)
-+        self.assertEqual(fingerprint(a), fingerprint(b))
-+
-+    def test_normalize_strips_volatile_tokens(self):
-+        out = normalize("Run 550e8400-e29b-41d4-a716-446655440000 at "
-+                        "2026-12-29 failed at module.py:123")
-+        self.assertNotIn("550e8400", out)
-+        self.assertNotIn("2026-12-29", out)
-+        self.assertTrue(out.endswith("module.py"))
-+
-+    def test_repeated_polls_surface_once_and_count(self):
-+        radar = Radar(min_score=0.25, window_s=3600)
-+        first = radar.ingest([_ci("abc1234", "2026-12-29T10:00:00Z", 41)],
-+                             now=1000.0)
-+        second = radar.ingest([_ci("def5678", "2026-12-29T11:00:00Z", 41)],
-+                              now=2000.0)
-+        self.assertEqual(len(first), 1)
-+        self.assertEqual(second, [])
-+        (known,) = radar.known()
-+        self.assertEqual(known.count, 2)
-+
-+    def test_below_threshold_is_suppressed_but_remembered(self):
-+        radar = Radar(min_score=0.9)
-+        weak = Signal(kind="noise", subject="minor thing", impact=0.1,
-+                      confidence=0.1)
-+        self.assertEqual(radar.ingest([weak], now=0.0), [])
-+        self.assertEqual(len(radar.known()), 1)
-+
-+    def test_distinct_subjects_both_surface_ranked_by_score(self):
-+        radar = Radar(min_score=0.1)
-+        low = Signal(kind="stale_pr", subject="PR #1", impact=0.3,
-+                     confidence=0.5)
-+        high = Signal(kind="ci_failure", subject="test_x", impact=1.0,
-+                      urgency=1.0, confidence=1.0)
-+        fresh = radar.ingest([low, high], now=0.0)
-+        self.assertEqual([f.subject for f in fresh], ["test_x", "PR #1"])
-+
-+    def test_finding_resurfaces_once_after_window(self):
-+        radar = Radar(min_score=0.1, window_s=100)
-+        sig = _ci("abc1234", "2026-12-29T10:00:00Z", 41)
-+        self.assertEqual(len(radar.ingest([sig], now=0.0)), 1)
-+        self.assertEqual(radar.ingest([sig], now=50.0), [])
-+        again = radar.ingest([sig], now=500.0)
-+        self.assertEqual(len(again), 1)
-+        self.assertEqual(again[0].count, 1)   # fresh finding, fresh count
-+
-+    def test_score_clamps_inputs(self):
-+        sig = Signal(kind="k", subject="s", impact=5, confidence=2,
-+                     urgency=-1)
-+        self.assertEqual(sig.score, 1.0)
-+
-+
-+if __name__ == "__main__":
-+    unittest.main()
-diff --git a/tests/test_route_scorecard.py b/tests/test_route_scorecard.py
-new file mode 100644
-index 0000000..61a630e
---- /dev/null
-+++ b/tests/test_route_scorecard.py
-@@ -0,0 +1,90 @@
-+"""Issue #167 first slice: measured cost per verified success.
-+
-+The scorecard must never let an unmeasured route outrank a measured
-+one, never call a merely-completed attempt verified, and never read a
-+small sample as certainty (Wilson lower bound). Ranking is by cost
-+per verified success — the metric #167 defines.
-+"""
-+
-+from __future__ import annotations
-+
-+import unittest
-+
-+from core.route_scorecard import RouteOutcome, rank, render_markdown, summarise
-+
-+
-+def _run(provider, model, *, verified, completed, attempts,
-+         cost_each=0.01, latency_each=2.0, purpose="conversation"):
-+    return [RouteOutcome(purpose=purpose, provider=provider, model=model,
-+                         verified=verified, completed=completed,
-+                         latency_s=latency_each, cost_usd=cost_each,
-+                         tokens=100)
-+            for _ in range(attempts)]
-+
-+
-+class RouteScorecardTests(unittest.TestCase):
-+    def test_summarise_aggregates_per_route(self):
-+        outcomes = (_run("cheap", "m1", verified=True, completed=True, attempts=4)
-+                    + _run("cheap", "m1", verified=False, completed=True, attempts=2)
-+                    + _run("cheap", "m1", verified=False, completed=False, attempts=1))
-+        (stats,) = summarise(outcomes)
-+        self.assertEqual((stats.attempts, stats.verified, stats.completed),
-+                         (7, 4, 6))
-+        self.assertAlmostEqual(stats.cost_per_verified_usd, 0.07 / 4)
-+        self.assertAlmostEqual(stats.mean_latency_s, 2.0)
-+
-+    def test_cost_per_verified_is_none_without_verified_success(self):
-+        (stats,) = summarise(_run("new", "m", verified=False, completed=True,
-+                                  attempts=5))
-+        self.assertIsNone(stats.cost_per_verified_usd)
-+        self.assertIsNone(stats.latency_per_verified_s)
-+
-+    def test_small_sample_never_reads_as_certainty(self):
-+        (stats,) = summarise(_run("p", "m", verified=True, completed=True,
-+                                  attempts=3))
-+        self.assertLess(stats.verified_rate_lower, 1.0)
-+        self.assertGreater(stats.verified_rate_lower, 0.3)
-+
-+    def test_rank_orders_by_cost_per_verified(self):
-+        outcomes = (_run("pricey", "m", verified=True, completed=True,
-+                         attempts=10, cost_each=0.10)
-+                    + _run("cheap", "m", verified=True, completed=True,
-+                           attempts=10, cost_each=0.01)
-+                    + _run("cheap", "m", verified=False, completed=True,
-+                           attempts=10, cost_each=0.01))
-+        ranked, insufficient = rank(summarise(outcomes), "conversation")
-+        self.assertEqual([s.provider for s in ranked], ["cheap", "pricey"])
-+        self.assertEqual(insufficient, [])
-+
-+    def test_unmeasured_route_never_outranks_measured(self):
-+        outcomes = (_run("measured", "m", verified=True, completed=True,
-+                         attempts=6, cost_each=0.50)
-+                    + _run("unmeasured", "m", verified=True, completed=True,
-+                           attempts=1, cost_each=0.0001))
-+        ranked, insufficient = rank(summarise(outcomes), "conversation",
-+                                    min_verified=3)
-+        self.assertEqual([s.provider for s in ranked], ["measured"])
-+        self.assertEqual([s.provider for s in insufficient], ["unmeasured"])
-+
-+    def test_rank_is_scoped_to_purpose(self):
-+        outcomes = (_run("a", "m", verified=True, completed=True, attempts=5)
-+                    + _run("b", "m", verified=True, completed=True, attempts=5,
-+                           purpose="critic"))
-+        ranked, _ = rank(summarise(outcomes), "critic")
-+        self.assertEqual([s.provider for s in ranked], ["b"])
-+
-+    def test_completed_is_not_verified(self):
-+        (stats,) = summarise(_run("p", "m", verified=False, completed=True,
-+                                  attempts=10))
-+        self.assertEqual(stats.verified, 0)
-+        self.assertEqual(stats.completed, 10)
-+
-+    def test_render_markdown_has_every_route(self):
-+        table = render_markdown(summarise(
-+            _run("prov", "model-x", verified=True, completed=True, attempts=4)))
-+        self.assertIn("prov/model-x", table)
-+        self.assertIn("conversation", table)
-+
-+
-+if __name__ == "__main__":
-+    unittest.main()
-diff --git a/tests/test_sandbox_hardening.py b/tests/test_sandbox_hardening.py
-new file mode 100644
-index 0000000..8678598
---- /dev/null
-+++ b/tests/test_sandbox_hardening.py
-@@ -0,0 +1,96 @@
-+"""Issue #165 first slice: the sandbox enforces what it claims.
-+
-+Proves the three hardenings in core/sandbox.py: a failed Job Object
-+assignment kills the child and raises instead of running uncontained;
-+a POSIX timeout kills the whole process group (grandchildren do not
-+survive); and the default environment is scrubbed (parent secrets are
-+not inherited unless a caller passes env explicitly). The larger
-+half of #165 — disposable worker, filesystem/network namespace, and
-+routing the protected rehearsal path through run_sandboxed — remains
-+open and is recorded in docs/EPIC_BATCH_ISSUES_165_167_172.md.
-+"""
-+
-+from __future__ import annotations
-+
-+import contextlib
-+import os
-+import sys
-+import tempfile
-+import time
-+import unittest
-+from pathlib import Path
-+from unittest import mock
-+
-+from core import sandbox
-+
-+SECRET = "ULTRON_TEST_SECRET_XYZ"
-+
-+
-+class SandboxHardeningTests(unittest.TestCase):
-+    def test_default_env_does_not_inherit_parent_secret(self):
-+        code = f"import os; print(os.environ.get('{SECRET}', 'ABSENT'))"
-+        with mock.patch.dict(os.environ, {SECRET: "hunter2"}):
-+            res = sandbox.run_sandboxed([sys.executable, "-c", code],
-+                                        timeout_s=10.0)
-+        self.assertEqual(res.returncode, 0, res.stderr)
-+        self.assertEqual(res.stdout.strip(), "ABSENT")
-+
-+    def test_explicit_env_is_honoured(self):
-+        code = f"import os; print(os.environ.get('{SECRET}', 'ABSENT'))"
-+        res = sandbox.run_sandboxed(
-+            [sys.executable, "-c", code], timeout_s=10.0,
-+            env={**sandbox.scrubbed_env(), SECRET: "given"})
-+        self.assertEqual(res.returncode, 0, res.stderr)
-+        self.assertEqual(res.stdout.strip(), "given")
-+
-+    def test_scrubbed_env_keeps_only_allowlisted_keys(self):
-+        with mock.patch.dict(os.environ,
-+                             {SECRET: "x", "PYTHONPATH": "/tmp/evil",
-+                              "PATH": "/usr/bin"}):
-+            env = sandbox.scrubbed_env()
-+        self.assertNotIn(SECRET, env)
-+        self.assertNotIn("PYTHONPATH", env)
-+        self.assertEqual(env.get("PATH"), "/usr/bin")
-+
-+    def test_failed_assignment_kills_child_and_raises(self):
-+        def boom(self, proc):
-+            raise OSError(5, "AssignProcessToJobObject failed")
-+
-+        with mock.patch.object(sandbox.JobSandbox, "assign", boom):
-+            with self.assertRaises(OSError):
-+                sandbox.run_sandboxed(
-+                    [sys.executable, "-c", "import time; time.sleep(30)"],
-+                    timeout_s=10.0)
-+
-+    @unittest.skipUnless(os.name == "posix", "process-group kill is POSIX")
-+    def test_timeout_kills_grandchildren(self):
-+        with tempfile.TemporaryDirectory() as tmp:
-+            pid_file = Path(tmp) / "grandchild.pid"
-+            child_code = (
-+                "import subprocess, sys, time\n"
-+                "gc = subprocess.Popen([sys.executable, '-c', "
-+                "'import time; time.sleep(60)'])\n"
-+                f"open(r'{pid_file}', 'w').write(str(gc.pid))\n"
-+                "time.sleep(60)\n"
-+            )
-+            res = sandbox.run_sandboxed([sys.executable, "-c", child_code],
-+                                        timeout_s=1.0)
-+            self.assertTrue(res.timed_out)
-+            gc_pid = int(pid_file.read_text())
-+            deadline = time.monotonic() + 3.0
-+            alive = True
-+            while time.monotonic() < deadline:
-+                try:
-+                    os.kill(gc_pid, 0)
-+                except ProcessLookupError:
-+                    alive = False
-+                    break
-+                time.sleep(0.1)
-+            if alive:  # do not leak the grandchild into later tests
-+                with contextlib.suppress(OSError):
-+                    os.kill(gc_pid, 9)
-+            self.assertFalse(alive, f"grandchild {gc_pid} survived the timeout")
-+
-+
-+if __name__ == "__main__":
-+    unittest.main()
--- 
-2.39.5
-
-
-From 0fccc3ec944e0c84ced520748949856774bfd41c Mon Sep 17 00:00:00 2001
+From 057d361cafcfd9968d6b3d661a2b50764dcd310f Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:48:22 +0000
-Subject: [PATCH 02/12] diag(temp): sandbox verdicts as annotations (round-33
+Subject: [PATCH 01/12] diag(temp): sandbox verdicts as annotations (round-33
  Windows hunt)
 
 ---
@@ -955,10 +63,10 @@ index 8678598..c14353a 100644
 2.39.5
 
 
-From 86aa75e41cea2f4a856035d13617efe37effdb09 Mon Sep 17 00:00:00 2001
+From c2d19c27149c06c1e0a6be11837096d3ca7e7a20 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:00:11 +0000
-Subject: [PATCH 03/12] test: strip diagnostic prints; MAP regen (final)
+Subject: [PATCH 02/12] test: strip diagnostic prints; MAP regen (final)
 
 ---
  docs/MAP.md                     | 4 ++--
@@ -1019,10 +127,10 @@ index c14353a..8678598 100644
 2.39.5
 
 
-From 392ebf7954f23fcc4d2a3e58a02ceadbc003a9f1 Mon Sep 17 00:00:00 2001
+From 0693bab242b0b721a92c181d03f0090dbb00cef3 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:19:34 +0000
-Subject: [PATCH 04/12] feat(epics): capability contract + parity (#162),
+Subject: [PATCH 03/12] feat(epics): capability contract + parity (#162),
  authorization envelope (#164), task DAG core (#163)
 
 ---
@@ -1974,10 +1082,10 @@ index 0000000..2bb65be
 2.39.5
 
 
-From d01f4047ce18a791bf70f344dc89bd58a1c83927 Mon Sep 17 00:00:00 2001
+From 5fecfb694cd41008dbe28b361c073bdbe139d7ee Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:37:07 +0000
-Subject: [PATCH 05/12] feat(epics): planner contract enforcement (#162), gate
+Subject: [PATCH 04/12] feat(epics): planner contract enforcement (#162), gate
  auth envelopes (#164), DAG executor (#163)
 
 ---
@@ -3061,10 +2169,10 @@ index 0000000..6118735
 2.39.5
 
 
-From 99cb4cc20a0e337bf36d80bb0963b89ea8a3ce31 Mon Sep 17 00:00:00 2001
+From 072bd878ece31b71c680126240d04ddf68d48dc6 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:18:35 +0000
-Subject: [PATCH 06/12] feat(epics): planner gateway routing (#162), live route
+Subject: [PATCH 05/12] feat(epics): planner gateway routing (#162), live route
  recording (#167), radar producers (#172)
 
 ---
@@ -4234,10 +3342,10 @@ index 0000000..0a7f42e
 2.39.5
 
 
-From c7d12a201c5d4c47ed48f517c0db61f4751793a1 Mon Sep 17 00:00:00 2001
+From 46602c0595807c61470d3e3a881de9dc90949c43 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:32:36 +0000
-Subject: [PATCH 07/12] diag(temp): shard failures as annotations (round-36
+Subject: [PATCH 06/12] diag(temp): shard failures as annotations (round-36
  Windows hunt)
 
 ---
@@ -4290,10 +3398,10 @@ index e8db733..6e9db42 100644
 2.39.5
 
 
-From d82121491d2ec09e9d12ee2b6ac8169cc6cdad97 Mon Sep 17 00:00:00 2001
+From 487b357677492b800c9356e8e164c16a7df87cf4 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:43:57 +0000
-Subject: [PATCH 08/12] test: strip diagnostic prints; MAP regen (final)
+Subject: [PATCH 07/12] test: strip diagnostic prints; MAP regen (final)
 
 ---
  docs/MAP.md               | 4 ++--
@@ -4345,10 +3453,10 @@ index 6e9db42..e8db733 100644
 2.39.5
 
 
-From 02a79ff617b212f25aa5a493a8bf8a8c1e32237f Mon Sep 17 00:00:00 2001
+From 7acdbfac0d07c10b01ea5b91e3a7be296c6fb19a Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 20:04:22 +0000
-Subject: [PATCH 09/12] feat(epics): ten-issue round #162-#171 slices (gateway
+Subject: [PATCH 08/12] feat(epics): ten-issue round #162-#171 slices (gateway
  default, DAG planner, envelopes, worker, PAI, voice, desktop, browser
  artifact, repair experiments)
 
@@ -6820,10 +5928,10 @@ index 0000000..6333fd6
 2.39.5
 
 
-From 79a64cf4d0616961ef7639cfb3ebf83c287e3f09 Mon Sep 17 00:00:00 2001
+From 1917d1fdcf954207e9f6ff021d79a19dce87db7f Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 20:17:44 +0000
-Subject: [PATCH 10/12] diag(temp): shard failures as annotations (round-37
+Subject: [PATCH 09/12] diag(temp): shard failures as annotations (round-37
  Windows hunt)
 
 ---
@@ -6876,10 +5984,10 @@ index e8db733..73705be 100644
 2.39.5
 
 
-From 143291575bd3f42f1c4e5dfa35db336c072e95c9 Mon Sep 17 00:00:00 2001
+From 3f7a0a1d014f4e11c2c72d1b2a00c7f7cda9e6bd Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 20:29:19 +0000
-Subject: [PATCH 11/12] diag(temp): report shard failures as they happen
+Subject: [PATCH 10/12] diag(temp): report shard failures as they happen
  (round-37 hunt v2)
 
 ---
@@ -6931,10 +6039,10 @@ index 73705be..88ff67d 100644
 2.39.5
 
 
-From 811b8e2e13b958080ef4e454cb1c66a3157f2dd7 Mon Sep 17 00:00:00 2001
+From dd93939837ac5b447a679e434358c58c53a0f71e Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 20:40:38 +0000
-Subject: [PATCH 12/12] test: strip diagnostic instrumentation; MAP regen
+Subject: [PATCH 11/12] test: strip diagnostic instrumentation; MAP regen
  (final)
 
 ---
@@ -6997,6 +6105,1638 @@ index 88ff67d..e8db733 100644
      return 0 if result.wasSuccessful() else 1
  
  
+-- 
+2.39.5
+
+
+From 88f1b9b60409f290021232b3ae0dcbbdc15d94d6 Mon Sep 17 00:00:00 2001
+From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 21:06:47 +0000
+Subject: [PATCH 12/12] Round 38: radar persistence (#172), task inbox
+ view-model (#173), E2E proof accounting (#174), voice-turn engine wiring
+ (#168)
+
+- core/opportunity_radar: atomic save_radar/load_radar, Finding
+  (de)serialisation, 500-finding score cap; dedupe survives restart.
+- core/task_inbox: truthful inbox view-model over runtime states
+  (unknown states rejected; cancelling != cancelled;
+  completed-unverified vs -verified from DagResult + goal check);
+  bounded, atomically persisted, no task authority.
+- core/e2e_proof: ten required workflows judged per platform at one
+  exact commit (proven/failed/stale/wrong-commit/missing);
+  supported_claims() only what evidence backs. Protected
+  scripts/proof_gate.py untouched.
+- core/orchestrator: PipelineEngine drives VoiceTurnController;
+  generation-stamped audio gate drops/counts stale chunks;
+  interrupt() stops TTS playback and cancels the old generation.
+  barge_in stays False until detection is wired and proven.
+- Tests: 4 new suites (36 tests); ceilings held (helper merge);
+  MAP regenerated (double-run stable); fast_verify 12/12.
+---
+ CHANGELOG.md                                |   8 +
+ core/e2e_proof.py                           | 168 ++++++++++++
+ core/opportunity_radar.py                   | 107 ++++++++
+ core/orchestrator.py                        |  92 ++++++-
+ core/task_inbox.py                          | 271 ++++++++++++++++++++
+ docs/CAPABILITY_CONTRACT_MAP.md             |  35 +++
+ docs/MAP.md                                 |  42 +--
+ tests/test_e2e_proof.py                     | 116 +++++++++
+ tests/test_opportunity_radar_persistence.py | 130 ++++++++++
+ tests/test_task_inbox.py                    | 151 +++++++++++
+ tests/test_voice_turn_wiring.py             | 133 ++++++++++
+ 11 files changed, 1223 insertions(+), 30 deletions(-)
+ create mode 100644 core/e2e_proof.py
+ create mode 100644 core/task_inbox.py
+ create mode 100644 tests/test_e2e_proof.py
+ create mode 100644 tests/test_opportunity_radar_persistence.py
+ create mode 100644 tests/test_task_inbox.py
+ create mode 100644 tests/test_voice_turn_wiring.py
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 80755fc..1685891 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
+ 
+ ## [Unreleased]
+ 
++### Round 38: radar persistence, HUD task inbox, E2E proof accounting, voice-turn engine wiring (2026-12-30)
++
++**What changed.** #172: `core/opportunity_radar.py` persists its dedupe memory — `save_radar`/`load_radar` write atomically (temp sibling, then replace), findings capped at 500 by score, malformed rows skipped on load rather than fatal, so a restart no longer re-surfaces every known finding as new. #173: `core/task_inbox.py` is the truthful task-inbox view-model the Qt HUD subscribes to — UI states are exactly the runtime vocabulary (queued…completed-verified; unknown states rejected, never guessed), "cancelling" never displays as "cancelled" until the runtime confirms, finished-but-unverified runs land as `completed-unverified`, evidence refs ride along without secrets or prompts, and the store is bounded and atomically persisted; it creates no task authority of its own. #174: `core/e2e_proof.py` is the proof accounting core — the ten required workflows judged per platform at one exact commit (proven/failed/stale/wrong-commit/missing, worst record wins), with `supported_claims()` returning only what recorded evidence backs; the protected `scripts/proof_gate.py` is untouched (owner-applied hunk territory). #168: `PipelineEngine` is wired to `VoiceTurnController` — generations begin/think/speak under it, TTS chunks are generation-stamped at the emit gate so superseded audio is dropped and counted, and `interrupt()` now stops TTS playback as well as cancelling the old generation task; `barge_in` honestly stays `False` because speech-over-playback detection is not wired or proven.
++
++**Checked.** New suites `test_opportunity_radar_persistence`, `test_task_inbox`, `test_e2e_proof`, `test_voice_turn_wiring` (36 tests); neighbours `test_live_config`/`test_voice_turns`/`test_core_foundation`/`test_opportunity_radar`/`test_radar_producers`/`test_audio_features`/`test_live_transport` OK (109); ceilings held without raising (a duplicate-body pair merged into one helper); `docs/MAP.md` regenerated; lint ratchet clean. Hosted CI on the draft PR is the arbiter.
++
++**Boundary.** Producers adopting radar persistence on a schedule, the Qt rendering of the inbox in `ui.py` (keyboard/focus, late-event dropping at the relay), proof evidence actually captured per platform/SHA (CI + owner runs), and real barge-in detection with measured hardware latency remain open remainders on #168/#172/#173/#174.
++
+ ### Ten-issue round: gateway default, DAG-in-planner, envelopes, worker, PAI gateway, voice turns, desktop postconditions, browser artifacts, repair experiments (2026-12-30)
+ 
+ **What changed.** The next ten epic fronts (#162–#171), each a first or next slice; every epic stays open. #162: the service constructs its planner with `route_through_gateway=True` — gateway routing is now the production default at that seam (planner class default unchanged), with the metacog service suite as soak evidence. #163: `AutonomousPlanner.execute_dag` runs validated task DAGs through the planner's own registry with the shared #162 contract pre-flight, `completed=` resume, and postcondition verification from tool-result markers. #164: `ExecutionContext` carries `authorization_context` and `main._execute_tool_approved` forwards the frozen call's envelope into both the context and handler `action_ctx`. #165: `core/disposable_worker.py` runs commands in throwaway, env-scrubbed workspaces (kept only on request; `dispose()` refuses non-worker paths), and `docs/engineering/POLICY_PATCH_PROPOSAL.md` gains hunk 7 proposing `self_change.rehearse()` route through the hardened sandbox — owner-applied, protected file untouched. #166: `core/pai_gateway.py` is a read-only context-pack gateway over an injected transport — active/in-validity/unsuperseded/fresh records only, provenance on every item, untrusted-content marking, char-budget truncation reported, dead sources become stated limitations; no retrieval engine is copied (none exists in this repo) and there is no write surface. #167: `RouteOutcome.recorded_at` + `RouteRecorder.mark_verified_window` — a goal-verified plan credits the conversation attempts recorded during its span; the service passes the live recorder to its planner. #168: `core/voice_turns.py` is a generation-bound turn controller (explicit states, stale chunks dropped and counted, interrupt stops playback and cancels exactly the old generation, panic stop from any state, transition latency measurable) — engines still report `barge_in=False` until their adapters wire detection. #169: `core/desktop_postconditions.py` judges fresh ui_tree snapshots (exists/value/enabled/absent/window-title; ambiguity is a named failure) and `verify_after` makes "dispatched" vs "verified" an honest three-state answer. #170: `core/browser_artifact.py` saves captured pages into the approved workspace atomically with a provenance manifest (URL, capture time, sha256, untrusted marking) and verifies by reopening — hash + expected sections, traversal rejected. #171: `custom_jarvis/repair_experiments.py` is the judgment core — evidence-required, falsifying-test-required, guardrail-regression-proof (with tolerances and explicit metric directions), ledger keeping rejected hypotheses as evidence; acceptance only ever means "may proceed to existing self-change stages".
+diff --git a/core/e2e_proof.py b/core/e2e_proof.py
+new file mode 100644
+index 0000000..2499cce
+--- /dev/null
++++ b/core/e2e_proof.py
+@@ -0,0 +1,168 @@
++"""End-to-end proof accounting: release claims must match evidence (#174).
++
++A green unit suite does not prove a workflow; a passing Windows run
++does not prove Linux. This module is the accounting core behind the
++release gate (scripts/proof_gate.py is protected and consumes this
++via the owner-applied hunk in docs/engineering/POLICY_PATCH_PROPOSAL.md):
++
++* WORKFLOWS is the canonical required suite from #174 — voice,
++  desktop, browser-to-file, multi-step, recovery, authorization,
++  memory, provider routing, self-change, install/relaunch;
++* an EvidenceRecord is one workflow's result on one platform at one
++  exact commit, with OS/Python/provider context and evidence links;
++* evaluate_proof answers per workflow x platform: proven (passed at
++  the exact commit being claimed, fresh), failed, stale (older than
++  the freshness window), wrong-commit (evidence exists but for a
++  different SHA — a claim about THIS build cannot borrow it), or
++  missing. None of stale/wrong-commit/missing is ever read as proven;
++* supported_claims() returns only workflows proven on every claimed
++  platform — a release note may claim exactly those, no more.
++
++This module records and judges evidence; running the workflows on
++real hardware stays with the CI proof jobs and owner-machine runs,
++labelled by platform exactly as the evidence says.
++"""
++
++from __future__ import annotations
++
++import time
++from dataclasses import dataclass, field
++
++WORKFLOWS = (
++    "voice",
++    "desktop",
++    "browser_artifact",
++    "multi_step",
++    "recovery",
++    "authorization",
++    "memory",
++    "provider_routing",
++    "self_change",
++    "install_relaunch",
++)
++
++PASSED = "passed"
++FAILED = "failed"
++
++PROVEN = "proven"
++MISSING = "missing"
++STALE = "stale"
++WRONG_COMMIT = "wrong-commit"
++
++
++@dataclass(frozen=True)
++class EvidenceRecord:
++    """One workflow attempt's recorded outcome on one platform."""
++
++    workflow: str
++    platform: str                       # "windows" | "linux" | ...
++    status: str                         # PASSED | FAILED
++    commit_sha: str = ""
++    os_name: str = ""
++    python_version: str = ""
++    provider: str = ""                  # model/provider context, "" when n/a
++    evidence_refs: tuple = ()           # run URLs, artifact paths, log names
++    recorded_at: float = 0.0
++
++
++@dataclass
++class WorkflowVerdict:
++    """Per-platform proof state for one workflow."""
++
++    workflow: str
++    by_platform: dict = field(default_factory=dict)   # platform -> PROVEN/FAILED/...
++
++    def proven_on_all(self, platforms) -> bool:
++        return bool(platforms) and all(
++            self.by_platform.get(p) == PROVEN for p in platforms)
++
++
++@dataclass
++class ProofReport:
++    commit_sha: str
++    platforms: tuple
++    verdicts: dict = field(default_factory=dict)      # workflow -> WorkflowVerdict
++    freshness_s: float = 0.0
++
++    @property
++    def ok(self) -> bool:
++        """True when every required workflow is proven on every claimed platform."""
++        return all(v.proven_on_all(self.platforms) for v in self.verdicts.values()) \
++            and bool(self.verdicts)
++
++    def supported_claims(self) -> list[str]:
++        """Workflows a release note may honestly claim for these platforms."""
++        return [name for name in WORKFLOWS
++                if name in self.verdicts
++                and self.verdicts[name].proven_on_all(self.platforms)]
++
++    def gaps(self) -> list[str]:
++        """One line per unproven workflow/platform — the exact shortfall."""
++        lines = []
++        for name in WORKFLOWS:
++            verdict = self.verdicts.get(name)
++            for platform in self.platforms:
++                state = verdict.by_platform.get(platform, MISSING) if verdict else MISSING
++                if state != PROVEN:
++                    lines.append(f"{name} on {platform}: {state}")
++        return lines
++
++    def render_markdown(self) -> str:
++        lines = [
++            f"## E2E proof — commit `{self.commit_sha}`, platforms: "
++            f"{', '.join(self.platforms)}",
++            "",
++            "| Workflow | " + " | ".join(self.platforms) + " |",
++            "|" + "---|" * (len(self.platforms) + 1),
++        ]
++        for name in WORKFLOWS:
++            verdict = self.verdicts.get(name)
++            cells = [(verdict.by_platform.get(p, MISSING) if verdict else MISSING)
++                     for p in self.platforms]
++            lines.append(f"| {name} | " + " | ".join(cells) + " |")
++        gap_lines = self.gaps()
++        lines.append("")
++        lines.append("Claimable: " + (", ".join(self.supported_claims()) or "none"))
++        lines.append("Gaps: " + ("; ".join(gap_lines) if gap_lines else "none"))
++        return "\n".join(lines) + "\n"
++
++
++def _classify(record: EvidenceRecord, commit_sha: str, now: float,
++              freshness_s: float) -> str:
++    if record.status != PASSED:
++        return FAILED
++    if record.commit_sha != commit_sha:
++        return WRONG_COMMIT
++    if freshness_s > 0 and now - float(record.recorded_at or 0.0) > freshness_s:
++        return STALE
++    return PROVEN
++
++
++def evaluate_proof(evidence, *, commit_sha: str, platforms,
++                   workflows=WORKFLOWS, freshness_s: float = 0.0,
++                   now: float | None = None) -> ProofReport:
++    """Judge recorded evidence for one exact commit on the claimed platforms.
++
++    When a workflow/platform has several records, the most honest one
++    wins: a failure at this commit anywhere overrides a pass, then
++    wrong-commit over stale over proven (worst-first ordering below
++    means the verdict never flatters the build).
++    """
++    stamp = time.time() if now is None else float(now)
++    claimed = tuple(str(p) for p in platforms)
++    verdicts = {name: WorkflowVerdict(workflow=name,
++                                      by_platform={p: MISSING for p in claimed})
++                for name in workflows}
++    rank = {FAILED: 0, WRONG_COMMIT: 1, STALE: 2, PROVEN: 3, MISSING: 4}
++    for record in evidence or []:
++        if not isinstance(record, EvidenceRecord):
++            continue
++        verdict = verdicts.get(record.workflow)
++        if verdict is None or record.platform not in claimed:
++            continue
++        state = _classify(record, commit_sha, stamp, freshness_s)
++        current = verdict.by_platform.get(record.platform, MISSING)
++        if rank[state] < rank[current]:
++            verdict.by_platform[record.platform] = state
++    return ProofReport(commit_sha=commit_sha, platforms=claimed,
++                       verdicts=verdicts, freshness_s=float(freshness_s))
+diff --git a/core/opportunity_radar.py b/core/opportunity_radar.py
+index b4aede8..e30b6b3 100644
+--- a/core/opportunity_radar.py
++++ b/core/opportunity_radar.py
+@@ -15,6 +15,10 @@ repeated tool failures, health issues, stale PRs) feeds:
+   same fingerprint may surface once more (a still-broken thing deserves
+   one reminder, not silence forever).
+ 
++Persistence is part of the core: save_radar/load_radar write the
++dedupe memory atomically so a restart does not re-surface every known
++finding as new (producers live in core/radar_producers.py).
++
+ Signal inventory this core is built for (producers are later slices):
+ exact-head CI failure/regression, stale or blocked PR, repeated test
+ failures, repeated tool failures, false-success claims, slow/expensive
+@@ -68,6 +72,17 @@ class Signal:
+         return round(impact * confidence * (1.0 + urgency), 6)
+ 
+ 
++MAX_STORED_FINDINGS = 500
++
++
++def _float_or(value, default: float) -> float:
++    """float(value) when parseable, else *default* (bad knobs never lose findings)."""
++    try:
++        return float(value)
++    except (TypeError, ValueError, OverflowError):
++        return default
++
++
+ def fingerprint(signal: Signal) -> str:
+     """Stable identity for a signal across reruns and repolls."""
+     payload = "|".join([
+@@ -92,6 +107,42 @@ class Finding:
+     last_seen: float = 0.0
+     sources: set = field(default_factory=set)
+ 
++    def to_dict(self) -> dict:
++        return {
++            "fingerprint": self.fingerprint,
++            "kind": self.kind,
++            "subject": self.subject,
++            "detail": self.detail,
++            "score": self.score,
++            "count": self.count,
++            "first_seen": self.first_seen,
++            "last_seen": self.last_seen,
++            "sources": sorted(self.sources),
++        }
++
++    @classmethod
++    def from_dict(cls, row) -> "Finding | None":
++        """One finding from stored data, or None when the row is malformed."""
++        if not isinstance(row, dict):
++            return None
++        fp = str(row.get("fingerprint") or "")
++        kind = str(row.get("kind") or "")
++        subject = str(row.get("subject") or "")
++        if not fp or not kind or not subject:
++            return None
++        try:
++            return cls(
++                fingerprint=fp, kind=kind, subject=subject,
++                detail=str(row.get("detail") or ""),
++                score=float(row.get("score") or 0.0),
++                count=max(1, int(row.get("count") or 1)),
++                first_seen=float(row.get("first_seen") or 0.0),
++                last_seen=float(row.get("last_seen") or 0.0),
++                sources={str(s) for s in (row.get("sources") or [])},
++            )
++        except (TypeError, ValueError, OverflowError):
++            return None
++
+ 
+ class Radar:
+     """Stateful dedupe + threshold gate over a stream of Signals."""
+@@ -142,3 +193,59 @@ class Radar:
+         """Every finding currently remembered, highest score first."""
+         return sorted(self._known.values(),
+                       key=lambda f: (-f.score, f.subject))
++
++    def to_dict(self) -> dict:
++        """JSON-safe snapshot; findings capped at MAX_STORED_FINDINGS by score."""
++        return {
++            "min_score": self.min_score,
++            "window_s": self.window_s,
++            "findings": [f.to_dict() for f in self.known()[:MAX_STORED_FINDINGS]],
++        }
++
++    @classmethod
++    def from_dict(cls, data) -> "Radar":
++        """Restore a snapshot; malformed rows are skipped, never fatal."""
++        radar = cls()
++        if isinstance(data, dict):
++            radar.min_score = _float_or(data.get("min_score"), radar.min_score)
++            radar.window_s = _float_or(data.get("window_s"), radar.window_s)
++            for row in data.get("findings") or []:
++                finding = Finding.from_dict(row)
++                if finding is not None:
++                    radar._known[finding.fingerprint] = finding
++        return radar
++
++
++def save_radar(radar: Radar, path) -> bool:
++    """Persist the radar atomically (temp sibling, then replace).
++
++    False when the write failed — the in-memory radar is unaffected
++    either way; persistence must never take the loop down with it.
++    """
++    import json as _json
++    import uuid as _uuid
++    from pathlib import Path as _Path
++
++    target = _Path(path)
++    temp = target.with_name(f".{target.name}.tmp-{_uuid.uuid4().hex[:8]}")
++    try:
++        target.parent.mkdir(parents=True, exist_ok=True)
++        temp.write_text(_json.dumps(radar.to_dict()), encoding="utf-8")
++        temp.replace(target)
++        return True
++    except (OSError, TypeError, ValueError):
++        return False
++    finally:
++        temp.unlink(missing_ok=True)
++
++
++def load_radar(path) -> "Radar | None":
++    """The persisted radar, or None when absent/corrupt. Never raises."""
++    import json as _json
++    from pathlib import Path as _Path
++
++    try:
++        data = _json.loads(_Path(path).read_text(encoding="utf-8"))
++    except (OSError, ValueError, TypeError):
++        return None
++    return Radar.from_dict(data) if isinstance(data, dict) else None
+diff --git a/core/orchestrator.py b/core/orchestrator.py
+index 9ded15e..234190f 100644
+--- a/core/orchestrator.py
++++ b/core/orchestrator.py
+@@ -51,6 +51,7 @@ import time
+ from typing import Any, AsyncIterator, Optional
+ 
+ from core import voice_style
++from core.voice_turns import AudioChunk, VoiceState, VoiceTurnController
+ 
+ from providers import schema
+ from providers.base import DEFAULT_CAPS, FunctionCall, Msg
+@@ -127,6 +128,14 @@ class PipelineEngine:
+         self._llm = llm
+         self._stt = stt
+         self._tts = tts
++        # Generation-bound turn authority (issue #168): interrupt() stops
++        # playback AND cancels the generation through this controller, and
++        # _speak drops chunks from superseded generations. Detection of
++        # speech over playback stays the engine's job — barge_in below
++        # remains False until an adapter can honestly say otherwise.
++        self._voice_turns = VoiceTurnController(
++            on_stop_playback=self._stop_playback_now,
++            on_cancel_generation=self._cancel_generation_now)
+         self._log = log or (lambda m: None)
+         self._history_chars = history_chars
+         self._release_task: Optional[asyncio.Task] = None
+@@ -141,8 +150,10 @@ class PipelineEngine:
+             "vision": bool(llm_caps.get("vision")),
+             "audio_out": tts is not None,
+             # A local pipeline has no server deciding when the user has started
+-            # talking over it. Until an engine can do that, `interrupt()` stops
+-            # playback and this stays false rather than claiming otherwise.
++            # talking over it. The turn controller makes interruption stop
++            # playback and drop stale audio, but detection over playback is
++            # still the engine's to support — this stays false until an
++            # adapter can honestly claim it.
+             "barge_in": False,
+             "non_blocking": False,
+             "resumption": False,
+@@ -209,7 +220,15 @@ class PipelineEngine:
+         if emit_heard:
+             await self._emit(Msg.heard(text))
+         await self._emit(Msg.said(response))
+-        await self._speak(response)
++        # A route-switch answer is spoken outside _generate; give it its own
++        # generation (issue #168) so the gate admits it and interrupt() can
++        # still supersede it like any other turn.
++        generation = self._voice_turns.begin_turn()
++        try:
++            await self._speak(response, generation)
++        finally:
++            if self._voice_turns.generation == generation:
++                self._voice_turns.set_state(VoiceState.IDLE)
+         await self._emit(Msg.turn_end())
+         return True
+ 
+@@ -544,15 +563,39 @@ class PipelineEngine:
+             await asyncio.gather(*jobs, return_exceptions=True)
+ 
+     # ── interruption ─────────────────────────────────────────────────────────
++    def _stop_playback_now(self, _generation: int) -> None:
++        """Halt TTS playback at once (issue #168); absence of stop() is tolerated."""
++        stop = getattr(self._tts, "stop", None)
++        if callable(stop):
++            try:
++                stop()
++            except Exception as error:  # a stop failure must not mask the interrupt
++                failures.note("orchestrator.tts_stop", error)
++
++    def _cancel_generation_now(self, _generation: int) -> None:
++        """Cancel the in-flight generation task, if one is running."""
++        if self._gen and not self._gen.done():
++            self._gen.cancel()
++
++    def _spawn_generation(self):
++        """Start a generation under a fresh turn-controller generation."""
++        self._voice_turns.begin_turn()
++        self._voice_turns.set_state(VoiceState.THINKING)
++        return asyncio.create_task(self._generate())
++
+     def interrupt(self) -> None:
+         """Stop the current generation. Called when the user talks over it.
+ 
+         The generation is cancelled but the history is left as it is: whatever
+         was already said was heard, and deleting it would make the assistant
+         deny having said something the user is replying to.
++
++        Delegated to the turn controller (issue #168): playback stops
++        (cancelling the asyncio task alone never stopped the audio
++        thread), the generation is superseded so late chunks are
++        dropped, and the task is cancelled.
+         """
+-        if self._gen and not self._gen.done():
+-            self._gen.cancel()
++        self._voice_turns.interrupt()
+ 
+     # ── generation ───────────────────────────────────────────────────────────
+     def _queue_generation(self) -> None:
+@@ -571,14 +614,14 @@ class PipelineEngine:
+         if self._gen and not self._gen.done():
+             self._followup = True
+             return
+-        self._gen = asyncio.create_task(self._generate())
++        self._gen = self._spawn_generation()
+ 
+     def _start_generation(self) -> None:
+         """Generate now, replacing anything running. Only used where the
+         conversation genuinely moved on — a tool result completing the turn."""
+         if self._gen and not self._gen.done():
+             self._gen.cancel()
+-        self._gen = asyncio.create_task(self._generate())
++        self._gen = self._spawn_generation()
+ 
+     async def _generate(self) -> None:
+         """Run one turn: stream the language model's reply, speak it a sentence at a time, and run the
+@@ -591,6 +634,7 @@ class PipelineEngine:
+         the end of the reply. A failure of the language model is reported (`_report`), said aloud,
+         and the turn is ended.
+         """
++        generation = self._voice_turns.generation  # turn authority (issue #168)
+         said: list[str] = []
+         calls: list[FunctionCall] = []
+         t0 = time.monotonic()
+@@ -617,7 +661,7 @@ class PipelineEngine:
+                     for sentence in ready:
+                         said.append(sentence)
+                         await self._emit(Msg.said(sentence))
+-                        await self._speak(sentence)
++                        await self._speak(sentence, generation)
+                 if ev.get("tool_calls"):
+                     calls.extend(ev["tool_calls"])
+ 
+@@ -627,7 +671,7 @@ class PipelineEngine:
+                 if first_word is None:
+                     first_word = time.monotonic() - t0
+                 await self._emit(Msg.said(pending.strip()))
+-                await self._speak(pending.strip())
++                await self._speak(pending.strip(), generation)
+             if thinking.hid:
+                 self._timing["thought"] = thinking.hid
+ 
+@@ -734,7 +778,7 @@ class PipelineEngine:
+             if self._followup:
+                 # Something was injected while this answer was being produced.
+                 self._followup = False
+-                self._gen = asyncio.create_task(self._generate())
++                self._gen = self._spawn_generation()
+ 
+         except asyncio.CancelledError:
+             raise
+@@ -746,10 +790,32 @@ class PipelineEngine:
+             await self._emit(Msg.said(_failure_line("the language model", e)))
+             await self._emit(Msg.turn_end())
+         finally:
++            # Back to idle only if this generation is still the live one — a
++            # followup spawned above owns the controller state now.
++            if self._voice_turns.generation == generation:
++                self._voice_turns.set_state(VoiceState.IDLE)
+             if callable(getattr(self._llm, "handle_switch", None)):
+                 self._sync_llm_caps()
+ 
+-    async def _speak(self, text: str) -> None:
++    async def _emit_audio_gated(self, pcm: bytes, generation: int) -> bool:
++        """Emit one chunk only while *generation* is the live one (issue #168).
++
++        Chunks are stamped with the generation that produced them, so a
++        superseded turn's audio is dropped (and counted by the controller)
++        even if a new turn has already begun. Returns True when emitted;
++        False tells the caller to stop speaking for the dead turn. The
++        first live chunk of a listening/thinking turn moves it to SPEAKING.
++        """
++        if (self._voice_turns.state in (VoiceState.LISTENING, VoiceState.THINKING)
++                and generation == self._voice_turns.generation):
++            self._voice_turns.start_speaking()
++        chunk = AudioChunk(generation=generation, kind="tts", payload=pcm)
++        if not self._voice_turns.accept_chunk(chunk):
++            return False
++        await self._emit(Msg.audio(pcm))
++        return True
++
++    async def _speak(self, text: str, generation: int) -> None:
+         """Synthesise one sentence with the voice and emit its audio.
+ 
+         The text is cleaned for speech first. The language the user was heard speaking is passed on
+@@ -779,7 +845,9 @@ class PipelineEngine:
+                     if first is None:
+                         first = time.monotonic() - t0
+                     total += len(pcm)
+-                    await self._emit(Msg.audio(pcm))
++                    ack = await self._emit_audio_gated(pcm, generation)
++                    if not ack:
++                        return
+         except asyncio.CancelledError:
+             raise
+         except Exception as e:
+diff --git a/core/task_inbox.py b/core/task_inbox.py
+new file mode 100644
+index 0000000..72fdff3
+--- /dev/null
++++ b/core/task_inbox.py
+@@ -0,0 +1,271 @@
++"""Truthful task inbox: a view-model over the canonical runtime (#173).
++
++The HUD must never claim work is running, cancelled or complete when
++the backend does not know. This module is the thin view-model the Qt
++HUD (ui.py, main thread) subscribes to — it creates no task authority
++of its own:
++
++* UI states are exactly the runtime's vocabulary (queued, planning,
++  running, waiting-for-approval, blocked, cancelling, cancelled,
++  failed, completed-unverified, completed-verified); unknown states
++  are rejected, never mapped to a guess;
++* completion is split honestly: a finished run whose postconditions
++  were independently verified is completed-verified, everything else
++  finished is completed-unverified — executed is not verified;
++* "cancelling" is its own state: requesting cancellation does not
++  display as cancelled until the runtime confirms it;
++* notices are derived from runtime results (DagResult in, notice out)
++  with per-node detail, artifact/evidence references carried through,
++  and no secrets or full prompts by default;
++* the inbox is bounded and persists atomically (save/load), so a
++  restart shows the same truth instead of an empty surface.
++
++Widget rendering, keyboard access and worker-to-Qt relay stay in
++ui.py; late events for a closed window are the relay's to drop, and
++notices remain queryable here regardless.
++"""
++
++from __future__ import annotations
++
++import json
++import time
++import uuid
++from dataclasses import dataclass, field
++from enum import Enum
++from pathlib import Path
++
++MAX_NOTICES = 200
++
++
++class TaskUiState(str, Enum):
++    QUEUED = "queued"
++    PLANNING = "planning"
++    RUNNING = "running"
++    WAITING_APPROVAL = "waiting-for-approval"
++    BLOCKED = "blocked"
++    CANCELLING = "cancelling"
++    CANCELLED = "cancelled"
++    FAILED = "failed"
++    COMPLETED_UNVERIFIED = "completed-unverified"
++    COMPLETED_VERIFIED = "completed-verified"
++
++
++def parse_ui_state(value) -> TaskUiState | None:
++    """The TaskUiState for *value*, or None when it is not runtime vocabulary."""
++    try:
++        return TaskUiState(str(value or ""))
++    except ValueError:
++        return None
++
++
++@dataclass
++class TaskNotice:
++    """One task's truthful summary for the inbox surface."""
++
++    task_id: str
++    title: str
++    state: TaskUiState
++    detail: str = ""
++    node_states: dict = field(default_factory=dict)
++    evidence: tuple = ()          # artifact/store references, no secrets
++    updated_at: float = 0.0
++    acknowledged: bool = False
++    dismissed: bool = False
++
++    @property
++    def terminal(self) -> bool:
++        return self.state in (
++            TaskUiState.CANCELLED, TaskUiState.FAILED,
++            TaskUiState.COMPLETED_UNVERIFIED, TaskUiState.COMPLETED_VERIFIED)
++
++    def to_dict(self) -> dict:
++        return {
++            "task_id": self.task_id,
++            "title": self.title,
++            "state": self.state.value,
++            "detail": self.detail,
++            "node_states": dict(self.node_states),
++            "evidence": list(self.evidence),
++            "updated_at": self.updated_at,
++            "acknowledged": self.acknowledged,
++            "dismissed": self.dismissed,
++        }
++
++    @classmethod
++    def from_dict(cls, row) -> "TaskNotice | None":
++        if not isinstance(row, dict):
++            return None
++        state = parse_ui_state(row.get("state"))
++        task_id = str(row.get("task_id") or "")
++        if state is None or not task_id:
++            return None
++        try:
++            updated = float(row.get("updated_at") or 0.0)
++        except (TypeError, ValueError, OverflowError):
++            updated = 0.0
++        return cls(
++            task_id=task_id,
++            title=str(row.get("title") or task_id),
++            state=state,
++            detail=str(row.get("detail") or ""),
++            node_states={str(k): str(v)
++                         for k, v in (row.get("node_states") or {}).items()},
++            evidence=tuple(str(e) for e in (row.get("evidence") or [])),
++            updated_at=updated,
++            acknowledged=bool(row.get("acknowledged")),
++            dismissed=bool(row.get("dismissed")),
++        )
++
++
++def _overall_state(statuses: dict, goal_verified: bool) -> TaskUiState:
++    """The honest rollup: verified only when every node completed AND checked."""
++    values = set(statuses.values())
++    if values <= {"completed"} and statuses:
++        return (TaskUiState.COMPLETED_VERIFIED if goal_verified
++                else TaskUiState.COMPLETED_UNVERIFIED)
++    if "failed" in values or "outcome_unknown" in values:
++        return TaskUiState.FAILED
++    if "blocked" in values or "unverified" in values:
++        return TaskUiState.BLOCKED
++    return TaskUiState.FAILED
++
++
++def notice_from_dag_result(task_id: str, title: str, result, *,
++                           goal_verified: bool = False,
++                           evidence=(), now: float | None = None) -> TaskNotice:
++    """Build the inbox notice for one finished executor run.
++
++    *result* is a DagResult-shaped object (statuses dict). A run that
++    executed cleanly but was never independently goal-verified lands
++    as completed-unverified, however green the tool results looked.
++    """
++    statuses = {str(k): str(v) for k, v in (getattr(result, "statuses", {}) or {}).items()}
++    counts: dict[str, int] = {}
++    for status in statuses.values():
++        counts[status] = counts.get(status, 0) + 1
++    detail = ", ".join(f"{k}={counts[k]}" for k in sorted(counts)) or "no nodes"
++    return TaskNotice(
++        task_id=str(task_id), title=str(title or task_id),
++        state=_overall_state(statuses, goal_verified),
++        detail=detail, node_states=statuses,
++        evidence=tuple(str(e) for e in (evidence or ())),
++        updated_at=time.time() if now is None else float(now))
++
++
++class TaskInbox:
++    """Bounded, persistent notice store subscribed to runtime events."""
++
++    def __init__(self, *, max_notices: int = MAX_NOTICES) -> None:
++        self._notices: dict[str, TaskNotice] = {}
++        self._max = max(1, int(max_notices))
++
++    def upsert(self, notice: TaskNotice) -> TaskNotice:
++        """Insert or replace by task_id, then trim the oldest dismissed first."""
++        self._notices[notice.task_id] = notice
++        while len(self._notices) > self._max:
++            victim = self._oldest_dismissed() or self._oldest()
++            if victim is None:
++                break
++            del self._notices[victim]
++        return notice
++
++    def apply_event(self, event: dict) -> bool:
++        """Apply one runtime event. False when the state is not runtime vocabulary.
++
++        Events look like {"task_id", "state", "title"?, "detail"?,
++        "evidence"?}. Unknown states are rejected outright — the inbox
++        never invents a terminal status the runtime did not report.
++        """
++        if not isinstance(event, dict):
++            return False
++        state = parse_ui_state(event.get("state"))
++        task_id = str(event.get("task_id") or "")
++        if state is None or not task_id:
++            return False
++        existing = self._notices.get(task_id)
++        notice = TaskNotice(
++            task_id=task_id,
++            title=str(event.get("title") or (existing.title if existing else task_id)),
++            state=state,
++            detail=str(event.get("detail") or (existing.detail if existing else "")),
++            node_states=dict(existing.node_states) if existing else {},
++            evidence=tuple(str(e) for e in (event.get("evidence")
++                                            or (existing.evidence if existing else ()))),
++            updated_at=float(event.get("now") or time.time()),
++        )
++        self.upsert(notice)
++        return True
++
++    def get(self, task_id: str) -> TaskNotice | None:
++        return self._notices.get(str(task_id))
++
++    def notices(self, *, include_dismissed: bool = False) -> list[TaskNotice]:
++        rows = [n for n in self._notices.values()
++                if include_dismissed or not n.dismissed]
++        return sorted(rows, key=lambda n: -n.updated_at)
++
++    def unread_count(self) -> int:
++        return sum(1 for n in self._notices.values()
++                   if not n.dismissed and not n.acknowledged)
++
++    def _mark(self, task_id: str, flag: str) -> bool:
++        """Set the named boolean flag on a notice; False when unknown."""
++        notice = self._notices.get(str(task_id))
++        if notice is None:
++            return False
++        setattr(notice, flag, True)
++        return True
++
++    def acknowledge(self, task_id: str) -> bool:
++        return self._mark(task_id, "acknowledged")
++
++    def dismiss(self, task_id: str) -> bool:
++        return self._mark(task_id, "dismissed")
++
++    def _oldest(self) -> str | None:
++        if not self._notices:
++            return None
++        return min(self._notices.values(), key=lambda n: n.updated_at).task_id
++
++    def _oldest_dismissed(self) -> str | None:
++        dismissed = [n for n in self._notices.values() if n.dismissed]
++        if not dismissed:
++            return None
++        return min(dismissed, key=lambda n: n.updated_at).task_id
++
++    def to_dict(self) -> dict:
++        return {"notices": [n.to_dict() for n in self.notices(include_dismissed=True)]}
++
++    @classmethod
++    def from_dict(cls, data) -> "TaskInbox":
++        inbox = cls()
++        if isinstance(data, dict):
++            for row in data.get("notices") or []:
++                notice = TaskNotice.from_dict(row)
++                if notice is not None:
++                    inbox._notices[notice.task_id] = notice
++        return inbox
++
++
++def save_inbox(inbox: TaskInbox, path) -> bool:
++    """Persist atomically (temp sibling, then replace). False on failure."""
++    target = Path(path)
++    temp = target.with_name(f".{target.name}.tmp-{uuid.uuid4().hex[:8]}")
++    try:
++        target.parent.mkdir(parents=True, exist_ok=True)
++        temp.write_text(json.dumps(inbox.to_dict()), encoding="utf-8")
++        temp.replace(target)
++        return True
++    except (OSError, TypeError, ValueError):
++        return False
++    finally:
++        temp.unlink(missing_ok=True)
++
++
++def load_inbox(path) -> "TaskInbox | None":
++    """The persisted inbox, or None when absent/corrupt. Never raises."""
++    try:
++        data = json.loads(Path(path).read_text(encoding="utf-8"))
++    except (OSError, ValueError, TypeError):
++        return None
++    return TaskInbox.from_dict(data) if isinstance(data, dict) else None
+diff --git a/docs/CAPABILITY_CONTRACT_MAP.md b/docs/CAPABILITY_CONTRACT_MAP.md
+index 9eba05a..653bffc 100644
+--- a/docs/CAPABILITY_CONTRACT_MAP.md
++++ b/docs/CAPABILITY_CONTRACT_MAP.md
+@@ -151,3 +151,38 @@ wraps one side leaves the other's tools unenforced.
+ 3. Have the planner consume `task_dag_executor` directly and convert
+    its checkpoints into `plan_state` rows; goal verification via
+    `custom_jarvis/goal_verifier.py`.
++
++## Round 38: radar persistence, task inbox, E2E proof accounting, voice wiring
++
++- **Radar persistence (#172).** `core/opportunity_radar.py` gains
++  atomic `save_radar`/`load_radar` (temp sibling then replace, capped
++  at `MAX_STORED_FINDINGS` by score) and `Finding.to_dict`/
++  `from_dict` with malformed rows skipped, never fatal. A restart no
++  longer re-surfaces every known finding as new: dedupe memory
++  (count, first/last seen, sources) survives the round trip.
++- **Task inbox view-model (#173).** `core/task_inbox.py` is the thin,
++  Qt-free view-model the HUD subscribes to: UI states are exactly the
++  runtime vocabulary (unknown states rejected, never guessed),
++  `cancelling` is distinct from `cancelled`, `completed-unverified`
++  vs `completed-verified` split honestly from `DagResult` + goal
++  verification, evidence refs carried without secrets, bounded and
++  atomically persisted. No task authority lives here — rendering and
++  worker→Qt relay stay in `ui.py`.
++- **E2E proof accounting (#174).** `core/e2e_proof.py` defines the
++  ten required workflows and judges recorded evidence per workflow ×
++  platform at one exact commit: proven / failed / stale /
++  wrong-commit / missing, worst-record-wins; `supported_claims()`
++  returns only what the evidence backs. No claim is made that the
++  workflows have run on owner hardware — capturing that evidence is
++  the CI/owner proof runs' job.
++- **Voice-turn engine wiring (#168).** `PipelineEngine` now drives
++  `VoiceTurnController`: generations begin/think/speak under it,
++  audio chunks are generation-stamped at the emit gate (stale chunks
++  dropped and counted), and `interrupt()` delegates to the
++  controller — playback stops via the TTS `stop()` and the old
++  generation task is cancelled. `barge_in` stays `False`:
++  speech-over-playback detection is still not wired or proven, and
++  no hardware latency is claimed from mock timings.
++- **Protected `scripts/proof_gate.py` untouched.** The #174 gate
++  consumes `core/e2e_proof.py` only via an owner-applied proposal
++  hunk, like the other protected-path proposals.
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 4801c55..8071e9c 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -3,7 +3,7 @@
+ Generated by `python scripts/map.py --write`. Do not edit by hand;
+ edit the module docstring instead and run it again.
+ 
+-## `core/` — 109 modules, 31,389 lines
++## `core/` — 111 modules, 32,003 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -26,7 +26,7 @@ edit the module docstring instead and run it again.
+ | `boot_guard.py` | 368 | core/boot_guard.py — a change Ultron made to its own code has to survive a start, or it is put back. | test_boot_guard, test_native_claims, test_native_watch |
+ | `branchbound.py` | 156 | core/branchbound.py — deciding whether to act, or to ask, by search. | test_suite_algorithms |
+ | `bridges.py` | 385 | core/bridges.py — talking to big external tools without pretending to own them. | test_health_center, test_suite_providers |
+-| `browser_artifact.py` | 143 | Browser-to-artifact: source-grounded saves with a provenance manifest (#170). | test_browser_artifact |
++| `browser_artifact.py` | 143 | Browser-to-artifact: source-grounded saves with a provenance manifest (#170). | test_browser_artifact, test_e2e_proof |
+ | `capability_contract.py` | 133 | One machine-readable capability contract every execution path can share. | test_capability_contract, test_task_dag_executor |
+ | `close_codes.py` | 87 | core/close_codes.py — reading a provider's close message without guessing. | test_live_probe, test_provider_schema |
+ | `code_checks.py` | 769 | What the coding agent knows about ANY project before it writes, and how it | test_removed_features |
+@@ -40,10 +40,11 @@ edit the module docstring instead and run it again.
+ | `digest.py` | 221 | core/digest.py — the daily digest: it tells you, and it does nothing else. | test_auth_context, test_background_loops, test_computer_settings_receipt, test_crash, test_gate_auth_context, test_plugins_bundle, test_proof_gate, test_self_change, test_suite_assistant |
+ | `display_text.py` | 93 | core/display_text.py — text that is shown to the owner for a decision, shown as it is. | test_display_text |
+ | `disposable_worker.py` | 92 | Disposable worker: run a command in a throwaway workspace (#165). | test_disposable_worker |
++| `e2e_proof.py` | 168 | End-to-end proof accounting: release claims must match evidence (#174). | test_e2e_proof |
+ | `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_bootstrap, test_boundary_guard, test_hybrid_ipc, test_live_probe, test_live_transport, test_planner_gateway, test_setup_overlay_detect, test_workflow_hygiene |
+ | `evolution_rubrics.py` | 99 | Dynamic rubric generation and multi-paradigm architecture tournament for Ultron. | test_evolution_rubrics |
+ | `expression.py` | 293 | core/expression.py — what the face is feeling, as numbers. | test_expression, test_launchers, test_plugins_bundle, test_upstream_sync |
+-| `failures.py` | 130 | Where a failure goes when nothing can be done about it. | test_background_loops, test_child_output, test_computer_capability, test_config_safety, test_crash, test_dispatch_smoke, test_file_controller_hardening, test_gemini_resilience, test_health_center, test_hybrid_ipc, test_installer, test_leaf_generations, test_memory_safety, test_native_watch, test_providers_panel_reports, test_radar_producers, test_repair_experiments, test_self_change, test_suite_assistant, test_tool_contract, test_tool_gateway, test_triggers, test_tts_fallback, test_video_player, test_wake_word |
++| `failures.py` | 130 | Where a failure goes when nothing can be done about it. | test_background_loops, test_child_output, test_computer_capability, test_config_safety, test_crash, test_dispatch_smoke, test_e2e_proof, test_file_controller_hardening, test_gemini_resilience, test_health_center, test_hybrid_ipc, test_installer, test_leaf_generations, test_memory_safety, test_native_watch, test_providers_panel_reports, test_radar_producers, test_repair_experiments, test_self_change, test_suite_assistant, test_tool_contract, test_tool_gateway, test_triggers, test_tts_fallback, test_video_player, test_wake_word |
+ | `fuzzy.py` | 488 | core/fuzzy.py — matching what somebody said to what is actually installed. | test_fuzzy |
+ | `gemini.py` | 1,024 | One place where the assistant's one-shot Gemini calls are made. | test_api_key_detect, test_gemini_api_version, test_gemini_local_auto_fallback, test_gemini_resilience, test_live_probe, test_local_fallback, test_routing_runtime, test_suite_assistant, test_suite_providers |
+ | `github.py` | 202 | core/github.py — GitHub, natively, with the token kept where tokens belong. | test_boot_guard, test_dependency_policy, test_file_controller_hardening, test_hybrid_ipc, test_lint_ratchet, test_native_build_check, test_native_watch, test_pr_readiness, test_readme, test_removed_features, test_schedule_packs, test_self_change, test_suite_algorithms, test_suite_safety, test_supervisor_source, test_upstream_sync, test_web_platforms, test_workflow_hygiene |
+@@ -64,15 +65,15 @@ edit the module docstring instead and run it again.
+ | `memory_consent.py` | 96 | core/memory_consent.py — remembering is a decision the user makes, not a side effect. | test_memory_safety, test_suite_safety |
+ | `native_core.py` | 250 | core/native_core.py — the Rust helper (`native/ultron-core`), seen from the Python side: the freeze watch. | test_native_build_check, test_native_watch |
+ | `numerics.py` | 154 | core/numerics.py — the small amount of numerical mathematics this project needs. | test_suite_algorithms |
+-| `opportunity_radar.py` | 144 | Deduplicated opportunity signals: normalize, fingerprint, suppress. | test_opportunity_radar, test_radar_producers |
+-| `orchestrator.py` | 1,363 | The second way to hold the conversation: speech in, a model, speech out. | test_core_foundation, test_native_claims |
++| `opportunity_radar.py` | 251 | Deduplicated opportunity signals: normalize, fingerprint, suppress. | test_opportunity_radar, test_opportunity_radar_persistence, test_radar_producers |
++| `orchestrator.py` | 1,431 | The second way to hold the conversation: speech in, a model, speech out. | test_core_foundation, test_native_claims, test_voice_turn_wiring |
+ | `outcome.py` | 274 | core/outcome.py — what a tool tells the model when it is done. | test_action_audit, test_autonomy_upgrades, test_boot_guard, test_bugfix_pass, test_hybrid_ipc, test_memory_safety, test_metacog, test_metacog_service, test_planner_gateway, test_task_dag_executor, test_tool_gateway, test_upstream_sync |
+ | `pai_gateway.py` | 187 | PAI context gateway: read-only, provenance-bearing context packs (#166). | test_pai_gateway |
+ | `paths.py` | 26 | core/paths.py — where Ultron keeps its own state, decided in one place. | test_applescript_quoting, test_ast_guardian_bypasses, test_bugfix_pass, test_crash, test_edge_cases, test_file_processor_safety, test_native_build_check, test_removed_features, test_updater, test_upstream_sync, test_wallpaper_url |
+ | `personas.py` | 96 | Assistant personas: behavior and face animation, independent of appearance. | test_personas |
+ | `philosophy.py` | 399 | core/philosophy.py — the minds Ultron thinks with. | test_bootstrap, test_philosophy, test_policy_coverage |
+ | `platform_support.py` | 175 | core/platform_support.py — what this particular machine can actually let the | test_core_foundation |
+-| `platforms.py` | 134 | core/platforms.py — the other technical platforms, read-only and honest. | test_api_key_detect, test_applescript_quoting, test_web_platforms |
++| `platforms.py` | 134 | core/platforms.py — the other technical platforms, read-only and honest. | test_api_key_detect, test_applescript_quoting, test_e2e_proof, test_web_platforms |
+ | `plugin_loader.py` | 407 | Plugin discovery, validation, collision detection, and dispatch. | test_dispatch_smoke, test_fast_gate_groups, test_leaf_reload, test_plugins_bundle, test_provider_schema, test_suite_safety, test_tool_contract |
+ | `policy.py` | 480 | core/policy.py — risk tiers that decide whether an action needs a human. | test_action_audit, test_architecture_boundaries, test_ast_guardian, test_ast_guardian_bypasses, test_boundary_guard, test_bugfix_pass, test_fast_gate_groups, test_gate_holds_input, test_leaf_reload, test_local_detector, test_mcp_client, test_mental, test_pai_gateway, test_policy, test_policy_coverage, test_prompt_editor, test_prompt_gate, test_self_change, test_self_modify_gate, test_suite_assistant, test_suite_providers, test_suite_safety, test_tool_contract, test_update_releases, test_wallpaper_url |
+ | `process_watch.py` | 519 | core/process_watch.py — supervising the jobs Ultron did not start. | test_process_watch, test_sidecar |
+@@ -85,19 +86,20 @@ edit the module docstring instead and run it again.
+ | `routing_runtime.py` | 416 | Runtime adapter from the pure routing table to configured LLM clients. | test_routing_recording, test_routing_runtime |
+ | `sandbox.py` | 227 | OS-level subprocess containment for ULTRON (Windows Job Objects + POSIX rlimit). | test_architecture_boundaries, test_native_claims, test_sandbox, test_sandbox_hardening, test_ui_diagnostics |
+ | `secret_store.py` | 136 | Reversible secret protection for ULTRON configuration stores. | test_architecture_boundaries, test_secret_store |
+-| `self_change.py` | 735 | core/self_change.py — Ultron changing its own body, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_health_center, test_policy_coverage, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
++| `self_change.py` | 735 | core/self_change.py — Ultron changing its own body, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_e2e_proof, test_health_center, test_policy_coverage, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
+ | `selfimprove.py` | 408 | core/selfimprove.py — self-improvement that has to prove itself first. | test_selfimprove |
+ | `sidecar.py` | 209 | core/sidecar.py — the compiled supervisor, seen from the Python side. | test_atspi_sidecar, test_browser_artifact, test_child_output, test_process_watch, test_proof_gate, test_route_scorecard, test_routing_runtime, test_sidecar, test_suite_assistant |
+ | `situation.py` | 528 | core/situation.py - what is already on this machine, read as data. | test_process_watch, test_situation |
+ | `skill_docs.py` | 161 | core/skill_docs.py - the written skills under `skills/`, made readable. | test_skill_docs |
+ | `stt.py` | 93 | Speech-to-Text engines for MARK XL. | test_local_fallback, test_proof_gate, test_routing_runtime, test_voice_turns |
++| `task_inbox.py` | 271 | Truthful task inbox: a view-model over the canonical runtime (#173). | test_task_inbox |
+ | `themes.py` | 51 | Named visual presets for the Ultron HUD; UI code owns applying the palette. | test_themes |
+ | `tool_catalog.py` | 268 | core/tool_catalog.py — Ultron's knowledge of its own hands. | test_capability_contract, test_capability_guide, test_health_center, test_suite_safety |
+ | `tool_gateway.py` | 294 | Unified capability gateway and execution contracts for ULTRON. | test_architecture_boundaries, test_gate_auth_context, test_planner_gateway, test_tool_gateway |
+ | `tool_prompt.py` | 120 | How a tool is described to the model — and what makes it ever get called. | test_triggers |
+ | `tool_usage.py` | 245 | Which tools are actually called — the other half of a trigger. | test_bugfix_pass, test_config_safety, test_tool_gateway, test_tool_usage_loop, test_triggers |
+ | `trie.py` | 140 | core/trie.py — a prefix tree for "what could they be about to say?". | test_suite_algorithms |
+-| `tts.py` | 478 | Text-to-Speech engines for MARK XL. | test_api_key_detect, test_local_fallback, test_piper_download, test_proof_gate, test_tts_fallback, test_voice_turns |
++| `tts.py` | 478 | Text-to-Speech engines for MARK XL. | test_api_key_detect, test_local_fallback, test_piper_download, test_proof_gate, test_tts_fallback, test_voice_turn_wiring, test_voice_turns |
+ | `ui_action.py` | 426 | core/ui_action.py — acting on a ref, and knowing when not to. | test_ui_action, test_ui_atspi, test_ui_ladder |
+ | `ui_atspi.py` | 435 | core/ui_atspi.py — a native Linux accessibility-tree adapter. | test_atspi_sidecar, test_proof_gate, test_ui_atspi, test_ui_control_action |
+ | `ui_atspi_sidecar.py` | 356 | Bridge the app venv to the distro's system-Python AT-SPI binding. | test_atspi_sidecar, test_ui_atspi |
+@@ -112,7 +114,7 @@ edit the module docstring instead and run it again.
+ | `usage_accounting.py` | 85 | Provider usage normalization without prompts, credentials or guessed units. | test_routing_runtime |
+ | `viseme.py` | 279 | Text → mouth shape, fused with the audio the avatar is actually speaking. | test_core_foundation |
+ | `voice_style.py` | 134 | core/voice_style.py — make written text survive being spoken. | test_suite_assistant |
+-| `voice_turns.py` | 183 | Voice turn controller: generation-bound interruption state (#168). | test_voice_turns |
++| `voice_turns.py` | 183 | Voice turn controller: generation-bound interruption state (#168). | test_voice_turn_wiring, test_voice_turns |
+ | `wake_word.py` | 253 | Local wake-word detection for JARVIS ("Hey Jarvis"). | test_wake_word |
+ | `webapi.py` | 159 | core/webapi.py — one bounded, cached JSON reader for the public web. | test_schedule_packs, test_web_platforms |
+ | `worktree_isolation.py` | 44 | Ephemeral git worktree isolation for safe automated code edits and tests. | test_pillar4_capabilities |
+@@ -127,7 +129,7 @@ edit the module docstring instead and run it again.
+ | `brain.py` | 1,379 | Jarvis Brain - LLM reasoning, intent classification, and skill routing. | test_autonomy_upgrades, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_gateway, test_setup_overlay_detect |
+ | `compat.py` | 196 | Optional-dependency adapters; importing this module needs only Python. | test_autonomy_upgrades |
+ | `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_boundary_guard, test_capability_contract, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_live_probe, test_local_detector, test_local_model, test_mcp_client, test_policy, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
+-| `evidence.py` | 203 | Bounded file verification and conflict-aware write backups. | test_autonomy_upgrades, test_bandit_weighted, test_crash, test_dependency_policy, test_doc_references, test_evolve_script, test_fuzzy, test_meta_tool_radar, test_plan_state, test_proof_gate, test_provider_schema, test_repair_experiments, test_repair_judgment, test_suite_algorithms, test_suite_assistant, test_unified_undo |
++| `evidence.py` | 203 | Bounded file verification and conflict-aware write backups. | test_autonomy_upgrades, test_bandit_weighted, test_crash, test_dependency_policy, test_doc_references, test_e2e_proof, test_evolve_script, test_fuzzy, test_meta_tool_radar, test_plan_state, test_proof_gate, test_provider_schema, test_repair_experiments, test_repair_judgment, test_suite_algorithms, test_suite_assistant, test_task_inbox, test_unified_undo |
+ | `failure_memory.py` | 175 | Bounded local incident signatures and cooldowns, not an authorization policy. | test_autonomy_upgrades, test_repair_experiments |
+ | `goal_verifier.py` | 147 | Deterministic, workspace-confined assertions; never executes project code. | test_autonomy_upgrades |
+ | `health_center.py` | 421 | Persistent notices for detected failures, with safe background repair proposals. | test_health_center, test_policy_coverage |
+@@ -146,7 +148,7 @@ edit the module docstring instead and run it again.
+ | `repair_adapter.py` | 429 | A bounded Python-shaped argument adapter language, NOT arbitrary Python exec. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `repair_experiments.py` | 171 | Evidence-driven repair experiments: propose, falsify, then judge (#171). | test_repair_experiments |
+ | `repair_judgment.py` | 127 | Deterministic repair applicability, not model confidence or authorization. | test_repair_judgment |
+-| `runtime.py` | 181 | Explicit execution boundaries for the native command center. | test_architecture_boundaries, test_boundary_guard, test_dispatch_smoke, test_health_center, test_repair_judgment, test_routing_recording, test_routing_runtime, test_self_healing, test_suite_providers |
++| `runtime.py` | 181 | Explicit execution boundaries for the native command center. | test_architecture_boundaries, test_boundary_guard, test_dispatch_smoke, test_health_center, test_repair_judgment, test_routing_recording, test_routing_runtime, test_self_healing, test_suite_providers, test_task_inbox |
+ | `schedule.py` | 153 | custom_jarvis/schedule.py — when to interrupt you, and when not to. | test_expression, test_schedule_packs, test_session_memory_search, test_suite_providers, test_upstream_sync |
+ | `self_healing.py` | 531 | Bounded, evidence-driven repair orchestration and explicit provider escalation. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `selfupdate.py` | 250 | custom_jarvis/selfupdate.py — update from GitHub without losing the session. | test_shipping |
+@@ -159,10 +161,10 @@ edit the module docstring instead and run it again.
+ | `skills.py` | 585 | Auditable skill recipes: deterministic tool plans, never generated Python code. | test_agent_playbook, test_autonomy_upgrades, test_capability_guide, test_curriculum, test_glossary, test_mark_integration, test_meta_tool_radar, test_metacog_service, test_schedule_packs, test_shipping, test_skill_docs |
+ | `task_dag.py` | 140 | Durable dependency-aware task DAG: model + validation (issue #163). | test_planner_dag, test_task_dag, test_task_dag_executor |
+ | `task_dag_executor.py` | 233 | Durable task-DAG executor: runs validated graphs, resumes safely (#163). | test_planner_dag, test_task_dag_executor |
+-| `telemetry.py` | 105 | Notice when Ultron itself gets slower, without a threshold that goes stale. | test_decision_layers, test_planner_gateway, test_system_monitor |
+-| `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_capability_contract, test_edge_cases, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_planner_contract_enforcement, test_planner_dag, test_planner_gateway, test_policy_coverage, test_provider_schema, test_repair_judgment, test_routing_recording, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
++| `telemetry.py` | 105 | Notice when Ultron itself gets slower, without a threshold that goes stale. | test_decision_layers, test_e2e_proof, test_planner_gateway, test_system_monitor |
++| `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_capability_contract, test_edge_cases, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_planner_contract_enforcement, test_planner_dag, test_planner_gateway, test_policy_coverage, test_provider_schema, test_repair_judgment, test_routing_recording, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_voice_turn_wiring, test_web_platforms |
+ | `update_releases.py` | 262 | Validate signed release metadata before a future staged updater uses it. | test_update_releases |
+-| `vision.py` | 139 | Optional OpenAI-compatible vision transport; disabled until explicitly configured. | test_autonomy_upgrades, test_edge_cases, test_live_config, test_live_transport, test_local_detector, test_metacog_service, test_native_claims, test_routing_recording, test_routing_runtime, test_ui_bridge, test_ui_ladder |
++| `vision.py` | 139 | Optional OpenAI-compatible vision transport; disabled until explicitly configured. | test_autonomy_upgrades, test_edge_cases, test_live_config, test_live_transport, test_local_detector, test_metacog_service, test_native_claims, test_routing_recording, test_routing_runtime, test_ui_bridge, test_ui_ladder, test_voice_turn_wiring |
+ 
+ ## `plugins/` — 15 modules, 1,531 lines
+ 
+@@ -195,7 +197,7 @@ edit the module docstring instead and run it again.
+ | `computer_control.py` | 858 | The desktop-control tool: moves the mouse, clicks, types, presses keys, scrolls, drags, uses the | test_applescript_quoting, test_batch_gate, test_boundary_guard, test_capability_guide, test_computer_capability, test_gate_holds_input, test_policy, test_scroll_units, test_tool_contract, test_ui_control_action |
+ | `computer_settings.py` | 1,305 | Computer settings and window controls: volume, brightness, windows, tabs, scrolling, typing, | test_computer_settings_receipt, test_gate_auth_context, test_mute_state, test_policy, test_policy_coverage, test_tool_contract |
+ | `curriculum.py` | 303 | core/curriculum.py — the syllabus Ultron holds, reachable by voice. | test_curriculum, test_mental, test_policy_coverage |
+-| `desktop.py` | 682 | The desktop tool: the wallpaper, and tidying the Desktop folder, on Windows, macOS and Linux. | test_applescript_quoting, test_autonomy_upgrades, test_boundary_guard, test_capability_guide, test_computer_capability, test_edge_cases, test_policy_coverage, test_scroll_units, test_source_hygiene, test_ui_atspi, test_unified_undo, test_wallpaper_url |
++| `desktop.py` | 682 | The desktop tool: the wallpaper, and tidying the Desktop folder, on Windows, macOS and Linux. | test_applescript_quoting, test_autonomy_upgrades, test_boundary_guard, test_capability_guide, test_computer_capability, test_e2e_proof, test_edge_cases, test_policy_coverage, test_scroll_units, test_source_hygiene, test_ui_atspi, test_unified_undo, test_wallpaper_url |
+ | `dev_agent.py` | 1,852 | The coding tool: builds a new project from a description, or changes an existing folder, with the | test_pillar4_capabilities, test_policy, test_runtime_files_ignored, test_unified_undo |
+ | `file_controller.py` | 1,077 | The file tool: list, create, read, write, copy, move, rename, delete and search files and folders, | test_auth_context, test_boundary_guard, test_edge_cases, test_file_controller_hardening, test_file_controller_security, test_find_files_sensitive, test_mental, test_policy, test_suite_safety, test_tool_contract, test_tool_gateway, test_unified_undo |
+ | `file_processor.py` | 1,168 | file_processor.py — JARVIS Universal File Processor | test_boundary_guard, test_capability_guide, test_dependency_policy, test_file_processor_safety, test_file_processor_undo, test_lint_ratchet, test_source_hygiene, test_unified_undo |
+@@ -210,7 +212,7 @@ edit the module docstring instead and run it again.
+ | `reasoning.py` | 333 | Ultron thinking with the syllabus, out loud. | test_mental, test_policy_coverage |
+ | `reminder.py` | 427 | The reminder tool: schedules a one-off desktop notification at a date and time with the operating | test_suite_assistant, test_tool_usage_loop, test_triggers, test_unified_undo |
+ | `screen_processor.py` | 219 | Screen & webcam capture for JARVIS vision. | test_config_safety, test_suite_providers, test_tool_contract |
+-| `self_change.py` | 385 | Changing its own source — reachable by voice, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_health_center, test_policy_coverage, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
++| `self_change.py` | 385 | Changing its own source — reachable by voice, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_e2e_proof, test_health_center, test_policy_coverage, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
+ | `send_message.py` | 493 | The messaging tool: sends a message to a person in WhatsApp, Telegram, Signal, Discord, Instagram or | test_action_audit, test_policy, test_suite_providers |
+ | `situation_report.py` | 105 | actions/situation_report.py - the model asking what is on the machine now. | test_policy_coverage, test_situation |
+ | `skill_guide.py` | 87 | actions/skill_guide.py - reading the written skills while the session runs. | test_policy_coverage, test_skill_docs |
+@@ -226,7 +228,7 @@ edit the module docstring instead and run it again.
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+-| `audio.py` | 188 | Sample rates, formats and the conversions between them. | test_background_loops, test_evolution_rubrics, test_health_center, test_live_config, test_mute_state, test_native_build_check, test_native_claims, test_native_watch, test_piper_download, test_proof_gate, test_source_hygiene, test_suite_algorithms, test_suite_assistant, test_suite_providers, test_unified_undo, test_wake_word |
++| `audio.py` | 188 | Sample rates, formats and the conversions between them. | test_background_loops, test_evolution_rubrics, test_health_center, test_live_config, test_mute_state, test_native_build_check, test_native_claims, test_native_watch, test_piper_download, test_proof_gate, test_source_hygiene, test_suite_algorithms, test_suite_assistant, test_suite_providers, test_unified_undo, test_voice_turn_wiring, test_wake_word |
+ | `base.py` | 362 | The contract every provider signs — and the only thing the rest of the app is | test_architecture_boundaries, test_autonomy_upgrades, test_bootstrap, test_collect_install, test_cost_accounting, test_crash, test_decision_layers, test_lint_ratchet, test_live_config, test_live_transport, test_local_detector, test_mark_integration, test_metacog_service, test_migrate_legacy, test_repair_judgment, test_routing_runtime, test_shipping, test_suite_algorithms, test_suite_assistant, test_upstream_sync |
+ | `connections.py` | 197 | providers/connections.py — one connection, reused, instead of one per call. | test_suite_providers, test_upstream_sync |
+ | `engine_pipeline.py` | 17 | Backward-compatible re-export shim for ``core.orchestrator``. | test_architecture_boundaries, test_audio_features, test_core_foundation, test_live_config, test_live_transport, test_routing_runtime, test_suite_assistant |
+@@ -285,7 +287,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 181 modules, 45,117 lines
++## `tests/` — 185 modules, 45,647 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -334,6 +336,7 @@ edit the module docstring instead and run it again.
+ | `test_display_text.py` | 116 | core/display_text.py: what the owner is shown for a decision is what was sent, or says it is not. | — |
+ | `test_disposable_worker.py` | 66 | Issue #165: disposable worker runs in a throwaway, env-scrubbed workspace. | — |
+ | `test_doc_references.py` | 90 | A document that tells you where something is must be right about where it is. | — |
++| `test_e2e_proof.py` | 116 | #174: proof accounting — claims only where evidence at the exact SHA exists. | — |
+ | `test_edge_cases.py` | 341 | tests/test_edge_cases.py — the inputs nobody types on purpose. | test_edge_cases |
+ | `test_evolution_rubrics.py` | 71 | Tests for the dynamic evolution rubric generator and autonomous architecture selector. | — |
+ | `test_evolve_script.py` | 163 | tests/test_evolve_script.py — the engine that turns the loop. | test_evolve_script |
+@@ -387,6 +390,7 @@ edit the module docstring instead and run it again.
+ | `test_native_claims.py` | 141 | What the documents say about the native core must match what the native core does. | — |
+ | `test_native_watch.py` | 587 | The freeze watch: Ultron starts the Rust helper, which notes when Ultron stops answering. | — |
+ | `test_opportunity_radar.py` | 82 | Issue #172 first slice: one finding per failure, however often polled. | — |
++| `test_opportunity_radar_persistence.py` | 130 | #172: radar findings persist across restarts; dedupe survives the restart. | — |
+ | `test_pai_gateway.py` | 122 | Issue #166: PAI context packs are read-only, active-only, provenance-first. | — |
+ | `test_persona_switch_settings.py` | 186 | Switching persona or theme: what is saved, what is kept, and what the window says. | test_persona_switch_settings |
+ | `test_personas.py` | 43 | Tests for persona names, labels, and prompts. | — |
+@@ -442,6 +446,7 @@ edit the module docstring instead and run it again.
+ | `test_system_monitor.py` | 34 | Tests for actions/system_monitor.py power, lock, and hardware telemetry. | — |
+ | `test_task_dag.py` | 73 | Issue #163 foundation: the task graph validates before anything runs. | — |
+ | `test_task_dag_executor.py` | 185 | Issue #163: the DAG executor runs validated graphs and resumes safely. | — |
++| `test_task_inbox.py` | 151 | #173: the inbox view-model reports only runtime vocabulary, honestly. | — |
+ | `test_test_sharding.py` | 45 | Tests for deterministic module-level unittest sharding. | — |
+ | `test_themes.py` | 25 | Named HUD theme presets remain deterministic and separate from custom colours. | — |
+ | `test_tool_contract.py` | 333 | tests/test_tool_contract.py — what the model is told against what the code does. | test_tool_contract |
+@@ -464,6 +469,7 @@ edit the module docstring instead and run it again.
+ | `test_verify_atspi.py` | 59 | Privacy and availability tests for the read-only AT-SPI diagnostic. | — |
+ | `test_verify_script.py` | 247 | `scripts/verify.py`: it catches what the suite leaves behind, and it does only its job. | — |
+ | `test_video_player.py` | 33 | Malformed model arguments must fail closed rather than crash video playback. | — |
++| `test_voice_turn_wiring.py` | 133 | #168 wiring: PipelineEngine interrupt stops playback AND drops stale audio. | — |
+ | `test_voice_turns.py` | 102 | Issue #168: generation-bound voice interruption state machine. | — |
+ | `test_wake_word.py` | 178 | `core/wake_word.py`: one "Hey Jarvis" is one wake, and going to sleep forgets what was heard before. | — |
+ | `test_wallpaper_url.py` | 454 | `desktop_control wallpaper_url` downloads a picture from the public web, and only that. | — |
+diff --git a/tests/test_e2e_proof.py b/tests/test_e2e_proof.py
+new file mode 100644
+index 0000000..e4bac61
+--- /dev/null
++++ b/tests/test_e2e_proof.py
+@@ -0,0 +1,116 @@
++"""#174: proof accounting — claims only where evidence at the exact SHA exists."""
++
++import os
++import sys
++import unittest
++
++sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
++
++from core.e2e_proof import (FAILED, MISSING, PASSED, STALE, WRONG_COMMIT,
++                            WORKFLOWS, EvidenceRecord, evaluate_proof)
++
++SHA = "a" * 40
++OLD = "b" * 40
++NOW = 1_700_000_000.0
++PLATFORMS = ("windows", "linux")
++
++
++def _record(workflow, platform="windows", status=PASSED, sha=SHA, at=NOW):
++    return EvidenceRecord(workflow=workflow, platform=platform, status=status,
++                          commit_sha=sha, recorded_at=at,
++                          evidence_refs=(f"runs/{workflow}-{platform}",))
++
++
++def _full_suite(sha=SHA, at=NOW, failures=()):
++    records = [_record(w, p, sha=sha, at=at)
++               for w in WORKFLOWS for p in PLATFORMS]
++    return [r for r in records
++            if (r.workflow, r.platform) not in set(failures)]
++
++
++class ProofGate(unittest.TestCase):
++
++    def test_full_evidence_at_sha_is_ok_and_claimable(self):
++        report = evaluate_proof(_full_suite(), commit_sha=SHA,
++                                platforms=PLATFORMS, now=NOW)
++        self.assertTrue(report.ok)
++        self.assertEqual(sorted(report.supported_claims()),
++                         sorted(WORKFLOWS))
++        self.assertEqual(report.gaps(), [])
++
++    def test_missing_platform_evidence_blocks_claim(self):
++        records = [r for r in _full_suite() if r.platform == "windows"]
++        report = evaluate_proof(records, commit_sha=SHA,
++                                platforms=PLATFORMS, now=NOW)
++        self.assertFalse(report.ok)
++        self.assertEqual(report.supported_claims(), [])
++        self.assertTrue(any("linux: missing" in g for g in report.gaps()))
++
++    def test_wrong_commit_evidence_is_never_proven(self):
++        report = evaluate_proof(_full_suite(sha=OLD), commit_sha=SHA,
++                                platforms=PLATFORMS, now=NOW)
++        self.assertFalse(report.ok)
++        states = {s for v in report.verdicts.values()
++                  for s in v.by_platform.values()}
++        self.assertEqual(states, {WRONG_COMMIT})
++
++    def test_any_failure_overrides_a_pass(self):
++        records = _full_suite()
++        records.append(_record("voice", "windows", status=FAILED))
++        report = evaluate_proof(records, commit_sha=SHA,
++                                platforms=PLATFORMS, now=NOW)
++        self.assertEqual(report.verdicts["voice"].by_platform["windows"],
++                         FAILED)
++        self.assertFalse(report.ok)
++        self.assertNotIn("voice", report.supported_claims())
++
++    def test_stale_evidence_is_not_fresh_proof(self):
++        fresh = 3600.0
++        records = _full_suite(at=NOW - 7200)
++        report = evaluate_proof(records, commit_sha=SHA, platforms=PLATFORMS,
++                                freshness_s=fresh, now=NOW)
++        self.assertFalse(report.ok)
++        states = {s for v in report.verdicts.values()
++                  for s in v.by_platform.values()}
++        self.assertEqual(states, {STALE})
++        # Same records with no freshness window are otherwise proven.
++        unleashed = evaluate_proof(records, commit_sha=SHA,
++                                   platforms=PLATFORMS, now=NOW)
++        self.assertTrue(unleashed.ok)
++
++    def test_no_evidence_is_all_missing(self):
++        report = evaluate_proof([], commit_sha=SHA, platforms=PLATFORMS,
++                                now=NOW)
++        self.assertFalse(report.ok)
++        self.assertEqual(report.supported_claims(), [])
++        states = {s for v in report.verdicts.values()
++                  for s in v.by_platform.values()}
++        self.assertEqual(states, {MISSING})
++
++    def test_unrequired_workflows_and_platforms_ignored(self):
++        records = _full_suite() + [
++            _record("telemetry", "windows"),
++            _record("voice", "macos"),
++        ]
++        report = evaluate_proof(records, commit_sha=SHA,
++                                platforms=PLATFORMS, now=NOW)
++        self.assertTrue(report.ok)
++        self.assertNotIn("telemetry", report.verdicts)
++
++    def test_required_workflows_cover_issue_174(self):
++        for name in ("voice", "desktop", "browser_artifact", "multi_step",
++                     "recovery", "authorization", "memory",
++                     "provider_routing", "self_change", "install_relaunch"):
++            self.assertIn(name, WORKFLOWS)
++
++    def test_render_markdown_is_honest(self):
++        report = evaluate_proof(_full_suite(failures={("voice", "linux")}),
++                                commit_sha=SHA, platforms=PLATFORMS, now=NOW)
++        text = report.render_markdown()
++        self.assertIn(SHA, text)
++        self.assertIn("| voice | proven | missing |", text)
++        self.assertIn("voice on linux: missing", text)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_opportunity_radar_persistence.py b/tests/test_opportunity_radar_persistence.py
+new file mode 100644
+index 0000000..463cbf0
+--- /dev/null
++++ b/tests/test_opportunity_radar_persistence.py
+@@ -0,0 +1,130 @@
++"""#172: radar findings persist across restarts; dedupe survives the restart."""
++
++import os
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
++
++from core.opportunity_radar import (MAX_STORED_FINDINGS, Radar, Signal,
++                                    fingerprint, load_radar, save_radar)
++
++NOW = 1_700_000_000.0
++
++
++def _signal(index, **overrides):
++    fields = {"kind": "failure_pattern", "subject": f"suite-{index}",
++              "detail": f"detail {index}", "impact": 1.0, "confidence": 1.0,
++              "urgency": 0.0, "source": "test"}
++    fields.update(overrides)
++    return Signal(**fields)
++
++
++def _radar_with_findings(count=3):
++    radar = Radar()
++    radar.ingest([_signal(i) for i in range(count)], now=NOW)
++    return radar
++
++
++class PersistenceRoundTrip(unittest.TestCase):
++
++    def test_save_load_preserves_findings_and_memory(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "radar.json"
++            radar = _radar_with_findings()
++            self.assertTrue(save_radar(radar, path))
++            loaded = load_radar(path)
++            self.assertIsNotNone(loaded)
++            before = {f.fingerprint: (f.count, f.first_seen)
++                      for f in radar.known()}
++            after = {f.fingerprint: (f.count, f.first_seen)
++                     for f in loaded.known()}
++            self.assertEqual(before, after)
++
++    def test_dedupe_survives_restart(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "radar.json"
++            radar = _radar_with_findings(1)
++            self.assertTrue(save_radar(radar, path))
++            loaded = load_radar(path)
++            # A repoll after restart must fold into the known finding, not
++            # re-surface it as brand new.
++            fresh = loaded.ingest([_signal(0, detail="detail 0")], now=NOW + 100)
++            self.assertEqual(fresh, [])
++            known = loaded.known()
++            self.assertEqual(len(known), 1)
++            self.assertEqual(known[0].count, 2)
++            self.assertEqual(known[0].first_seen, NOW)
++            self.assertEqual(known[0].last_seen, NOW + 100)
++
++    def test_cap_keeps_highest_scored(self):
++        radar = Radar(min_score=0.0)
++        signals = [Signal(kind="failure_pattern", subject=f"s{i}", detail="",
++                          impact=0.5, confidence=0.5, urgency=i / 100.0,
++                          source="t")
++                   for i in range(MAX_STORED_FINDINGS + 25)]
++        radar.ingest(signals, now=NOW)
++        saved = radar.to_dict()
++        self.assertEqual(len(saved["findings"]), MAX_STORED_FINDINGS)
++        scores = [row["score"] for row in saved["findings"]]
++        self.assertEqual(scores, sorted(scores, reverse=True))
++
++    def test_load_missing_or_corrupt_returns_none(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            self.assertIsNone(load_radar(Path(tmp) / "absent.json"))
++            broken = Path(tmp) / "broken.json"
++            broken.write_text("{not json", encoding="utf-8")
++            self.assertIsNone(load_radar(broken))
++            wrong_shape = Path(tmp) / "list.json"
++            wrong_shape.write_text("[1, 2, 3]", encoding="utf-8")
++            self.assertIsNone(load_radar(wrong_shape))
++
++    def test_malformed_rows_skipped_not_fatal(self):
++        kept = fingerprint(_signal(9))
++        data = {"findings": [
++            {"fingerprint": "ok", "kind": "k", "subject": "s", "score": 3},
++            {"kind": "k", "subject": "no-fingerprint"},
++            {"fingerprint": "x", "kind": "k"},                      # no subject
++            {"fingerprint": "y", "kind": "k", "subject": "s",
++             "score": "nan-ish"},                                   # bad number → skipped
++            "not-a-dict",
++            {"fingerprint": kept, "kind": "failure_pattern",
++             "subject": "suite-9", "sources": ["a", 7]},
++        ]}
++        radar = Radar.from_dict(data)
++        fps = {f.fingerprint for f in radar.known()}
++        self.assertIn("ok", fps)
++        self.assertIn(kept, fps)
++        self.assertNotIn("x", fps)
++        self.assertEqual(len(radar.known()), 2)
++
++    def test_knobs_restored_and_bad_knobs_tolerated(self):
++        radar = Radar.from_dict({"min_score": 2.5, "window_s": 42.0,
++                                 "findings": []})
++        self.assertEqual(radar.min_score, 2.5)
++        self.assertEqual(radar.window_s, 42.0)
++        broken = Radar.from_dict({"min_score": "high", "window_s": None,
++                                  "findings": [{"fingerprint": "f",
++                                                "kind": "k", "subject": "s"}]})
++        self.assertEqual(len(broken.known()), 1)  # finding survived bad knobs
++
++    def test_save_failure_returns_false_and_keeps_memory(self):
++        radar = _radar_with_findings(1)
++        # A directory path: write must fail cleanly, memory untouched.
++        with tempfile.TemporaryDirectory() as tmp:
++            self.assertFalse(save_radar(radar, Path(tmp)))
++            self.assertEqual(len(radar.known()), 1)
++
++    def test_atomic_save_leaves_no_temp_files(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "radar.json"
++            self.assertTrue(save_radar(_radar_with_findings(1), path))
++            leftovers = [p.name for p in Path(tmp).iterdir()
++                         if p.name != "radar.json"]
++            self.assertEqual(leftovers, [])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_task_inbox.py b/tests/test_task_inbox.py
+new file mode 100644
+index 0000000..24c615b
+--- /dev/null
++++ b/tests/test_task_inbox.py
+@@ -0,0 +1,151 @@
++"""#173: the inbox view-model reports only runtime vocabulary, honestly."""
++
++import os
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from types import SimpleNamespace
++
++sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
++
++from core.task_inbox import (TaskInbox, TaskNotice, TaskUiState,
++                             load_inbox, notice_from_dag_result,
++                             parse_ui_state, save_inbox)
++
++
++class StateVocabulary(unittest.TestCase):
++
++    def test_all_runtime_states_parse(self):
++        for word in ("queued", "planning", "running", "waiting-for-approval",
++                     "blocked", "cancelling", "cancelled", "failed",
++                     "completed-unverified", "completed-verified"):
++            self.assertIsNotNone(parse_ui_state(word), word)
++
++    def test_unknown_states_rejected_not_guessed(self):
++        for word in ("done", "ok", "success", "error", "", None, "COMPLETED"):
++            self.assertIsNone(parse_ui_state(word), repr(word))
++
++
++class DagResultNotices(unittest.TestCase):
++
++    def _notice(self, statuses, verified=False):
++        result = SimpleNamespace(statuses=statuses)
++        return notice_from_dag_result("t1", "Title", result,
++                                      goal_verified=verified, now=100.0)
++
++    def test_clean_run_without_goal_check_is_unverified(self):
++        notice = self._notice({"a": "completed", "b": "completed"})
++        self.assertEqual(notice.state, TaskUiState.COMPLETED_UNVERIFIED)
++        self.assertTrue(notice.terminal)
++
++    def test_clean_run_goal_verified_is_verified(self):
++        notice = self._notice({"a": "completed"}, verified=True)
++        self.assertEqual(notice.state, TaskUiState.COMPLETED_VERIFIED)
++
++    def test_failure_and_unknown_outcome_are_failed(self):
++        self.assertEqual(self._notice({"a": "failed"}).state, TaskUiState.FAILED)
++        self.assertEqual(self._notice({"a": "outcome_unknown"}).state,
++                         TaskUiState.FAILED)
++
++    def test_blocked_nodes_are_blocked_not_completed(self):
++        notice = self._notice({"a": "completed", "b": "blocked"})
++        self.assertEqual(notice.state, TaskUiState.BLOCKED)
++        self.assertFalse(notice.terminal)
++        self.assertIn("blocked=1", notice.detail)
++        self.assertIn("completed=1", notice.detail)
++
++    def test_evidence_refs_carried_no_secrets(self):
++        result = SimpleNamespace(statuses={"a": "completed"})
++        notice = notice_from_dag_result(
++            "t", "T", result, evidence=("artifacts/run-1/manifest.json",),
++            now=1.0)
++        self.assertEqual(notice.evidence, ("artifacts/run-1/manifest.json",))
++
++
++class InboxBehaviour(unittest.TestCase):
++
++    def test_apply_event_then_get(self):
++        inbox = TaskInbox()
++        self.assertTrue(inbox.apply_event({
++            "task_id": "t1", "state": "running", "title": "Deploy",
++            "detail": "step 2 of 3", "now": 10.0}))
++        notice = inbox.get("t1")
++        self.assertEqual(notice.state, TaskUiState.RUNNING)
++        self.assertEqual(notice.title, "Deploy")
++
++    def test_apply_event_rejects_unknown_state(self):
++        inbox = TaskInbox()
++        self.assertFalse(inbox.apply_event({"task_id": "t1", "state": "done"}))
++        self.assertIsNone(inbox.get("t1"))  # nothing invented
++
++    def test_cancelling_is_not_cancelled(self):
++        inbox = TaskInbox()
++        inbox.apply_event({"task_id": "t", "state": "cancelling", "now": 1.0})
++        self.assertEqual(inbox.get("t").state, TaskUiState.CANCELLING)
++        self.assertFalse(inbox.get("t").terminal)
++        inbox.apply_event({"task_id": "t", "state": "cancelled", "now": 2.0})
++        self.assertTrue(inbox.get("t").terminal)
++
++    def test_upsert_replaces_by_task_id(self):
++        inbox = TaskInbox()
++        inbox.upsert(TaskNotice(task_id="t", title="T",
++                                state=TaskUiState.RUNNING, updated_at=1.0))
++        inbox.upsert(TaskNotice(task_id="t", title="T",
++                                state=TaskUiState.FAILED, updated_at=2.0))
++        self.assertEqual(len(inbox.notices()), 1)
++        self.assertEqual(inbox.get("t").state, TaskUiState.FAILED)
++
++    def test_unread_dismiss_acknowledge(self):
++        inbox = TaskInbox()
++        inbox.upsert(TaskNotice(task_id="a", title="A",
++                                state=TaskUiState.FAILED, updated_at=1.0))
++        inbox.upsert(TaskNotice(task_id="b", title="B",
++                                state=TaskUiState.COMPLETED_VERIFIED,
++                                updated_at=2.0))
++        self.assertEqual(inbox.unread_count(), 2)
++        self.assertTrue(inbox.acknowledge("a"))
++        self.assertEqual(inbox.unread_count(), 1)
++        self.assertTrue(inbox.dismiss("b"))
++        self.assertEqual([n.task_id for n in inbox.notices()], ["a"])
++        self.assertFalse(inbox.dismiss("missing"))
++        self.assertFalse(inbox.acknowledge("missing"))
++
++    def test_bounded_trim_dismissed_first(self):
++        inbox = TaskInbox(max_notices=3)
++        for index in range(3):
++            inbox.upsert(TaskNotice(
++                task_id=f"t{index}", title="", state=TaskUiState.FAILED,
++                updated_at=float(index)))
++        inbox.dismiss("t0")  # oldest, dismissed → trimmed first
++        inbox.upsert(TaskNotice(task_id="t3", title="",
++                                state=TaskUiState.FAILED, updated_at=3.0))
++        self.assertEqual(len(inbox.notices(include_dismissed=True)), 3)
++        self.assertIsNone(inbox.get("t0"))
++
++    def test_persistence_round_trip(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "inbox.json"
++            inbox = TaskInbox()
++            inbox.upsert(TaskNotice(
++                task_id="t", title="T", state=TaskUiState.BLOCKED,
++                detail="needs approval", node_states={"n": "blocked"},
++                evidence=("run/42",), updated_at=5.0))
++            self.assertTrue(save_inbox(inbox, path))
++            loaded = load_inbox(path)
++            self.assertIsNotNone(loaded)
++            notice = loaded.get("t")
++            self.assertEqual(notice.state, TaskUiState.BLOCKED)
++            self.assertEqual(notice.node_states, {"n": "blocked"})
++            self.assertEqual(notice.evidence, ("run/42",))
++
++    def test_load_corrupt_returns_none(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "inbox.json"
++            path.write_text("nope", encoding="utf-8")
++            self.assertIsNone(load_inbox(path))
++            self.assertIsNone(load_inbox(Path(tmp) / "absent.json"))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_voice_turn_wiring.py b/tests/test_voice_turn_wiring.py
+new file mode 100644
+index 0000000..2d85619
+--- /dev/null
++++ b/tests/test_voice_turn_wiring.py
+@@ -0,0 +1,133 @@
++"""#168 wiring: PipelineEngine interrupt stops playback AND drops stale audio."""
++
++import asyncio
++import os
++import sys
++import unittest
++from types import SimpleNamespace
++
++sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
++
++from core.orchestrator import PipelineEngine
++from core.voice_turns import VoiceState
++
++CONFIG = SimpleNamespace(system_instruction="You are Ultron.", tools=[])
++
++
++class FakeLLM:
++    caps = {"tools": False, "vision": False}
++
++    async def chat(self, messages, tools=None, *, stream=True):
++        yield {"text": "First sentence here. Second sentence follows."}
++
++
++class HoldingTTS:
++    """Yields one chunk, then holds playback open until cancelled/stopped."""
++
++    def __init__(self):
++        self.stopped = False
++
++    async def speak(self, text, **kwargs):
++        yield b"\x00\x01" * 32
++        await asyncio.Event().wait()
++
++    def stop(self):
++        self.stopped = True
++
++
++class InstantTTS:
++    def __init__(self):
++        self.stopped = False
++
++    async def speak(self, text, **kwargs):
++        yield b"\x00\x01" * 32
++
++    def stop(self):
++        self.stopped = True
++
++
++class VoiceTurnWiringTests(unittest.TestCase):
++
++    def _engine(self, tts):
++        return PipelineEngine(FakeLLM(), None, tts, config=CONFIG,
++                              log=lambda _m: None)
++
++    def test_interrupt_stops_playback_and_supersedes_generation(self):
++        tts = HoldingTTS()
++        engine = self._engine(tts)
++
++        async def scenario():
++            await engine.send_client_content(turns={"parts": [{"text": "hi"}]})
++            # Wait until the turn is genuinely speaking (playback held open).
++            for _ in range(200):
++                if engine._voice_turns.state is VoiceState.SPEAKING:
++                    break
++                await asyncio.sleep(0.01)
++            self.assertIs(engine._voice_turns.state, VoiceState.SPEAKING)
++            generation_before = engine._voice_turns.generation
++            engine.interrupt()
++            await asyncio.sleep(0.05)  # let the cancelled generation unwind
++            return generation_before
++
++        before = asyncio.run(scenario())
++        self.assertTrue(tts.stopped, "interrupt must halt TTS playback")
++        self.assertGreater(engine._voice_turns.generation, before)
++
++    def test_normal_turn_emits_audio_and_returns_to_idle(self):
++        tts = InstantTTS()
++        engine = self._engine(tts)
++
++        async def scenario():
++            await engine.send_client_content(turns={"parts": [{"text": "hi"}]})
++            audio = []
++
++            async def _collect():
++                async for msg in engine.receive():
++                    if getattr(msg, "data", None):
++                        audio.append(msg.data)
++                    if msg.server_content and msg.server_content.turn_complete:
++                        return
++
++            await asyncio.wait_for(_collect(), 5.0)
++            for _ in range(200):
++                if engine._voice_turns.state is VoiceState.IDLE:
++                    break
++                await asyncio.sleep(0.01)
++            return audio
++
++        audio = asyncio.run(scenario())
++        self.assertTrue(audio, "live chunks must reach the emit path")
++        self.assertEqual(engine._voice_turns.state, VoiceState.IDLE)
++        self.assertEqual(
++            engine._voice_turns.stats["dropped_stale_chunks"], 0)
++        self.assertFalse(engine.caps["barge_in"])  # detection still unclaimed
++
++    def test_stale_chunks_dropped_at_the_gate(self):
++        tts = InstantTTS()
++        engine = self._engine(tts)
++
++        async def scenario():
++            generation = engine._voice_turns.begin_turn()
++            live = await engine._emit_audio_gated(b"live", generation)
++            engine._voice_turns.interrupt()          # supersedes generation
++            stale = await engine._emit_audio_gated(b"stale", generation)
++            return live, stale
++
++        live, stale = asyncio.run(scenario())
++        self.assertTrue(live)
++        self.assertFalse(stale)
++        self.assertEqual(
++            engine._voice_turns.stats["dropped_stale_chunks"], 1)
++
++    def test_gate_rejects_chunks_outside_a_turn(self):
++        engine = self._engine(InstantTTS())
++
++        async def scenario():
++            # No begin_turn: playback without a live turn is dropped.
++            return await engine._emit_audio_gated(b"orphan", 0)
++
++        self.assertFalse(asyncio.run(scenario()))
++
++
++if __name__ == "__main__":
++    unittest.main()
 -- 
 2.39.5
 
