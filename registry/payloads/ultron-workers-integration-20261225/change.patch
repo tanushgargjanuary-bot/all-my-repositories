@@ -1,7 +1,7 @@
 From 2d349cf68c07e4ea6f439d193b69325ceea520ab Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:32:42 +0000
-Subject: [PATCH 01/10] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#16?=
+Subject: [PATCH 01/11] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#16?=
  =?UTF-8?q?5),=20route=20scorecard=20(#167),=20opportunity=20dedupe=20core?=
  =?UTF-8?q?=20(#172)=20=E2=80=94=20first=20slices?=
 MIME-Version: 1.0
@@ -893,7 +893,7 @@ index 0000000..8678598
 From 0fccc3ec944e0c84ced520748949856774bfd41c Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:48:22 +0000
-Subject: [PATCH 02/10] diag(temp): sandbox verdicts as annotations (round-33
+Subject: [PATCH 02/11] diag(temp): sandbox verdicts as annotations (round-33
  Windows hunt)
 
 ---
@@ -958,7 +958,7 @@ index 8678598..c14353a 100644
 From 86aa75e41cea2f4a856035d13617efe37effdb09 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:00:11 +0000
-Subject: [PATCH 03/10] test: strip diagnostic prints; MAP regen (final)
+Subject: [PATCH 03/11] test: strip diagnostic prints; MAP regen (final)
 
 ---
  docs/MAP.md                     | 4 ++--
@@ -1022,7 +1022,7 @@ index c14353a..8678598 100644
 From 392ebf7954f23fcc4d2a3e58a02ceadbc003a9f1 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:19:34 +0000
-Subject: [PATCH 04/10] feat(epics): capability contract + parity (#162),
+Subject: [PATCH 04/11] feat(epics): capability contract + parity (#162),
  authorization envelope (#164), task DAG core (#163)
 
 ---
@@ -1977,7 +1977,7 @@ index 0000000..2bb65be
 From d01f4047ce18a791bf70f344dc89bd58a1c83927 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:37:07 +0000
-Subject: [PATCH 05/10] feat(epics): planner contract enforcement (#162), gate
+Subject: [PATCH 05/11] feat(epics): planner contract enforcement (#162), gate
  auth envelopes (#164), DAG executor (#163)
 
 ---
@@ -3064,7 +3064,7 @@ index 0000000..6118735
 From 99cb4cc20a0e337bf36d80bb0963b89ea8a3ce31 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:18:35 +0000
-Subject: [PATCH 06/10] feat(epics): planner gateway routing (#162), live route
+Subject: [PATCH 06/11] feat(epics): planner gateway routing (#162), live route
  recording (#167), radar producers (#172)
 
 ---
@@ -4237,7 +4237,7 @@ index 0000000..0a7f42e
 From c7d12a201c5d4c47ed48f517c0db61f4751793a1 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:32:36 +0000
-Subject: [PATCH 07/10] diag(temp): shard failures as annotations (round-36
+Subject: [PATCH 07/11] diag(temp): shard failures as annotations (round-36
  Windows hunt)
 
 ---
@@ -4293,7 +4293,7 @@ index e8db733..6e9db42 100644
 From d82121491d2ec09e9d12ee2b6ac8169cc6cdad97 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:43:57 +0000
-Subject: [PATCH 08/10] test: strip diagnostic prints; MAP regen (final)
+Subject: [PATCH 08/11] test: strip diagnostic prints; MAP regen (final)
 
 ---
  docs/MAP.md               | 4 ++--
@@ -4348,7 +4348,7 @@ index 6e9db42..e8db733 100644
 From 02a79ff617b212f25aa5a493a8bf8a8c1e32237f Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 20:04:22 +0000
-Subject: [PATCH 09/10] feat(epics): ten-issue round #162-#171 slices (gateway
+Subject: [PATCH 09/11] feat(epics): ten-issue round #162-#171 slices (gateway
  default, DAG planner, envelopes, worker, PAI, voice, desktop, browser
  artifact, repair experiments)
 
@@ -6823,7 +6823,7 @@ index 0000000..6333fd6
 From 79a64cf4d0616961ef7639cfb3ebf83c287e3f09 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 20:17:44 +0000
-Subject: [PATCH 10/10] diag(temp): shard failures as annotations (round-37
+Subject: [PATCH 10/11] diag(temp): shard failures as annotations (round-37
  Windows hunt)
 
 ---
@@ -6869,6 +6869,61 @@ index e8db733..73705be 100644
 +              flush=True)
 +    print(f"::error::DIAG37 shard={args.shard + 1} failures={len(result.failures)} "
 +          f"errors={len(result.errors)} tests={result.testsRun}", flush=True)
+     return 0 if result.wasSuccessful() else 1
+ 
+ 
+-- 
+2.39.5
+
+
+From 143291575bd3f42f1c4e5dfa35db336c072e95c9 Mon Sep 17 00:00:00 2001
+From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:29:19 +0000
+Subject: [PATCH 11/11] diag(temp): report shard failures as they happen
+ (round-37 hunt v2)
+
+---
+ scripts/run_test_shard.py | 30 +++++++++++++++++++++---------
+ 1 file changed, 21 insertions(+), 9 deletions(-)
+
+diff --git a/scripts/run_test_shard.py b/scripts/run_test_shard.py
+index 73705be..88ff67d 100644
+--- a/scripts/run_test_shard.py
++++ b/scripts/run_test_shard.py
+@@ -71,15 +71,27 @@ def main(argv=None) -> int:
+         f"{selected}/{total} tests across {module_count} modules",
+         flush=True,
+     )
+-    result = unittest.TextTestRunner(verbosity=args.verbosity).run(suite)
+-    # DIAG37 (temporary): name every failure as an annotation — job logs are
+-    # unreachable from the sandbox, annotations are the only channel.
+-    for _case, _tb in list(result.failures) + list(result.errors):
+-        _line = (_tb.strip().splitlines() or ["?"])[-1][:160]
+-        print(f"::error::DIAG37 shard={args.shard + 1} {_case.id()} :: {_line}",
+-              flush=True)
+-    print(f"::error::DIAG37 shard={args.shard + 1} failures={len(result.failures)} "
+-          f"errors={len(result.errors)} tests={result.testsRun}", flush=True)
++    # DIAG37 (temporary): name each failure the moment it happens — job logs
++    # are unreachable from the sandbox and late prints miss the annotation cap.
++    class _DiagResult(unittest.TextTestResult):
++        def _diag(self, test, err, label):
++            text = self._exc_info_to_string(err, test) if err else ""
++            line = (text.strip().splitlines() or ["?"])[-1][:150]
++            print(f"::error::DIAG37 shard={args.shard + 1} {label} "
++                  f"{test.id()} :: {line}", flush=True)
++
++        def addFailure(self, test, err):  # noqa: N802 - unittest API
++            self._diag(test, err, "FAIL")
++            super().addFailure(test, err)
++
++        def addError(self, test, err):  # noqa: N802 - unittest API
++            self._diag(test, err, "ERROR")
++            super().addError(test, err)
++
++    print(f"::error::DIAG37 shard={args.shard + 1} START total={total}", flush=True)
++    runner = unittest.TextTestRunner(verbosity=args.verbosity,
++                                     resultclass=_DiagResult)
++    result = runner.run(suite)
      return 0 if result.wasSuccessful() else 1
  
  
