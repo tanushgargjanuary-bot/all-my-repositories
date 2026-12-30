@@ -1,7 +1,7 @@
 From 057d361cafcfd9968d6b3d661a2b50764dcd310f Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:48:22 +0000
-Subject: [PATCH 01/19] diag(temp): sandbox verdicts as annotations (round-33
+Subject: [PATCH 01/20] diag(temp): sandbox verdicts as annotations (round-33
  Windows hunt)
 
 ---
@@ -66,7 +66,7 @@ index 8678598..c14353a 100644
 From c2d19c27149c06c1e0a6be11837096d3ca7e7a20 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:00:11 +0000
-Subject: [PATCH 02/19] test: strip diagnostic prints; MAP regen (final)
+Subject: [PATCH 02/20] test: strip diagnostic prints; MAP regen (final)
 
 ---
  docs/MAP.md                     | 4 ++--
@@ -130,7 +130,7 @@ index c14353a..8678598 100644
 From 0693bab242b0b721a92c181d03f0090dbb00cef3 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:19:34 +0000
-Subject: [PATCH 03/19] feat(epics): capability contract + parity (#162),
+Subject: [PATCH 03/20] feat(epics): capability contract + parity (#162),
  authorization envelope (#164), task DAG core (#163)
 
 ---
@@ -1085,7 +1085,7 @@ index 0000000..2bb65be
 From 5fecfb694cd41008dbe28b361c073bdbe139d7ee Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:37:07 +0000
-Subject: [PATCH 04/19] feat(epics): planner contract enforcement (#162), gate
+Subject: [PATCH 04/20] feat(epics): planner contract enforcement (#162), gate
  auth envelopes (#164), DAG executor (#163)
 
 ---
@@ -2172,7 +2172,7 @@ index 0000000..6118735
 From 072bd878ece31b71c680126240d04ddf68d48dc6 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:18:35 +0000
-Subject: [PATCH 05/19] feat(epics): planner gateway routing (#162), live route
+Subject: [PATCH 05/20] feat(epics): planner gateway routing (#162), live route
  recording (#167), radar producers (#172)
 
 ---
@@ -3345,7 +3345,7 @@ index 0000000..0a7f42e
 From 46602c0595807c61470d3e3a881de9dc90949c43 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:32:36 +0000
-Subject: [PATCH 06/19] diag(temp): shard failures as annotations (round-36
+Subject: [PATCH 06/20] diag(temp): shard failures as annotations (round-36
  Windows hunt)
 
 ---
@@ -3401,7 +3401,7 @@ index e8db733..6e9db42 100644
 From 487b357677492b800c9356e8e164c16a7df87cf4 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:43:57 +0000
-Subject: [PATCH 07/19] test: strip diagnostic prints; MAP regen (final)
+Subject: [PATCH 07/20] test: strip diagnostic prints; MAP regen (final)
 
 ---
  docs/MAP.md               | 4 ++--
@@ -3456,7 +3456,7 @@ index 6e9db42..e8db733 100644
 From 7acdbfac0d07c10b01ea5b91e3a7be296c6fb19a Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 20:04:22 +0000
-Subject: [PATCH 08/19] feat(epics): ten-issue round #162-#171 slices (gateway
+Subject: [PATCH 08/20] feat(epics): ten-issue round #162-#171 slices (gateway
  default, DAG planner, envelopes, worker, PAI, voice, desktop, browser
  artifact, repair experiments)
 
@@ -5931,7 +5931,7 @@ index 0000000..6333fd6
 From 1917d1fdcf954207e9f6ff021d79a19dce87db7f Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 20:17:44 +0000
-Subject: [PATCH 09/19] diag(temp): shard failures as annotations (round-37
+Subject: [PATCH 09/20] diag(temp): shard failures as annotations (round-37
  Windows hunt)
 
 ---
@@ -5987,7 +5987,7 @@ index e8db733..73705be 100644
 From 3f7a0a1d014f4e11c2c72d1b2a00c7f7cda9e6bd Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 20:29:19 +0000
-Subject: [PATCH 10/19] diag(temp): report shard failures as they happen
+Subject: [PATCH 10/20] diag(temp): report shard failures as they happen
  (round-37 hunt v2)
 
 ---
@@ -6042,7 +6042,7 @@ index 73705be..88ff67d 100644
 From dd93939837ac5b447a679e434358c58c53a0f71e Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 20:40:38 +0000
-Subject: [PATCH 11/19] test: strip diagnostic instrumentation; MAP regen
+Subject: [PATCH 11/20] test: strip diagnostic instrumentation; MAP regen
  (final)
 
 ---
@@ -6112,7 +6112,7 @@ index 88ff67d..e8db733 100644
 From 88f1b9b60409f290021232b3ae0dcbbdc15d94d6 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 21:06:47 +0000
-Subject: [PATCH 12/19] Round 38: radar persistence (#172), task inbox
+Subject: [PATCH 12/20] Round 38: radar persistence (#172), task inbox
  view-model (#173), E2E proof accounting (#174), voice-turn engine wiring
  (#168)
 
@@ -7744,7 +7744,7 @@ index 0000000..2d85619
 From b10029feffa3b5bb221a8001060d0738cb3f0cca Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 21:26:40 +0000
-Subject: [PATCH 13/19] test: keep metacog-service usage writes out of the real
+Subject: [PATCH 13/20] test: keep metacog-service usage writes out of the real
  config; harden voice-wiring waits
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -7927,7 +7927,7 @@ index 2d85619..cad7ec9 100644
 From b6f5febcc4eaa3af3e2b166b1dd9c2a33361caed Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 21:42:25 +0000
-Subject: [PATCH 14/19] test: redirect config in decision-layers tool tests too
+Subject: [PATCH 14/20] test: redirect config in decision-layers tool tests too
  (stray config/api_keys.json)
 
 AsATool performs real tools through CustomService; since the
@@ -8048,7 +8048,7 @@ index 07b2e2d..f3561f7 100644
 From 6460b2c2f8a668d0d0903059ef4819de3c7114b0 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 21:42:33 +0000
-Subject: [PATCH 15/19] diag(temp): report shard failures as they happen
+Subject: [PATCH 15/20] diag(temp): report shard failures as they happen
  (round-38 Windows hunt)
 
 ---
@@ -8108,7 +8108,7 @@ index e8db733..ff4f490 100644
 From 6f8c2e98df4740ac9f9d154dc26f69a8b306d953 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 21:42:48 +0000
-Subject: [PATCH 16/19] test: MAP regen (diagnostic build)
+Subject: [PATCH 16/20] test: MAP regen (diagnostic build)
 
 ---
  docs/MAP.md | 4 ++--
@@ -8143,7 +8143,7 @@ index fd757e1..61e3791 100644
 From 7ab0b8f04fb29f3dc880440b1fbbcbf6e25d99b6 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 21:55:13 +0000
-Subject: [PATCH 17/19] test: resolve both paths in disposable-worker cwd check
+Subject: [PATCH 17/20] test: resolve both paths in disposable-worker cwd check
  (Windows 8.3 aliases)
 
 The child on Windows may report the short RUNNER~1 form of the temp
@@ -8177,7 +8177,7 @@ index cea988a..d283ef6 100644
 From f0ca504fcec65286018bed025e7afcdbc440e60c Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 21:55:34 +0000
-Subject: [PATCH 18/19] diag(temp): name any writer of the real config
+Subject: [PATCH 18/20] diag(temp): name any writer of the real config
  (round-38 Linux stray hunt)
 
 ---
@@ -8286,7 +8286,7 @@ index 0000000..07184ab
 From 91616d7d7e323a8a6ec0ab1db19a79f1a753fc09 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 22:01:16 +0000
-Subject: [PATCH 19/19] diag(temp): verify.py names stray files; PYTHONPATH so
+Subject: [PATCH 19/20] diag(temp): verify.py names stray files; PYTHONPATH so
  the shim loads in CI
 
 ---
@@ -8320,6 +8320,282 @@ index 27d0041..c4f73b0 100644
          print("\nFAILED: the suite left files in the project it must not touch:", flush=True)
          for name in sorted(stray_after):
              print(f"  {name}", flush=True)
+-- 
+2.39.5
+
+
+From de27bd732184166bafda236648fc4146e1408d93 Mon Sep 17 00:00:00 2001
+From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:11:07 +0000
+Subject: [PATCH 20/20] test: redirect config in planner-gateway tests; strip
+ round-38 diagnostics
+
+CI (via a temporary sitecustomize shim, now removed) named
+test_planner_gateway as the remaining stray-config writer: gateway
+executions note tool usage, persisting through config_manager into
+the real config/api_keys.json. setUpModule now redirects
+CONFIG_DIR/CONFIG_FILE at a temp folder for the module and drains
+the usage queue before restoring.
+
+Strips all round-38 diagnostic instrumentation (shard failure
+reporter, sitecustomize shim, verify.py annotations); scripts/
+verify.py and scripts/run_test_shard.py are byte-identical to main
+again. MAP regenerated.
+---
+ docs/MAP.md                   | 16 ++++-----
+ scripts/run_test_shard.py     | 33 +-----------------
+ scripts/verify.py             |  9 +----
+ sitecustomize.py              | 65 -----------------------------------
+ tests/test_planner_gateway.py | 25 ++++++++++++++
+ 5 files changed, 35 insertions(+), 113 deletions(-)
+ delete mode 100644 sitecustomize.py
+
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 0dbcbe1..283be99 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -97,7 +97,7 @@ edit the module docstring instead and run it again.
+ | `tool_catalog.py` | 268 | core/tool_catalog.py — Ultron's knowledge of its own hands. | test_capability_contract, test_capability_guide, test_health_center, test_suite_safety |
+ | `tool_gateway.py` | 294 | Unified capability gateway and execution contracts for ULTRON. | test_architecture_boundaries, test_gate_auth_context, test_planner_gateway, test_tool_gateway |
+ | `tool_prompt.py` | 120 | How a tool is described to the model — and what makes it ever get called. | test_triggers |
+-| `tool_usage.py` | 245 | Which tools are actually called — the other half of a trigger. | test_bugfix_pass, test_config_safety, test_decision_layers, test_metacog_service, test_tool_gateway, test_tool_usage_loop, test_triggers |
++| `tool_usage.py` | 245 | Which tools are actually called — the other half of a trigger. | test_bugfix_pass, test_config_safety, test_decision_layers, test_metacog_service, test_planner_gateway, test_tool_gateway, test_tool_usage_loop, test_triggers |
+ | `trie.py` | 140 | core/trie.py — a prefix tree for "what could they be about to say?". | test_suite_algorithms |
+ | `tts.py` | 478 | Text-to-Speech engines for MARK XL. | test_api_key_detect, test_local_fallback, test_piper_download, test_proof_gate, test_tts_fallback, test_voice_turn_wiring, test_voice_turns |
+ | `ui_action.py` | 426 | core/ui_action.py — acting on a ref, and knowing when not to. | test_ui_action, test_ui_atspi, test_ui_ladder |
+@@ -153,7 +153,7 @@ edit the module docstring instead and run it again.
+ | `self_healing.py` | 531 | Bounded, evidence-driven repair orchestration and explicit provider escalation. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `selfupdate.py` | 250 | custom_jarvis/selfupdate.py — update from GitHub without losing the session. | test_shipping |
+ | `service.py` | 816 | MARK-hosted service: deterministic skills and evidence-scoped repair. | test_autonomy_upgrades, test_decision_layers, test_gemini_api_version, test_hud_fixes, test_mark_integration, test_metacog_service, test_planner_gateway, test_schedule_packs, test_shipping, test_suite_assistant |
+-| `settings.py` | 17 | Isolated deterministic-engine defaults; MARK owns all provider configuration. | test_collect_install, test_config_safety, test_curriculum, test_decision_layers, test_file_controller_hardening, test_fuzzy, test_local_fallback, test_metacog_service, test_migrate_legacy, test_mute_state, test_persona_switch_settings, test_providers_panel_reports, test_providers_panel_threads, test_repair_judgment, test_routing_runtime, test_runtime_files_ignored, test_tool_usage_loop, test_triggers, test_ui_settings_writes, test_upstream_sync, test_verify_script |
++| `settings.py` | 17 | Isolated deterministic-engine defaults; MARK owns all provider configuration. | test_collect_install, test_config_safety, test_curriculum, test_decision_layers, test_file_controller_hardening, test_fuzzy, test_local_fallback, test_metacog_service, test_migrate_legacy, test_mute_state, test_persona_switch_settings, test_planner_gateway, test_providers_panel_reports, test_providers_panel_threads, test_repair_judgment, test_routing_runtime, test_runtime_files_ignored, test_tool_usage_loop, test_triggers, test_ui_settings_writes, test_upstream_sync, test_verify_script |
+ | `ship.py` | 432 | custom_jarvis/ship.py — sending the work to GitHub without sending a secret. | test_api_key_detect, test_installer, test_readme, test_runtime_files_ignored, test_shipping |
+ | `ship_tools.py` | 146 | custom_jarvis/ship_tools.py — the four handles for shipping and updating. | test_shipping |
+ | `shortlist.py` | 132 | BM25 ranking: pick the few stored rules that match what was just said. | test_decision_layers |
+@@ -245,10 +245,10 @@ edit the module docstring instead and run it again.
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+-| `config_manager.py` | 1,070 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_decision_layers, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_metacog_service, test_native_watch, test_persona_switch_settings, test_philosophy, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
++| `config_manager.py` | 1,070 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_decision_layers, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_metacog_service, test_native_watch, test_persona_switch_settings, test_philosophy, test_planner_gateway, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
+ | `memory_manager.py` | 802 | The long-term memory: what the user has asked Ultron to remember. | test_atomic_file, test_edge_cases, test_memory_changes, test_memory_safety, test_proof_gate, test_runtime_files_ignored, test_session_memory_search, test_suite_assistant, test_suite_safety, test_unified_undo, test_verify_script |
+ 
+-## `scripts/` — 34 modules, 11,733 lines
++## `scripts/` — 34 modules, 11,702 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -275,10 +275,10 @@ edit the module docstring instead and run it again.
+ | `pr_readiness.py` | 256 | Audit one PR's promotion readiness; never merge or guess. | test_pr_readiness |
+ | `proof_gate.py` | 3,038 | PROOF GATE — does the claim hold, end to end, on this machine? | test_ast_guardian_bypasses, test_background_loops, test_glossary, test_proof_gate, test_self_change, test_suite_safety, test_tool_usage_loop, test_ui_bridge, test_workflow_hygiene |
+ | `restart_handoff.py` | 192 | scripts/restart_handoff.py — the detached launcher behind an update restart. | test_bugfix_pass, test_updater |
+-| `run_test_shard.py` | 110 | Run one deterministic, module-isolated shard of the unittest suite. | test_test_sharding |
++| `run_test_shard.py` | 79 | Run one deterministic, module-isolated shard of the unittest suite. | test_test_sharding |
+ | `stress_custom.py` | 200 | Reproducible local repair stress checks; no real model/provider calls. | — |
+ | `upstream_sync.py` | 982 | Compare upstream Mark with Ultron and say, in plain words, what moved and what needs a decision. | test_glossary, test_upstream_sync |
+-| `verify.py` | 237 | Offline migration verification; never starts a voice session or contacts a provider. | test_boot_guard, test_browser_artifact, test_decision_layers, test_dependency_policy, test_health_center, test_ledger_selfcheck, test_local_ocr, test_mental, test_metacog, test_metacog_service, test_schedule_packs, test_self_change, test_shipping, test_suite_algorithms, test_suite_safety, test_verify_script, test_web_platforms, test_workflow_hygiene |
++| `verify.py` | 237 | Offline migration verification; never starts a voice session or contacts a provider. | test_boot_guard, test_browser_artifact, test_decision_layers, test_dependency_policy, test_health_center, test_ledger_selfcheck, test_local_ocr, test_mental, test_metacog, test_metacog_service, test_planner_gateway, test_schedule_packs, test_self_change, test_shipping, test_suite_algorithms, test_suite_safety, test_verify_script, test_web_platforms, test_workflow_hygiene |
+ | `verify_all.py` | 135 | Every capability check, one table, one verdict. | test_suite_algorithms, test_suite_safety |
+ | `verify_atspi.py` | 66 | Read-only diagnostic for ULTRON's optional native Linux AT-SPI bridge. | test_verify_atspi |
+ | `verify_audio.py` | 140 | Microphone and speaker, driven the way the app drives them. | test_suite_algorithms |
+@@ -287,7 +287,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 185 modules, 45,688 lines
++## `tests/` — 185 modules, 45,713 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -400,7 +400,7 @@ edit the module docstring instead and run it again.
+ | `test_plan_state.py` | 260 | A plan must survive a restart. These tests kill the process and start it again. | — |
+ | `test_planner_contract_enforcement.py` | 86 | Issue #162: the planner loop enforces the capability contract. | — |
+ | `test_planner_dag.py` | 153 | Issues #163/#167: the planner runs task DAGs and credits verified routes. | — |
+-| `test_planner_gateway.py` | 137 | Issue #162: planner execution can route through core.tool_gateway. | — |
++| `test_planner_gateway.py` | 162 | Issue #162: planner execution can route through core.tool_gateway. | — |
+ | `test_plugins_bundle.py` | 262 | Tests for the twelve shipped plugins, run through the real plugin loader. | — |
+ | `test_policy.py` | 313 | Offline tests for risk-tiered consent (core/policy.py + core/custom_gate.py). | — |
+ | `test_policy_coverage.py` | 98 | Tripwires for known core/policy.py table drift (issues #176, #180). | test_policy |
+diff --git a/scripts/run_test_shard.py b/scripts/run_test_shard.py
+index ff4f490..e8db733 100644
+--- a/scripts/run_test_shard.py
++++ b/scripts/run_test_shard.py
+@@ -71,40 +71,9 @@ def main(argv=None) -> int:
+         f"{selected}/{total} tests across {module_count} modules",
+         flush=True,
+     )
+-    result = _DiagRunner(verbosity=args.verbosity).run(suite)
++    result = unittest.TextTestRunner(verbosity=args.verbosity).run(suite)
+     return 0 if result.wasSuccessful() else 1
+ 
+ 
+-class _DiagResult(unittest.TextTestResult):
+-    """TEMP diagnostic (round-38 Windows hunt): report failures as they happen.
+-
+-    Job logs are unreachable from the sandbox that reads them, and end-of-run
+-    summaries are crowded out of the annotation list. An immediate
+-    ``::error::`` line per failure survives as a check annotation naming the
+-    test. Remove with the diagnostic commit that follows the diagnosis.
+-    """
+-
+-    def _report(self, test, err):
+-        first = ""
+-        for line in str(err[1]).splitlines():
+-            if line.strip():
+-                first = line.strip()
+-                break
+-        label = f"{type(err[1]).__name__}: {first}" if first else type(err[1]).__name__
+-        print(f"::error::DIAG38 {test.id()}: {label[:300]}", flush=True)
+-
+-    def addFailure(self, test, err):
+-        self._report(test, err)
+-        super().addFailure(test, err)
+-
+-    def addError(self, test, err):
+-        self._report(test, err)
+-        super().addError(test, err)
+-
+-
+-class _DiagRunner(unittest.TextTestRunner):
+-    resultclass = _DiagResult
+-
+-
+ if __name__ == "__main__":
+     raise SystemExit(main())
+diff --git a/scripts/verify.py b/scripts/verify.py
+index c4f73b0..27d0041 100644
+--- a/scripts/verify.py
++++ b/scripts/verify.py
+@@ -62,12 +62,7 @@ def step_environment() -> dict:
+     the same step three times. `PYTHONFAULTHANDLER` makes Python print where the crash happened, and
+     `PYTHONUNBUFFERED` makes the output stop where the crash did.
+     """
+-    # TEMP diagnostic (round-38 stray hunt): PYTHONPATH=ROOT so the root
+-    # sitecustomize.py shim loads in every child even under safe-path defaults.
+-    pythonpath = str(ROOT) + (os.pathsep + os.environ["PYTHONPATH"]
+-                              if os.environ.get("PYTHONPATH") else "")
+-    return dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONFAULTHANDLER="1",
+-                PYTHONUNBUFFERED="1", PYTHONPATH=pythonpath)
++    return dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONFAULTHANDLER="1", PYTHONUNBUFFERED="1")
+ 
+ 
+ def _run_regression_suite(shards: int, environment: dict) -> int:
+@@ -220,8 +215,6 @@ def main(argv=None):
+             return result.returncode
+     stray_after = set(_stray_host_files()) - stray_before
+     if stray_after:
+-        # TEMP diagnostic (round-38 stray hunt): name the files as an annotation.
+-        print(f"::error::DIAG38 STRAY-CREATED {sorted(stray_after)}", flush=True)
+         print("\nFAILED: the suite left files in the project it must not touch:", flush=True)
+         for name in sorted(stray_after):
+             print(f"  {name}", flush=True)
+diff --git a/sitecustomize.py b/sitecustomize.py
+deleted file mode 100644
+index 07184ab..0000000
+--- a/sitecustomize.py
++++ /dev/null
+@@ -1,65 +0,0 @@
+-"""TEMP diagnostic (round-38 Linux stray-config hunt). DO NOT SHIP.
+-
+-Imported by every Python process started in the repo root. Wraps the two
+-choke points that write config/api_keys.json — tool_usage's queue enqueue
+-(caller thread = the test that executed a tool) and config_manager's
+-_write_config (any settings save) — and annotates ``::error::`` the first
+-time each distinct stack writes while the REAL config path is live, so CI
+-check annotations name the stray writer. Remove after diagnosis.
+-"""
+-
+-import sys
+-import traceback
+-from pathlib import Path
+-
+-try:
+-    _ROOT = Path(__file__).resolve().parent
+-    if str(_ROOT) not in sys.path:
+-        sys.path.insert(0, str(_ROOT))
+-    from memory import config_manager as _cm
+-    from core import tool_usage as _tu
+-
+-    _REAL = (_ROOT / "config" / "api_keys.json").resolve()
+-    _SEEN = set()
+-
+-    def _is_real_path():
+-        try:
+-            return Path(_cm.CONFIG_FILE).resolve() == _REAL
+-        except Exception:
+-            return False
+-
+-    def _stack():
+-        frames = []
+-        for frame in traceback.extract_stack(limit=18):
+-            name = Path(frame.filename).name
+-            if name.startswith("test_") or name in ("ui.py", "main.py"):
+-                frames.append(f"{name}:{frame.lineno}:{frame.name}")
+-        return " <- ".join(frames[-5:])
+-
+-    def _report(kind, label):
+-        if not _is_real_path():
+-            return
+-        stack = _stack()
+-        key = (kind, stack)
+-        if key in _SEEN:
+-            return
+-        _SEEN.add(key)
+-        print(f"::error::DIAG38 {kind} {label} stack={stack[:280]}", flush=True)
+-
+-    _orig_enqueue = _tu._WRITER.enqueue
+-
+-    def _enqueue(name, when):
+-        _report("NOTE", repr(name))
+-        return _orig_enqueue(name, when)
+-
+-    _tu._WRITER.enqueue = _enqueue
+-
+-    _orig_write = _cm._write_config
+-
+-    def _write(data):
+-        _report("WRITE", "")
+-        return _orig_write(data)
+-
+-    _cm._write_config = _write
+-except Exception:
+-    pass  # a diagnostic must never break the run it observes
+diff --git a/tests/test_planner_gateway.py b/tests/test_planner_gateway.py
+index cb33136..2c88766 100644
+--- a/tests/test_planner_gateway.py
++++ b/tests/test_planner_gateway.py
+@@ -45,6 +45,31 @@ def _registry(calls):
+     return registry
+ 
+ 
++def setUpModule():
++    # Executing tools through the gateway notes their usage, which persists
++    # through config_manager into the owner's config/api_keys.json. Redirect
++    # it at a temp folder for this module (scripts/verify.py stray check),
++    # and drain the usage queue in tearDownModule while still redirected.
++    global _CONFIG_TEMP, _CONFIG_PATCHERS
++    from memory import config_manager as settings
++    _CONFIG_TEMP = tempfile.TemporaryDirectory()
++    folder = Path(_CONFIG_TEMP.name)
++    _CONFIG_PATCHERS = []
++    for attr, value in (("CONFIG_DIR", folder),
++                        ("CONFIG_FILE", folder / "api_keys.json")):
++        patcher = patch.object(settings, attr, value)
++        patcher.start()
++        _CONFIG_PATCHERS.append(patcher)
++
++
++def tearDownModule():
++    from core import tool_usage
++    tool_usage.settle(2.0)
++    for patcher in reversed(_CONFIG_PATCHERS):
++        patcher.stop()
++    _CONFIG_TEMP.cleanup()
++
++
+ class GatewayPlannerToolsTests(unittest.TestCase):
+     def setUp(self):
+         self.calls = []
 -- 
 2.39.5
 
