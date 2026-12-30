@@ -1,9 +1,9 @@
 From 2d349cf68c07e4ea6f439d193b69325ceea520ab Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:32:42 +0000
-Subject: [PATCH] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#165),=20?=
- =?UTF-8?q?route=20scorecard=20(#167),=20opportunity=20dedupe=20core=20(#1?=
- =?UTF-8?q?72)=20=E2=80=94=20first=20slices?=
+Subject: [PATCH 1/2] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#165)?=
+ =?UTF-8?q?,=20route=20scorecard=20(#167),=20opportunity=20dedupe=20core?=
+ =?UTF-8?q?=20(#172)=20=E2=80=94=20first=20slices?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -886,6 +886,71 @@ index 0000000..8678598
 +
 +if __name__ == "__main__":
 +    unittest.main()
+-- 
+2.39.5
+
+
+From 0fccc3ec944e0c84ced520748949856774bfd41c Mon Sep 17 00:00:00 2001
+From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:48:22 +0000
+Subject: [PATCH 2/2] diag(temp): sandbox verdicts as annotations (round-33
+ Windows hunt)
+
+---
+ docs/MAP.md                     | 4 ++--
+ tests/test_sandbox_hardening.py | 3 +++
+ 2 files changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 1e5916f..fcc02d2 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -273,7 +273,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 165 modules, 43,305 lines
++## `tests/` — 165 modules, 43,308 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -394,7 +394,7 @@ edit the module docstring instead and run it again.
+ | `test_routing_runtime.py` | 609 | Tests for provider routing at run time. | — |
+ | `test_runtime_files_ignored.py` | 213 | Every file the app can leave in the project folder is ignored by git, or this fails. | — |
+ | `test_sandbox.py` | 28 | Tests for core/sandbox.py — Windows Job Objects and POSIX rlimit containment. | — |
+-| `test_sandbox_hardening.py` | 96 | Issue #165 first slice: the sandbox enforces what it claims. | — |
++| `test_sandbox_hardening.py` | 99 | Issue #165 first slice: the sandbox enforces what it claims. | — |
+ | `test_schedule_packs.py` | 354 | tests/test_schedule_packs.py — the queue, the packs, and the GitHub reminders. | test_schedule_packs |
+ | `test_scroll_units.py` | 92 | `actions/computer_control.py` `_scroll`: "scroll down 3" is three wheel notches on every system. | — |
+ | `test_secret_store.py` | 41 | Tests for core/secret_store.py — reversible Windows DPAPI secret protection. | — |
+diff --git a/tests/test_sandbox_hardening.py b/tests/test_sandbox_hardening.py
+index 8678598..c14353a 100644
+--- a/tests/test_sandbox_hardening.py
++++ b/tests/test_sandbox_hardening.py
+@@ -32,6 +32,7 @@ class SandboxHardeningTests(unittest.TestCase):
+         with mock.patch.dict(os.environ, {SECRET: "hunter2"}):
+             res = sandbox.run_sandboxed([sys.executable, "-c", code],
+                                         timeout_s=10.0)
++        print(f"::error::DIAG33 env-default rc={res.returncode} out={res.stdout.strip()[:60]!r} err={res.stderr.strip()[-160:]!r}")
+         self.assertEqual(res.returncode, 0, res.stderr)
+         self.assertEqual(res.stdout.strip(), "ABSENT")
+ 
+@@ -40,6 +41,7 @@ class SandboxHardeningTests(unittest.TestCase):
+         res = sandbox.run_sandboxed(
+             [sys.executable, "-c", code], timeout_s=10.0,
+             env={**sandbox.scrubbed_env(), SECRET: "given"})
++        print(f"::error::DIAG33 env-explicit rc={res.returncode} out={res.stdout.strip()[:60]!r} err={res.stderr.strip()[-160:]!r}")
+         self.assertEqual(res.returncode, 0, res.stderr)
+         self.assertEqual(res.stdout.strip(), "given")
+ 
+@@ -56,6 +58,7 @@ class SandboxHardeningTests(unittest.TestCase):
+         def boom(self, proc):
+             raise OSError(5, "AssignProcessToJobObject failed")
+ 
++        print(f"::error::DIAG33 scrubkeys={sorted(sandbox.scrubbed_env())[:14]}")
+         with mock.patch.object(sandbox.JobSandbox, "assign", boom):
+             with self.assertRaises(OSError):
+                 sandbox.run_sandboxed(
 -- 
 2.39.5
 
