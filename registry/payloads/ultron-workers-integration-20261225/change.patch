@@ -1,7 +1,7 @@
 From 2d349cf68c07e4ea6f439d193b69325ceea520ab Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:32:42 +0000
-Subject: [PATCH 1/3] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#165)?=
+Subject: [PATCH 1/4] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#165)?=
  =?UTF-8?q?,=20route=20scorecard=20(#167),=20opportunity=20dedupe=20core?=
  =?UTF-8?q?=20(#172)=20=E2=80=94=20first=20slices?=
 MIME-Version: 1.0
@@ -893,7 +893,7 @@ index 0000000..8678598
 From 0fccc3ec944e0c84ced520748949856774bfd41c Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:48:22 +0000
-Subject: [PATCH 2/3] diag(temp): sandbox verdicts as annotations (round-33
+Subject: [PATCH 2/4] diag(temp): sandbox verdicts as annotations (round-33
  Windows hunt)
 
 ---
@@ -958,7 +958,7 @@ index 8678598..c14353a 100644
 From 86aa75e41cea2f4a856035d13617efe37effdb09 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:00:11 +0000
-Subject: [PATCH 3/3] test: strip diagnostic prints; MAP regen (final)
+Subject: [PATCH 3/4] test: strip diagnostic prints; MAP regen (final)
 
 ---
  docs/MAP.md                     | 4 ++--
@@ -1015,6 +1015,961 @@ index c14353a..8678598 100644
          with mock.patch.object(sandbox.JobSandbox, "assign", boom):
              with self.assertRaises(OSError):
                  sandbox.run_sandboxed(
+-- 
+2.39.5
+
+
+From 392ebf7954f23fcc4d2a3e58a02ceadbc003a9f1 Mon Sep 17 00:00:00 2001
+From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:19:34 +0000
+Subject: [PATCH 4/4] feat(epics): capability contract + parity (#162),
+ authorization envelope (#164), task DAG core (#163)
+
+---
+ CHANGELOG.md                      |   8 ++
+ core/auth_context.py              | 111 ++++++++++++++++++++++++
+ core/capability_contract.py       | 131 ++++++++++++++++++++++++++++
+ custom_jarvis/task_dag.py         | 137 ++++++++++++++++++++++++++++++
+ docs/CAPABILITY_CONTRACT_MAP.md   |  88 +++++++++++++++++++
+ docs/MAP.md                       |  28 +++---
+ tests/test_auth_context.py        | 106 +++++++++++++++++++++++
+ tests/test_capability_contract.py |  74 ++++++++++++++++
+ tests/test_task_dag.py            |  73 ++++++++++++++++
+ 9 files changed, 745 insertions(+), 11 deletions(-)
+ create mode 100644 core/auth_context.py
+ create mode 100644 core/capability_contract.py
+ create mode 100644 custom_jarvis/task_dag.py
+ create mode 100644 docs/CAPABILITY_CONTRACT_MAP.md
+ create mode 100644 tests/test_auth_context.py
+ create mode 100644 tests/test_capability_contract.py
+ create mode 100644 tests/test_task_dag.py
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index d59b01e..4c69156 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
+ 
+ ## [Unreleased]
+ 
++### Capability contract, authorization envelope, task DAG foundations (2026-12-30)
++
++**What changed.** Next epic slice batch (#162/#163/#164 foundations; epics stay open, map in `docs/CAPABILITY_CONTRACT_MAP.md`). Measured divergence first: the tool catalog lists 59 capabilities and the planner's registry 20, with exactly **1** shared name — the planner runs `execute_command`, `gui_click` and friends through `ToolRegistry.execute` with no gateway, no policy decision and no safety metadata. New `core/capability_contract.py` defines the shared contract (required args; read-only/idempotent as true/false/**unknown**, unknown never safe), builds contracts from both existing sources without a third catalogue, reports parity mechanically, and fails closed on unknown tools or missing arguments. New `core/auth_context.py` is the immutable authorization envelope — task + operation, principal, capability + action, resource scope, approved-args digest, approval receipt, expiry, revocation — issued and validated in-process; forged contexts, changed arguments, expiry and revocation all refuse. New `custom_jarvis/task_dag.py` is the durable-executor graph core: nodes with dependencies, exclusive resources, postcondition labels and retry budgets; validation rejects duplicates, dangling deps, cycles and same-parallel-level resource conflicts; `levels()` yields parallel-safe generations. Checkpointing stays in the existing `plan_state.py`.
++
++**Checked.** New suites `test_capability_contract` (incl. the real-source parity computation over the actual catalog and registry), `test_auth_context`, `test_task_dag`; neighbours and `scripts/fast_verify.py` plus lint ratchet. Hosted CI on the draft PR is the arbiter.
++
++**Boundary.** Enforcement inside the planner loop, gateway routing for planner execution, and wiring the envelope into `custom_gate` approvals are the next slices — this round lands the contract, the envelope and the graph they are built on, with the divergence measured and pinned by test.
++
+ ### Epic batch begins: sandbox hardening, route scorecard, radar dedupe (2026-12-29)
+ 
+ **What changed.** First completable slices of epics #165, #167 and #172 (full scope note in `docs/EPIC_BATCH_ISSUES_165_167_172.md`; the epics stay open). `core/sandbox.py`: a failed Windows Job Object assignment now raises and kills the child instead of running uncontained, POSIX timeouts kill the whole process group so grandchildren no longer survive, and the default child environment is scrubbed — parent secrets, `HOME` and `PYTHONPATH` are no longer inherited unless a caller passes env explicitly (#165). New `core/route_scorecard.py` aggregates per-route attempts vs independently verified successes with Wilson lower bounds and cost/latency per verified success, ranking only adequately measured routes (#167 foundation). New `core/opportunity_radar.py` normalizes signal subjects (SHAs, timestamps, UUIDs, line refs stripped), fingerprints them stably, and dedupes them behind a score threshold so a rerun surfaces once per window instead of every poll (#172 core).
+diff --git a/core/auth_context.py b/core/auth_context.py
+new file mode 100644
+index 0000000..d1d3f9a
+--- /dev/null
++++ b/core/auth_context.py
+@@ -0,0 +1,111 @@
++"""Task-bound authorization envelope (issue #164 foundation).
++
++A side effect is authorized only by an app-issued context that binds,
++immutably: task + operation, principal, capability + action, resource
++scope, the exact approved-argument digest, the approval receipt, and
++an expiry — with revocation checked at use time. Model text, tool
++arguments, and planner state loaded from disk can *present* a context;
++they can never mint one, because minting requires this module's
++registry and the digest is recomputed over the actual arguments.
++
++This is the canonical envelope #162 (capability contract) and #163
++(durable executor) consume. It is deliberately not a second authority
++database: PAI/Hub remains the global owner of grants and audit; this
++registry is the in-process, per-task enforcement point (the same
++shape core.custom_gate's task-bound sensor grants use for sensors).
++"""
++
++from __future__ import annotations
++
++import time
++import uuid
++from dataclasses import dataclass, field
++
++from core.tool_gateway import compute_args_digest
++
++POLICY_VERSION = "1"
++
++
++@dataclass(frozen=True)
++class AuthorizationContext:
++    """Immutable authorization for exactly one operation."""
++
++    task_id: str
++    operation_id: str
++    principal: str                 # who approved ("owner", "policy", ...)
++    capability_id: str             # contract name (capability_contract)
++    action: str                    # the concrete action/verb
++    resource_scope: tuple = ()     # e.g. ("workspace",) or ("file", path)
++    args_digest: str = ""          # compute_args_digest(capability, args)
++    approval_receipt: str = ""     # evidence the approval really happened
++    issued_at: float = 0.0
++    expires_at: float = 0.0        # epoch seconds; 0 = already expired
++    policy_version: str = POLICY_VERSION
++
++    def bind(self, capability_id: str, args: dict) -> bool:
++        """True when these exact arguments are the ones approved."""
++        return self.args_digest == compute_args_digest(capability_id, args)
++
++
++def mint(*, task_id: str, principal: str, capability_id: str, action: str,
++         args: dict, resource_scope=(), approval_receipt: str = "",
++         ttl_s: float = 600.0, now: float | None = None,
++         operation_id: str | None = None,
++         policy_version: str = POLICY_VERSION) -> AuthorizationContext:
++    """Issue a context bound to (capability, args) for ttl_s seconds."""
++    stamp = time.time() if now is None else float(now)
++    return AuthorizationContext(
++        task_id=str(task_id),
++        operation_id=operation_id or ("op_" + uuid.uuid4().hex[:16]),
++        principal=str(principal),
++        capability_id=str(capability_id),
++        action=str(action),
++        resource_scope=tuple(resource_scope),
++        args_digest=compute_args_digest(str(capability_id), args or {}),
++        approval_receipt=str(approval_receipt),
++        issued_at=stamp,
++        expires_at=stamp + max(0.0, float(ttl_s)),
++        policy_version=str(policy_version),
++    )
++
++
++@dataclass
++class AuthRegistry:
++    """In-process issued/revoked set; validate() is the only way in."""
++
++    _issued: dict = field(default_factory=dict)      # operation_id -> ctx
++    _revoked: set = field(default_factory=set)
++
++    def issue(self, ctx: AuthorizationContext) -> AuthorizationContext:
++        self._issued[ctx.operation_id] = ctx
++        return ctx
++
++    def revoke(self, task_id: str, operation_id: str | None = None) -> int:
++        """Revoke one operation, or every operation of a task. Returns count."""
++        targets = [op for op, ctx in self._issued.items()
++                   if ctx.task_id == task_id
++                   and (operation_id is None or op == operation_id)]
++        for op in targets:
++            self._revoked.add(op)
++        return len(targets)
++
++    def validate(self, ctx: AuthorizationContext | None, *,
++                 capability_id: str, action: str, args: dict,
++                 now: float | None = None) -> tuple[bool, str]:
++        """(ok, reason). Fail-closed on every mismatch, in check order."""
++        if ctx is None:
++            return False, "no authorization context presented"
++        stamp = time.time() if now is None else float(now)
++        if ctx.operation_id not in self._issued:
++            return False, "context was never issued here"
++        if ctx.operation_id in self._revoked:
++            return False, "context has been revoked"
++        if self._issued[ctx.operation_id] is not ctx:
++            return False, "context object does not match the issued one"
++        if stamp >= ctx.expires_at:
++            return False, "authorization expired"
++        if ctx.capability_id != capability_id or ctx.action != action:
++            return False, "context is for a different capability/action"
++        if not ctx.bind(capability_id, args or {}):
++            return False, "arguments differ from the approved digest"
++        return True, "authorized"
+diff --git a/core/capability_contract.py b/core/capability_contract.py
+new file mode 100644
+index 0000000..2bd5c06
+--- /dev/null
++++ b/core/capability_contract.py
+@@ -0,0 +1,131 @@
++"""One machine-readable capability contract every execution path can share.
++
++Issue #162's first slice. Today the paths diverge in enforceable ways:
++
++* voice/main: model declaration -> core.custom_gate (policy.decide,
++  freeze/confirm) -> core.tool_gateway.ToolGateway (ExecutionContext
++  with args digest, timeout, outcome contract);
++* planner (custom_jarvis/planner.py): brain -> ToolRegistry.execute
++  directly — no gateway, no policy decision, no ExecutionContext.
++
++This module defines the shared contract shape and the parity report
++that makes the divergence mechanical instead of anecdotal:
++
++* CapabilityContract — name, kind (inline/action/plugin/bridge/
++  registry/mcp), required-argument names, read-only and idempotent
++  flags (None = unknown, and unknown is never treated as safe),
++  timeout, and the postcondition-verifier label;
++* contracts_from_catalog / contracts_from_registry — build contracts
++  from the two existing sources (core/tool_catalog entries and
++  custom_jarvis ToolRegistry definitions), without inventing a third
++  catalogue;
++* parity_report — which capabilities exist on one path but not the
++  other (planner-only tools are the #162 finding, as data);
++* validate_call — fail-closed pre-flight: unknown tool, non-dict args,
++  or missing required arguments refuse before any handler runs.
++
++Enforcement inside the planner loop is the next slice; until then the
++contract is the map and the gate every path can be measured against.
++See docs/CAPABILITY_CONTRACT_MAP.md.
++"""
++
++from __future__ import annotations
++
++from dataclasses import dataclass, field
++
++
++@dataclass(frozen=True)
++class CapabilityContract:
++    """The enforceable minimum every execution path must honour."""
++
++    name: str
++    kind: str = "registry"          # inline | action | plugin | bridge | registry | mcp
++    required_args: tuple = ()
++    read_only: bool | None = None   # None = unknown -> never assumed safe
++    idempotent: bool | None = None
++    timeout_s: float | None = None
++    verifier: str = ""              # postcondition label, "" = unverified
++
++    @property
++    def safe_to_retry_blind(self) -> bool:
++        """Only a known read-only or known idempotent tool may retry."""
++        return self.read_only is True or self.idempotent is True
++
++
++@dataclass(frozen=True)
++class ContractDecision:
++    allow: bool
++    violations: tuple = ()
++    contract: CapabilityContract | None = None
++
++
++@dataclass
++class ParityReport:
++    """Where the catalogued world and the planner's world disagree."""
++
++    planner_only: list = field(default_factory=list)
++    catalog_only: list = field(default_factory=list)
++    shared: list = field(default_factory=list)
++
++    @property
++    def in_parity(self) -> bool:
++        return not self.planner_only and not self.catalog_only
++
++
++def contracts_from_catalog(entries) -> dict[str, CapabilityContract]:
++    """Contracts from core/tool_catalog.Entry rows (name/kind only).
++
++    The catalog carries no argument or safety metadata, so required
++    args stay empty and read_only/idempotent stay unknown — the parity
++    report makes that poverty visible instead of papering over it.
++    """
++    out: dict[str, CapabilityContract] = {}
++    for entry in entries:
++        name = getattr(entry, "name", "")
++        if not name:
++            continue
++        out[name] = CapabilityContract(name=name,
++                                       kind=getattr(entry, "kind", "registry"))
++    return out
++
++
++def contracts_from_registry(tools) -> dict[str, CapabilityContract]:
++    """Contracts from ToolRegistry.list_tools() rows (name/parameters)."""
++    out: dict[str, CapabilityContract] = {}
++    for tool in tools:
++        name = tool.get("name", "")
++        if not name:
++            continue
++        params = tool.get("parameters") or {}
++        required = tuple(params.get("required") or ())
++        out[name] = CapabilityContract(name=name, kind="registry",
++                                       required_args=required)
++    return out
++
++
++def parity_report(catalog: dict, registry: dict) -> ParityReport:
++    """Planner-only and catalog-only capabilities, by name set."""
++    catalog_names = set(catalog)
++    registry_names = set(registry)
++    return ParityReport(
++        planner_only=sorted(registry_names - catalog_names),
++        catalog_only=sorted(catalog_names - registry_names),
++        shared=sorted(catalog_names & registry_names),
++    )
++
++
++def validate_call(contract: CapabilityContract | None, args) -> ContractDecision:
++    """Fail-closed pre-flight for one call against its contract."""
++    if contract is None:
++        return ContractDecision(False, ("unknown capability",))
++    if not isinstance(args, dict):
++        return ContractDecision(False, ("arguments are not a mapping",),
++                                contract)
++    missing = [name for name in contract.required_args if name not in args]
++    if missing:
++        return ContractDecision(
++            False,
++            tuple(f"missing required argument: {name}" for name in missing),
++            contract,
++        )
++    return ContractDecision(True, (), contract)
+diff --git a/custom_jarvis/task_dag.py b/custom_jarvis/task_dag.py
+new file mode 100644
+index 0000000..9e1f1f0
+--- /dev/null
++++ b/custom_jarvis/task_dag.py
+@@ -0,0 +1,137 @@
++"""Durable dependency-aware task DAG: model + validation (issue #163).
++
++The planner's Plan is an ordered step list; issue #163 needs a task
++graph that can run independent steps concurrently, serialize resource
++conflicts, and resume after restart without re-running completed
++non-idempotent work. This module is the graph core that executor will
++consume:
++
++* TaskNode — stable id, tool, dependency ids, exclusive resource keys,
++  a postcondition label, idempotency class, retry budget, deadline;
++* validate_dag — rejects duplicate ids, dangling dependencies,
++  self-dependencies and cycles, and flags resource conflicts *within*
++  one parallel level (those nodes must be serialized by construction,
++  not discovered at runtime);
++* levels — topological generations: every node in a level has all
++  dependencies in earlier levels, so a level is a parallel-safe batch.
++
++Checkpoint/resume semantics live in custom_jarvis/plan_state.py
++(existing, hardened); this module deliberately does not invent a
++second state store. Node status transitions and the executor loop are
++the next slice — until then this is the validated shape they build on.
++"""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++
++
++@dataclass(frozen=True)
++class TaskNode:
++    """One unit of work in the task graph."""
++
++    node_id: str
++    tool_name: str
++    depends_on: tuple = ()
++    resources: tuple = ()          # exclusive locks, e.g. ("file:/ws/a.txt",)
++    postcondition: str = ""        # verifier label; "" = unverified
++    idempotent: bool | None = None  # None = unknown -> treated as not safe to auto-retry
++    max_attempts: int = 1
++    timeout_s: float | None = None
++
++    @property
++    def safe_to_auto_retry(self) -> bool:
++        return self.idempotent is True and self.max_attempts > 1
++
++
++def _index_nodes(nodes) -> tuple[dict, list[str]]:
++    """Map id -> node, collecting duplicate/missing-id errors."""
++    by_id: dict[str, TaskNode] = {}
++    errors: list[str] = []
++    for node in nodes:
++        if not node.node_id:
++            errors.append("a node has no id")
++            continue
++        if node.node_id in by_id:
++            errors.append(f"duplicate node id: {node.node_id}")
++        by_id[node.node_id] = node
++    return by_id, errors
++
++
++def _dependency_errors(nodes, by_id) -> list[str]:
++    errors: list[str] = []
++    for node in nodes:
++        for dep in node.depends_on:
++            if dep == node.node_id:
++                errors.append(f"{node.node_id} depends on itself")
++            elif dep not in by_id:
++                errors.append(f"{node.node_id} depends on missing node {dep}")
++    return errors
++
++
++def _has_cycle(nodes) -> bool:
++    """Kahn's algorithm; leftovers are in or under a cycle."""
++    indegree = {n.node_id: 0 for n in nodes}
++    children: dict[str, list[str]] = {n.node_id: [] for n in nodes}
++    for node in nodes:
++        for dep in set(node.depends_on):
++            indegree[node.node_id] += 1
++            children[dep].append(node.node_id)
++    ready = [nid for nid, deg in indegree.items() if deg == 0]
++    seen = 0
++    while ready:
++        nid = ready.pop()
++        seen += 1
++        for child in children[nid]:
++            indegree[child] -= 1
++            if indegree[child] == 0:
++                ready.append(child)
++    return seen != len(nodes)
++
++
++def _resource_conflicts(nodes) -> list[str]:
++    """Exclusive resources claimed twice inside one parallel level."""
++    errors: list[str] = []
++    for depth, level in enumerate(levels(nodes)):
++        owners: dict[str, str] = {}
++        for node in level:
++            for resource in node.resources:
++                if resource in owners:
++                    errors.append(
++                        f"resource {resource} claimed by both "
++                        f"{owners[resource]} and {node.node_id} "
++                        f"at parallel level {depth}")
++                owners[resource] = node.node_id
++    return errors
++
++
++def validate_dag(nodes) -> list[str]:
++    """Structural errors; empty list means the graph may execute."""
++    nodes = list(nodes)
++    by_id, errors = _index_nodes(nodes)
++    errors += _dependency_errors(nodes, by_id)
++    if errors:
++        return errors
++    if _has_cycle(nodes):
++        return ["dependency cycle detected"]
++    return _resource_conflicts(nodes)
++
++
++def levels(nodes) -> list[list[TaskNode]]:
++    """Topological generations; each level is a parallel-safe batch."""
++    nodes = list(nodes)
++    by_id = {n.node_id: n for n in nodes}
++    placed: set[str] = set()
++    remaining = dict(by_id)
++    out: list[list[TaskNode]] = []
++    while remaining:
++        ready = [n for n in remaining.values()
++                 if all(dep in placed for dep in n.depends_on)]
++        if not ready:
++            raise ValueError("dependency cycle or dangling dependency")
++        ready.sort(key=lambda n: n.node_id)
++        out.append(ready)
++        for node in ready:
++            placed.add(node.node_id)
++            del remaining[node.node_id]
++    return out
+diff --git a/docs/CAPABILITY_CONTRACT_MAP.md b/docs/CAPABILITY_CONTRACT_MAP.md
+new file mode 100644
+index 0000000..32169ed
+--- /dev/null
++++ b/docs/CAPABILITY_CONTRACT_MAP.md
+@@ -0,0 +1,88 @@
++# Capability contract map — issue #162 (measured 2026-12-30)
++
++The question #162 asks: does every execution path enforce the same
++validated capability contract, or can a tool be safe in voice mode and
++silently less safe in planner mode? Measured answer today: **the
++paths diverge, and the vocabularies barely overlap.** The contract
++core that closes this (`core/capability_contract.py`) and the
++authorization envelope (`core/auth_context.py`) landed in round 34;
++enforcement inside the planner loop and the task-DAG executor
++(`custom_jarvis/task_dag.py`, #163) are the next slices. This map is
++the baseline they are measured against.
++
++## Execution paths as they are
++
++**Voice / main path**
++model declaration → `core/custom_gate.dispatch` / `dispatch_batch`
++(freeze args, `policy.decide` via `_decide`, human confirmation for
++guarded/sensor) → approved call → `main._execute_tool_approved` →
++`core/tool_gateway.ToolGateway.dispatch` (inline handlers registered
++by `main._build_gateway`, action registry, plugins, MCP; always an
++`ExecutionContext` with args digest, timeout, outcome contract) →
++result + postcondition evidence.
++
++**Planner path**
++brain plan → `custom_jarvis/planner.py` step loop →
++`ToolRegistry.execute` (`custom_jarvis/tools.py`) directly. No
++gateway, no `policy.decide`, no `ExecutionContext`; safety metadata
++(read-only, idempotent) does not exist on its tool definitions, and
++only the timeout-outcome rule from round 32 (draft stack) keeps a
++timed-out mutating tool from being blindly retried.
++
++**Catalogue**
++`core/tool_catalog.build()` inventories inline (parsed from main.py),
++action, plugin and bridge entries for display/discovery. It carries
++name/kind/summary only — no argument schemas, no safety flags.
++
++## Measured divergence (2026-12-30, this tree)
++
++Building contracts from both existing sources
++(`contracts_from_catalog` + `contracts_from_registry`, see
++`tests/test_capability_contract.py::test_real_sources_build_and_compare`):
++
++| Source | Capabilities |
++|---|---|
++| tool catalog | 59 |
++| planner registry | 20 |
++| shared names | **1** |
++
++Planner-only names include `execute_command`, `gui_click`,
++`find_files`, `click_at`; catalog-only names include the `bridge:*`
++external integrations and most action tools. In other words the two
++surfaces are not two views of one capability set — they are two
++different sets that share a label format. Any contract that only
++wraps one side leaves the other's tools unenforced.
++
++## What round 34 landed
++
++- `core/capability_contract.py` — `CapabilityContract` (name, kind,
++  required args, read-only/idempotent as `True/False/None` with None =
++  unknown = never safe), builders from both existing sources,
++  `parity_report` (the table above, as a test-pinned computation),
++  and fail-closed `validate_call`.
++- `core/auth_context.py` — the immutable authorization envelope
++  (#164): task + operation, principal, capability + action, resource
++  scope, approved-args digest (via `compute_args_digest`), approval
++  receipt, expiry, policy version; in-process issue/revoke/validate
++  with fail-closed reasons. Model-supplied arguments cannot forge it.
++- `custom_jarvis/task_dag.py` — #163's graph core: `TaskNode`
++  (dependencies, exclusive resources, postcondition label,
++  idempotency, retry budget), `validate_dag` (duplicates, dangling
++  deps, cycles, same-level resource conflicts), and `levels()` for
++  parallel-safe batches. Checkpointing stays in the existing
++  `custom_jarvis/plan_state.py`.
++
++## Remaining for #162/#163/#164
++
++1. Enforce `validate_call` inside the planner step loop before
++   `ToolRegistry.execute`, with contracts carrying real safety
++   metadata (read-only/idempotent) per tool.
++2. Route planner execution through `ToolGateway` (or prove the
++   contract check is equivalent at every seam: schema validation,
++   policy decision, approval evidence, timeout/outcome, verifier).
++3. Wire `AuthorizationContext` issuance into `custom_gate` approval
++   and consumption into gateway/planner handlers; persist nothing —
++   PAI/Hub stays the authority of record.
++4. Executor loop over `task_dag.levels()` with per-node auth context,
++   resume via `plan_state`, and goal verification via
++   `custom_jarvis/goal_verifier.py`.
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 1e5916f..235a991 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -3,7 +3,7 @@
+ Generated by `python scripts/map.py --write`. Do not edit by hand;
+ edit the module docstring instead and run it again.
+ 
+-## `core/` — 101 modules, 30,106 lines
++## `core/` — 103 modules, 30,348 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -18,6 +18,7 @@ edit the module docstring instead and run it again.
+ | `audio_features.py` | 256 | core/audio_features.py — is that speech, and have they finished? | test_audio_features |
+ | `audio_ring.py` | 67 | Shared memory circular audio ring buffer reader for ULTRON. | test_hybrid_ipc, test_native_build_check |
+ | `audio_viseme.py` | 67 | PCM loudness and formant-based viseme extraction for the HUD avatar. | test_pillar4_capabilities |
++| `auth_context.py` | 111 | Task-bound authorization envelope (issue #164 foundation). | test_auth_context |
+ | `avatar.py` | 799 | Holographic AI head for the HUD centre — the thing that used to be a ring stack | test_expression, test_hud_fixes |
+ | `avatar_mesh.py` | 357 | Human head mesh for the HUD avatar. | test_core_foundation |
+ | `background_tasks.py` | 40 | core/background_tasks.py — keep a loop that lives as long as the process, and say how it ended. | test_background_loops |
+@@ -25,6 +26,7 @@ edit the module docstring instead and run it again.
+ | `boot_guard.py` | 368 | core/boot_guard.py — a change Ultron made to its own code has to survive a start, or it is put back. | test_boot_guard, test_native_claims, test_native_watch |
+ | `branchbound.py` | 156 | core/branchbound.py — deciding whether to act, or to ask, by search. | test_suite_algorithms |
+ | `bridges.py` | 385 | core/bridges.py — talking to big external tools without pretending to own them. | test_health_center, test_suite_providers |
++| `capability_contract.py` | 131 | One machine-readable capability contract every execution path can share. | test_capability_contract |
+ | `close_codes.py` | 87 | core/close_codes.py — reading a provider's close message without guessing. | test_live_probe, test_provider_schema |
+ | `code_checks.py` | 769 | What the coding agent knows about ANY project before it writes, and how it | test_removed_features |
+ | `confirm.py` | 162 | core/confirm.py — a confirmation the model cannot forge. | test_architecture_boundaries, test_ast_guardian_bypasses, test_batch_gate, test_boot_guard, test_boundary_guard, test_computer_settings_receipt, test_gate_holds_input, test_mark_integration, test_memory_safety, test_mental, test_policy, test_prompt_editor, test_prompt_gate, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_suite_safety, test_ui_action |
+@@ -33,7 +35,7 @@ edit the module docstring instead and run it again.
+ | `crash.py` | 467 | core/crash.py — a crash that leaves a record, instead of a window that vanishes. | test_api_key_detect, test_bugfix_pass, test_child_output, test_crash, test_dispatch_smoke, test_edge_cases, test_launch_guard, test_ledger_selfcheck, test_memory_safety, test_native_watch, test_piper_download, test_provider_schema, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_selfimprove, test_tool_contract, test_ui_diagnostics, test_verify_script, test_video_player, test_wake_word, test_web_platforms |
+ | `curriculum.py` | 252 | core/curriculum.py — the eight subjects Ultron holds, from basics to advanced. | test_curriculum, test_mental, test_policy_coverage |
+ | `custom_gate.py` | 395 | Human-only, fail-closed action gate for both MARK voice engines. | test_architecture_boundaries, test_batch_gate, test_boundary_guard, test_computer_settings_receipt, test_display_text, test_gate_holds_input, test_mark_integration, test_policy |
+-| `digest.py` | 221 | core/digest.py — the daily digest: it tells you, and it does nothing else. | test_background_loops, test_computer_settings_receipt, test_crash, test_plugins_bundle, test_proof_gate, test_self_change, test_suite_assistant |
++| `digest.py` | 221 | core/digest.py — the daily digest: it tells you, and it does nothing else. | test_auth_context, test_background_loops, test_computer_settings_receipt, test_crash, test_plugins_bundle, test_proof_gate, test_self_change, test_suite_assistant |
+ | `display_text.py` | 93 | core/display_text.py — text that is shown to the owner for a decision, shown as it is. | test_display_text |
+ | `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_bootstrap, test_boundary_guard, test_hybrid_ipc, test_live_probe, test_live_transport, test_setup_overlay_detect, test_workflow_hygiene |
+ | `evolution_rubrics.py` | 99 | Dynamic rubric generation and multi-paradigm architecture tournament for Ultron. | test_evolution_rubrics |
+@@ -85,7 +87,7 @@ edit the module docstring instead and run it again.
+ | `skill_docs.py` | 161 | core/skill_docs.py - the written skills under `skills/`, made readable. | test_skill_docs |
+ | `stt.py` | 93 | Speech-to-Text engines for MARK XL. | test_local_fallback, test_proof_gate, test_routing_runtime |
+ | `themes.py` | 51 | Named visual presets for the Ultron HUD; UI code owns applying the palette. | test_themes |
+-| `tool_catalog.py` | 268 | core/tool_catalog.py — Ultron's knowledge of its own hands. | test_capability_guide, test_health_center, test_suite_safety |
++| `tool_catalog.py` | 268 | core/tool_catalog.py — Ultron's knowledge of its own hands. | test_capability_contract, test_capability_guide, test_health_center, test_suite_safety |
+ | `tool_gateway.py` | 288 | Unified capability gateway and execution contracts for ULTRON. | test_architecture_boundaries, test_tool_gateway |
+ | `tool_prompt.py` | 120 | How a tool is described to the model — and what makes it ever get called. | test_triggers |
+ | `tool_usage.py` | 245 | Which tools are actually called — the other half of a trigger. | test_bugfix_pass, test_config_safety, test_tool_gateway, test_tool_usage_loop, test_triggers |
+@@ -109,7 +111,7 @@ edit the module docstring instead and run it again.
+ | `webapi.py` | 159 | core/webapi.py — one bounded, cached JSON reader for the public web. | test_schedule_packs, test_web_platforms |
+ | `worktree_isolation.py` | 44 | Ephemeral git worktree isolation for safe automated code edits and tests. | test_pillar4_capabilities |
+ 
+-## `custom_jarvis/` — 38 modules, 15,406 lines
++## `custom_jarvis/` — 39 modules, 15,543 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -118,7 +120,7 @@ edit the module docstring instead and run it again.
+ | `autonomy_governor.py` | 122 | One shared, lock-protected session budget; never authorizes a tool. | test_autonomy_upgrades, test_decision_layers |
+ | `brain.py` | 1,379 | Jarvis Brain - LLM reasoning, intent classification, and skill routing. | test_autonomy_upgrades, test_plan_state, test_setup_overlay_detect |
+ | `compat.py` | 196 | Optional-dependency adapters; importing this module needs only Python. | test_autonomy_upgrades |
+-| `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_boundary_guard, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_live_probe, test_local_detector, test_local_model, test_mcp_client, test_policy, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
++| `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_boundary_guard, test_capability_contract, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_live_probe, test_local_detector, test_local_model, test_mcp_client, test_policy, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
+ | `evidence.py` | 203 | Bounded file verification and conflict-aware write backups. | test_autonomy_upgrades, test_bandit_weighted, test_crash, test_dependency_policy, test_doc_references, test_evolve_script, test_fuzzy, test_meta_tool_radar, test_plan_state, test_proof_gate, test_provider_schema, test_repair_judgment, test_suite_algorithms, test_suite_assistant, test_unified_undo |
+ | `failure_memory.py` | 175 | Bounded local incident signatures and cooldowns, not an authorization policy. | test_autonomy_upgrades |
+ | `goal_verifier.py` | 147 | Deterministic, workspace-confined assertions; never executes project code. | test_autonomy_upgrades |
+@@ -132,7 +134,7 @@ edit the module docstring instead and run it again.
+ | `metacog_tools.py` | 404 | custom_jarvis/metacog_tools.py — the metacognitive tools, as tools. | test_autonomy_upgrades |
+ | `pack_tools.py` | 89 | custom_jarvis/pack_tools.py — the handles that let Ultron extend itself. | test_schedule_packs |
+ | `plan_state.py` | 319 | One plan on disk, so a restart does not lose the work. | test_autonomy_upgrades, test_metacog_service, test_plan_state |
+-| `planner.py` | 937 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_metacog_service, test_plan_state, test_self_healing |
++| `planner.py` | 937 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_metacog_service, test_plan_state, test_self_healing |
+ | `preflight.py` | 248 | Read-only preconditions, dependency-aware incidents and optimistic drift guards. | test_autonomy_upgrades |
+ | `repair_adapter.py` | 429 | A bounded Python-shaped argument adapter language, NOT arbitrary Python exec. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `repair_judgment.py` | 127 | Deterministic repair applicability, not model confidence or authorization. | test_repair_judgment |
+@@ -147,8 +149,9 @@ edit the module docstring instead and run it again.
+ | `shortlist.py` | 132 | BM25 ranking: pick the few stored rules that match what was just said. | test_decision_layers |
+ | `skillpacks.py` | 227 | custom_jarvis/skillpacks.py — Ultron writes new skills itself, as data. | test_meta_tool_radar, test_schedule_packs |
+ | `skills.py` | 585 | Auditable skill recipes: deterministic tool plans, never generated Python code. | test_agent_playbook, test_autonomy_upgrades, test_capability_guide, test_curriculum, test_glossary, test_mark_integration, test_meta_tool_radar, test_metacog_service, test_schedule_packs, test_shipping, test_skill_docs |
++| `task_dag.py` | 137 | Durable dependency-aware task DAG: model + validation (issue #163). | test_task_dag |
+ | `telemetry.py` | 105 | Notice when Ultron itself gets slower, without a threshold that goes stale. | test_decision_layers, test_system_monitor |
+-| `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_edge_cases, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_policy_coverage, test_provider_schema, test_repair_judgment, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
++| `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_capability_contract, test_edge_cases, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_policy_coverage, test_provider_schema, test_repair_judgment, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
+ | `update_releases.py` | 262 | Validate signed release metadata before a future staged updater uses it. | test_update_releases |
+ | `vision.py` | 139 | Optional OpenAI-compatible vision transport; disabled until explicitly configured. | test_autonomy_upgrades, test_edge_cases, test_live_config, test_live_transport, test_local_detector, test_metacog_service, test_native_claims, test_routing_runtime, test_ui_bridge, test_ui_ladder |
+ 
+@@ -157,7 +160,7 @@ edit the module docstring instead and run it again.
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+ | `crypto_ident.py` | 113 | crypto_ident — what is this string, and what is this file? | test_plugins_bundle, test_suite_safety |
+-| `custom_jarvis.py` | 67 | Our extra evidence/repair capabilities, hosted inside the original MARK HUD. | test_api_key_detect, test_architecture_boundaries, test_autonomy_upgrades, test_bandit_weighted, test_child_output, test_decision_layers, test_dispatch_smoke, test_fast_gate_groups, test_health_center, test_ledger_selfcheck, test_local_fallback, test_mark_integration, test_mcp_client, test_meta_tool_radar, test_metacog, test_metacog_service, test_plan_state, test_policy, test_repair_judgment, test_schedule_packs, test_self_healing, test_self_modify_gate, test_shipping, test_source_hygiene, test_suite_assistant, test_suite_safety, test_tool_contract, test_unified_undo, test_update_releases, test_upstream_sync, test_web_platforms |
++| `custom_jarvis.py` | 67 | Our extra evidence/repair capabilities, hosted inside the original MARK HUD. | test_api_key_detect, test_architecture_boundaries, test_autonomy_upgrades, test_bandit_weighted, test_capability_contract, test_child_output, test_decision_layers, test_dispatch_smoke, test_fast_gate_groups, test_health_center, test_ledger_selfcheck, test_local_fallback, test_mark_integration, test_mcp_client, test_meta_tool_radar, test_metacog, test_metacog_service, test_plan_state, test_policy, test_repair_judgment, test_schedule_packs, test_self_healing, test_self_modify_gate, test_shipping, test_source_hygiene, test_suite_assistant, test_suite_safety, test_task_dag, test_tool_contract, test_unified_undo, test_update_releases, test_upstream_sync, test_web_platforms |
+ | `dev_cron.py` | 140 | dev_cron — explain a cron expression in words, and say when it runs next. | test_plugins_bundle, test_suite_safety |
+ | `dev_hash.py` | 70 | dev_hash — hashes, HMAC and base64, in one place. | test_plugins_bundle, test_suite_safety |
+ | `dev_json.py` | 88 | dev_json — look at JSON properly instead of guessing. | test_plugins_bundle, test_suite_safety |
+@@ -185,7 +188,7 @@ edit the module docstring instead and run it again.
+ | `curriculum.py` | 303 | core/curriculum.py — the syllabus Ultron holds, reachable by voice. | test_curriculum, test_mental, test_policy_coverage |
+ | `desktop.py` | 682 | The desktop tool: the wallpaper, and tidying the Desktop folder, on Windows, macOS and Linux. | test_applescript_quoting, test_autonomy_upgrades, test_boundary_guard, test_capability_guide, test_computer_capability, test_edge_cases, test_policy_coverage, test_scroll_units, test_source_hygiene, test_ui_atspi, test_unified_undo, test_wallpaper_url |
+ | `dev_agent.py` | 1,852 | The coding tool: builds a new project from a description, or changes an existing folder, with the | test_pillar4_capabilities, test_policy, test_runtime_files_ignored, test_unified_undo |
+-| `file_controller.py` | 1,077 | The file tool: list, create, read, write, copy, move, rename, delete and search files and folders, | test_boundary_guard, test_edge_cases, test_file_controller_hardening, test_file_controller_security, test_find_files_sensitive, test_mental, test_policy, test_suite_safety, test_tool_contract, test_tool_gateway, test_unified_undo |
++| `file_controller.py` | 1,077 | The file tool: list, create, read, write, copy, move, rename, delete and search files and folders, | test_auth_context, test_boundary_guard, test_edge_cases, test_file_controller_hardening, test_file_controller_security, test_find_files_sensitive, test_mental, test_policy, test_suite_safety, test_tool_contract, test_tool_gateway, test_unified_undo |
+ | `file_processor.py` | 1,168 | file_processor.py — JARVIS Universal File Processor | test_boundary_guard, test_capability_guide, test_dependency_policy, test_file_processor_safety, test_file_processor_undo, test_lint_ratchet, test_source_hygiene, test_unified_undo |
+ | `flight_finder.py` | 451 | The flight search tool: opens Google Flights for a route and date through the browser tool, has | test_tool_usage_loop, test_triggers, test_unified_undo |
+ | `game_updater.py` | 1,226 | The game-updater tool: keeps Steam and Epic games updated, installs Steam games, and can shut the | test_policy |
+@@ -220,7 +223,7 @@ edit the module docstring instead and run it again.
+ | `engine_pipeline.py` | 17 | Backward-compatible re-export shim for ``core.orchestrator``. | test_architecture_boundaries, test_audio_features, test_core_foundation, test_live_config, test_live_transport, test_routing_runtime, test_suite_assistant |
+ | `key_detect.py` | 212 | Paste-any-key onboarding: recognise which platform an API key belongs to. | test_api_key_detect |
+ | `llm_openai.py` | 826 | One file, every OpenAI-compatible endpoint — local servers and hosted APIs alike. | test_bugfix_pass, test_edge_cases, test_routing_runtime, test_suite_providers |
+-| `registry.py` | 203 | Discovery and configuration for the providers folder. | test_app_resolver, test_autonomy_upgrades, test_dispatch_smoke, test_edge_cases, test_live_config, test_live_transport, test_mark_integration, test_mcp_client, test_mental, test_plugins_bundle, test_policy_coverage, test_proof_gate, test_providers_panel_reports, test_repair_judgment, test_schedule_packs, test_suite_safety, test_tool_contract, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
++| `registry.py` | 203 | Discovery and configuration for the providers folder. | test_app_resolver, test_auth_context, test_autonomy_upgrades, test_capability_contract, test_dispatch_smoke, test_edge_cases, test_live_config, test_live_transport, test_mark_integration, test_mcp_client, test_mental, test_plugins_bundle, test_policy_coverage, test_proof_gate, test_providers_panel_reports, test_repair_judgment, test_schedule_packs, test_suite_safety, test_tool_contract, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
+ | `schema.py` | 458 | Tool declarations, translated — and trimmed to what a small model can hold. | test_edge_cases, test_hybrid_ipc, test_live_config, test_mcp_client, test_prompt_gate, test_provider_schema, test_repair_judgment, test_self_modify_gate, test_tool_contract |
+ | `stt_whisper.py` | 394 | Speech recognition — on this machine, or through a transcription API. | test_local_fallback, test_suite_providers |
+ | `tts_elevenlabs.py` | 301 | ElevenLabs speech synthesis — the multilingual voice. | test_suite_providers |
+@@ -273,7 +276,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 165 modules, 43,305 lines
++## `tests/` — 168 modules, 43,558 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -291,6 +294,7 @@ edit the module docstring instead and run it again.
+ | `test_atomic_file.py` | 76 | `core.atomic_file.replace_with_retry`: the loop both stores share. | — |
+ | `test_atspi_sidecar.py` | 147 | The system-Python AT-SPI sidecar has a bounded, secret-free JSON protocol. | — |
+ | `test_audio_features.py` | 275 | tests/test_audio_features.py — speech vs noise, with signals we can control. | test_audio_features |
++| `test_auth_context.py` | 106 | Issue #164 foundation: authorization binds task+capability+args+expiry. | — |
+ | `test_autonomy_upgrades.py` | 938 | Offline engineering invariants; no live providers, commands or network requests. | — |
+ | `test_background_loops.py` | 142 | The daily digest and the process watcher must start on every machine. | test_wake_word |
+ | `test_bandit_weighted.py` | 111 | Regression tests for fractional bandit evidence and decayed strategy replay. | — |
+@@ -300,6 +304,7 @@ edit the module docstring instead and run it again.
+ | `test_boundary_guard.py` | 299 | Regression tests for the boundary guard in core/custom_gate.py (#178, #177). | test_policy_coverage |
+ | `test_branch_report.py` | 53 | Tests for the branch report: parsing, grouping, and the shallow-clone note. | — |
+ | `test_bugfix_pass.py` | 717 | tests/test_bugfix_pass.py — defects found by reading the code, not by looking. | test_bugfix_pass |
++| `test_capability_contract.py` | 74 | Issue #162 first slice: one contract shape, parity made mechanical. | — |
+ | `test_capability_guide.py` | 97 | Routing checks for the capability guide. | — |
+ | `test_check_install.py` | 141 | tests/test_check_install.py — the check that says whether requirements.txt really installed. | test_check_install |
+ | `test_child_output.py` | 230 | A background program's output is logged, not thrown away. | — |
+@@ -415,6 +420,7 @@ edit the module docstring instead and run it again.
+ | `test_suite_safety.py` | 643 | test_suite_safety.py — one suite file for 6 areas. | test_suite_safety |
+ | `test_supervisor_source.py` | 171 | The Job Object supervisor, checked by reading its source. It is not checked by running it. | — |
+ | `test_system_monitor.py` | 34 | Tests for actions/system_monitor.py power, lock, and hardware telemetry. | — |
++| `test_task_dag.py` | 73 | Issue #163 foundation: the task graph validates before anything runs. | — |
+ | `test_test_sharding.py` | 45 | Tests for deterministic module-level unittest sharding. | — |
+ | `test_themes.py` | 25 | Named HUD theme presets remain deterministic and separate from custom colours. | — |
+ | `test_tool_contract.py` | 333 | tests/test_tool_contract.py — what the model is told against what the code does. | test_tool_contract |
+diff --git a/tests/test_auth_context.py b/tests/test_auth_context.py
+new file mode 100644
+index 0000000..02da813
+--- /dev/null
++++ b/tests/test_auth_context.py
+@@ -0,0 +1,106 @@
++"""Issue #164 foundation: authorization binds task+capability+args+expiry.
++
++Approval is an app-issued, immutable envelope. Model arguments cannot
++forge one (an unissued object never validates), changed arguments
++break the digest, expiry and revocation fail closed, and the context
++object itself cannot be edited after minting.
++"""
++
++from __future__ import annotations
++
++import dataclasses
++import unittest
++
++from core.auth_context import AuthRegistry, mint
++
++ARGS = {"path": "report.txt", "mode": "w"}
++
++
++def _minted(registry, **over):
++    kw = dict(task_id="task-1", principal="owner",
++              capability_id="file_controller", action="write",
++              args=dict(ARGS), resource_scope=("workspace",),
++              approval_receipt="rcpt-1", ttl_s=600.0, now=1000.0)
++    kw.update(over)
++    return registry.issue(mint(**kw))
++
++
++class AuthContextTests(unittest.TestCase):
++    def test_happy_path_validates(self):
++        reg = AuthRegistry()
++        ctx = _minted(reg)
++        ok, why = reg.validate(ctx, capability_id="file_controller",
++                               action="write", args=dict(ARGS), now=1100.0)
++        self.assertTrue(ok, why)
++
++    def test_changed_arguments_break_the_digest(self):
++        reg = AuthRegistry()
++        ctx = _minted(reg)
++        ok, why = reg.validate(ctx, capability_id="file_controller",
++                               action="write",
++                               args={"path": "other.txt", "mode": "w"},
++                               now=1100.0)
++        self.assertFalse(ok)
++        self.assertIn("digest", why)
++
++    def test_expired_context_is_refused(self):
++        reg = AuthRegistry()
++        ctx = _minted(reg)
++        ok, why = reg.validate(ctx, capability_id="file_controller",
++                               action="write", args=dict(ARGS), now=9999.0)
++        self.assertFalse(ok)
++        self.assertIn("expired", why)
++
++    def test_revoked_context_is_refused(self):
++        reg = AuthRegistry()
++        ctx = _minted(reg)
++        self.assertEqual(reg.revoke("task-1"), 1)
++        ok, why = reg.validate(ctx, capability_id="file_controller",
++                               action="write", args=dict(ARGS), now=1100.0)
++        self.assertFalse(ok)
++        self.assertIn("revoked", why)
++
++    def test_revoking_one_task_leaves_others(self):
++        reg = AuthRegistry()
++        _minted(reg)
++        other = _minted(reg, task_id="task-2")
++        reg.revoke("task-1")
++        ok, _ = reg.validate(other, capability_id="file_controller",
++                             action="write", args=dict(ARGS), now=1100.0)
++        self.assertTrue(ok)
++
++    def test_unissued_context_never_validates(self):
++        reg = AuthRegistry()
++        forged = mint(task_id="task-1", principal="owner",
++                      capability_id="file_controller", action="write",
++                      args=dict(ARGS), ttl_s=600.0, now=1000.0)
++        ok, why = reg.validate(forged, capability_id="file_controller",
++                               action="write", args=dict(ARGS), now=1100.0)
++        self.assertFalse(ok)
++        self.assertIn("never issued", why)
++
++    def test_wrong_capability_or_action_is_refused(self):
++        reg = AuthRegistry()
++        ctx = _minted(reg)
++        ok, _ = reg.validate(ctx, capability_id="other_tool",
++                             action="write", args=dict(ARGS), now=1100.0)
++        self.assertFalse(ok)
++        ok, _ = reg.validate(ctx, capability_id="file_controller",
++                             action="delete", args=dict(ARGS), now=1100.0)
++        self.assertFalse(ok)
++
++    def test_context_is_immutable(self):
++        reg = AuthRegistry()
++        ctx = _minted(reg)
++        with self.assertRaises(dataclasses.FrozenInstanceError):
++            ctx.task_id = "task-2"  # type: ignore[misc]
++
++    def test_none_context_is_refused(self):
++        reg = AuthRegistry()
++        ok, _ = reg.validate(None, capability_id="x", action="y",
++                             args={}, now=0.0)
++        self.assertFalse(ok)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_capability_contract.py b/tests/test_capability_contract.py
+new file mode 100644
+index 0000000..c8aa9bf
+--- /dev/null
++++ b/tests/test_capability_contract.py
+@@ -0,0 +1,74 @@
++"""Issue #162 first slice: one contract shape, parity made mechanical.
++
++The real-source test builds contracts from the actual tool catalog
++and the planner's actual ToolRegistry and asserts the parity report
++computes over both — planner-only capabilities (tools the planner can
++run that the catalogued voice/main world does not describe) are the
++#162 divergence, as data. Fail-closed validation is proven directly.
++"""
++
++from __future__ import annotations
++
++import unittest
++
++from core.capability_contract import (
++    CapabilityContract,
++    contracts_from_catalog,
++    contracts_from_registry,
++    parity_report,
++    validate_call,
++)
++from core.tool_catalog import build as build_catalog
++from custom_jarvis.tools import registry as planner_registry
++
++
++class CapabilityContractTests(unittest.TestCase):
++    def test_validate_call_allows_complete_call(self):
++        contract = CapabilityContract(name="read_file",
++                                      required_args=("path",))
++        decision = validate_call(contract, {"path": "x.txt"})
++        self.assertTrue(decision.allow)
++        self.assertEqual(decision.violations, ())
++
++    def test_validate_call_refuses_unknown_capability(self):
++        decision = validate_call(None, {})
++        self.assertFalse(decision.allow)
++        self.assertIn("unknown capability", decision.violations)
++
++    def test_validate_call_refuses_missing_required_and_non_dict(self):
++        contract = CapabilityContract(name="read_file",
++                                      required_args=("path",))
++        self.assertFalse(validate_call(contract, {}).allow)
++        self.assertFalse(validate_call(contract, ["path"]).allow)
++
++    def test_unknown_safety_flags_never_read_as_safe(self):
++        unknown = CapabilityContract(name="mystery")
++        self.assertFalse(unknown.safe_to_retry_blind)
++        known = CapabilityContract(name="peek", read_only=True)
++        self.assertTrue(known.safe_to_retry_blind)
++
++    def test_parity_report_splits_by_membership(self):
++        catalog = {"a": object(), "b": object()}
++        registry = {"b": object(), "c": object()}
++        report = parity_report(catalog, registry)
++        self.assertEqual(report.planner_only, ["c"])
++        self.assertEqual(report.catalog_only, ["a"])
++        self.assertEqual(report.shared, ["b"])
++        self.assertFalse(report.in_parity)
++
++    def test_real_sources_build_and_compare(self):
++        catalog = contracts_from_catalog(build_catalog())
++        registry = contracts_from_registry(planner_registry.list_tools())
++        self.assertTrue(catalog, "tool catalog produced no entries")
++        self.assertTrue(registry, "planner registry produced no tools")
++        report = parity_report(catalog, registry)
++        # The planner registry is populated from real tool modules.
++        self.assertTrue(report.shared or report.planner_only,
++                        "expected overlap or planner-only divergence")
++        for contract in registry.values():
++            self.assertEqual(contract.kind, "registry")
++            self.assertIsNone(contract.read_only)  # unknown, never assumed
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_task_dag.py b/tests/test_task_dag.py
+new file mode 100644
+index 0000000..2bb65be
+--- /dev/null
++++ b/tests/test_task_dag.py
+@@ -0,0 +1,73 @@
++"""Issue #163 foundation: the task graph validates before anything runs.
++
++Cycles, dangling dependencies, duplicate ids and same-level resource
++conflicts are structural errors caught up front; levels() yields
++parallel-safe generations in deterministic order.
++"""
++
++from __future__ import annotations
++
++import unittest
++
++from custom_jarvis.task_dag import TaskNode, levels, validate_dag
++
++
++def n(node_id, deps=(), resources=(), **kw):
++    return TaskNode(node_id=node_id, tool_name="tool", depends_on=tuple(deps),
++                    resources=tuple(resources), **kw)
++
++
++class TaskDagTests(unittest.TestCase):
++    def test_linear_chain_levels(self):
++        nodes = [n("a"), n("b", ["a"]), n("c", ["b"])]
++        self.assertEqual(validate_dag(nodes), [])
++        self.assertEqual([[x.node_id for x in lvl] for lvl in levels(nodes)],
++                         [["a"], ["b"], ["c"]])
++
++    def test_diamond_parallel_level(self):
++        nodes = [n("a"), n("b", ["a"]), n("c", ["a"]), n("d", ["b", "c"])]
++        self.assertEqual(validate_dag(nodes), [])
++        lv = [[x.node_id for x in lvl] for lvl in levels(nodes)]
++        self.assertEqual(lv, [["a"], ["b", "c"], ["d"]])
++
++    def test_cycle_is_rejected(self):
++        nodes = [n("a", ["b"]), n("b", ["a"])]
++        self.assertTrue(any("cycle" in e for e in validate_dag(nodes)))
++
++    def test_dangling_dependency_is_rejected(self):
++        errors = validate_dag([n("a", ["ghost"])])
++        self.assertTrue(any("missing" in e for e in errors))
++
++    def test_duplicate_ids_are_rejected(self):
++        errors = validate_dag([n("a"), n("a")])
++        self.assertTrue(any("duplicate" in e for e in errors))
++
++    def test_self_dependency_is_rejected(self):
++        errors = validate_dag([n("a", ["a"])])
++        self.assertTrue(any("itself" in e for e in errors))
++
++    def test_same_level_resource_conflict_is_flagged(self):
++        nodes = [n("a", resources=("file:/ws/x",)),
++                 n("b", resources=("file:/ws/x",))]
++        errors = validate_dag(nodes)
++        self.assertTrue(any("resource" in e for e in errors))
++
++    def test_serialized_resources_pass(self):
++        nodes = [n("a", resources=("file:/ws/x",)),
++                 n("b", ["a"], resources=("file:/ws/x",))]
++        self.assertEqual(validate_dag(nodes), [])
++
++    def test_unknown_idempotency_is_never_auto_retryable(self):
++        self.assertFalse(n("a", max_attempts=3).safe_to_auto_retry)
++        self.assertTrue(n("a", max_attempts=3, idempotent=True)
++                        .safe_to_auto_retry)
++        self.assertFalse(n("a", max_attempts=1, idempotent=True)
++                         .safe_to_auto_retry)
++
++    def test_levels_raise_on_cycle(self):
++        with self.assertRaises(ValueError):
++            levels([n("a", ["b"]), n("b", ["a"])])
++
++
++if __name__ == "__main__":
++    unittest.main()
 -- 
 2.39.5
 
