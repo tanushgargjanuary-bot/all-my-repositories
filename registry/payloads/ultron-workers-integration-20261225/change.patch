@@ -1,7 +1,7 @@
 From 2d349cf68c07e4ea6f439d193b69325ceea520ab Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:32:42 +0000
-Subject: [PATCH 1/5] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#165)?=
+Subject: [PATCH 1/6] =?UTF-8?q?feat(epics):=20sandbox=20hardening=20(#165)?=
  =?UTF-8?q?,=20route=20scorecard=20(#167),=20opportunity=20dedupe=20core?=
  =?UTF-8?q?=20(#172)=20=E2=80=94=20first=20slices?=
 MIME-Version: 1.0
@@ -893,7 +893,7 @@ index 0000000..8678598
 From 0fccc3ec944e0c84ced520748949856774bfd41c Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 17:48:22 +0000
-Subject: [PATCH 2/5] diag(temp): sandbox verdicts as annotations (round-33
+Subject: [PATCH 2/6] diag(temp): sandbox verdicts as annotations (round-33
  Windows hunt)
 
 ---
@@ -958,7 +958,7 @@ index 8678598..c14353a 100644
 From 86aa75e41cea2f4a856035d13617efe37effdb09 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:00:11 +0000
-Subject: [PATCH 3/5] test: strip diagnostic prints; MAP regen (final)
+Subject: [PATCH 3/6] test: strip diagnostic prints; MAP regen (final)
 
 ---
  docs/MAP.md                     | 4 ++--
@@ -1022,7 +1022,7 @@ index c14353a..8678598 100644
 From 392ebf7954f23fcc4d2a3e58a02ceadbc003a9f1 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:19:34 +0000
-Subject: [PATCH 4/5] feat(epics): capability contract + parity (#162),
+Subject: [PATCH 4/6] feat(epics): capability contract + parity (#162),
  authorization envelope (#164), task DAG core (#163)
 
 ---
@@ -1977,7 +1977,7 @@ index 0000000..2bb65be
 From d01f4047ce18a791bf70f344dc89bd58a1c83927 Mon Sep 17 00:00:00 2001
 From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:37:07 +0000
-Subject: [PATCH 5/5] feat(epics): planner contract enforcement (#162), gate
+Subject: [PATCH 5/6] feat(epics): planner contract enforcement (#162), gate
  auth envelopes (#164), DAG executor (#163)
 
 ---
@@ -3053,6 +3053,1179 @@ index 0000000..6118735
 +            [node("a"), node("b", ["a"]), node("c", ["a"]), node("d", ["b", "c"])])
 +        self.assertTrue(result.ok)
 +        self.assertEqual(sorted(rec.calls), ["a", "b", "c", "d"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.39.5
+
+
+From 99cb4cc20a0e337bf36d80bb0963b89ea8a3ce31 Mon Sep 17 00:00:00 2001
+From: Tanush Garg <tanushgargjanuary-bot@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:18:35 +0000
+Subject: [PATCH 6/6] feat(epics): planner gateway routing (#162), live route
+ recording (#167), radar producers (#172)
+
+---
+ CHANGELOG.md                     |   8 ++
+ core/radar_producers.py          | 151 +++++++++++++++++++++++++++++++
+ core/route_scorecard.py          |  66 ++++++++++++--
+ core/routing_runtime.py          |  49 +++++++++-
+ custom_jarvis/planner.py         |  12 +++
+ custom_jarvis/planner_gateway.py | 105 +++++++++++++++++++++
+ docs/CAPABILITY_CONTRACT_MAP.md  |  27 +++++-
+ docs/MAP.md                      |  45 +++++----
+ main.py                          |   2 +
+ tests/test_planner_gateway.py    | 128 ++++++++++++++++++++++++++
+ tests/test_radar_producers.py    | 104 +++++++++++++++++++++
+ tests/test_routing_recording.py  | 141 +++++++++++++++++++++++++++++
+ 12 files changed, 804 insertions(+), 34 deletions(-)
+ create mode 100644 core/radar_producers.py
+ create mode 100644 custom_jarvis/planner_gateway.py
+ create mode 100644 tests/test_planner_gateway.py
+ create mode 100644 tests/test_radar_producers.py
+ create mode 100644 tests/test_routing_recording.py
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 87d02a0..a54d28b 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
+ 
+ ## [Unreleased]
+ 
++### Gateway routing for the planner, live route recording, radar producers (2026-12-30)
++
++**What changed.** Three more epic slices, all still open at the epic level. #162: `custom_jarvis/planner_gateway.py` lets planner execution route through `core.tool_gateway` — same ExecutionContext digest/timeout/audit as the voice path — behind the planner's existing ToolResult surface (the registry result is stashed by correlation id, so verification/evidence/backup metadata survives; delegated attributes keep `ControlledRegistry` approvals working). `AutonomousPlanner(route_through_gateway=True)` opts in; contract pre-flight still refuses before the gateway is reached, and the direct default is unchanged pending a deliberate flip. #167: `RoutedLLM.chat` now reports one measured `RouteOutcome` per attempt (completed, latency, provider tokens) through an `on_outcome` hook that can never break the conversation if the recorder fails; main wires it to the bounded `core.route_scorecard.LIVE_RECORDER`. Chat records *completed* only — `mark_verified` remains the sole path to verified, for whoever checks a result independently. #172: `core/radar_producers.py` turns raw records into radar Signals — repeated tool failures inside a window, measured routes whose verified-rate lower bound stays low, and stale PRs — pure functions composable with `Radar.ingest` dedupe.
++
++**Checked.** New suites `test_planner_gateway`, `test_routing_recording`, `test_radar_producers`; neighbours incl. `test_routing`/`test_route_scorecard`/`test_opportunity_radar`, autonomy + metacog planner executions, ceilings held without raising (a try/except-continue restructured and two near-duplicate tests merged to keep them there), `scripts/fast_verify.py` 12/12, lint ratchet clean. One pre-existing local error in `test_routing_runtime` (missing `libGL` in the sandbox) reproduces identically on the base commit; hosted CI is the arbiter.
++
++**Boundary.** Flipping the planner's default to gateway routing, marking live outcomes verified from task-level checks, and persisting/surfacing radar findings (HUD inbox, #173) are the next slices.
++
+ ### Contract enforcement, gate envelopes, DAG executor (2026-12-30)
+ 
+ **What changed.** The round-34 foundations get teeth, same three epics, still open. #162: the planner loop now builds capability contracts from the registry rows it already lists (read-only enriched from `ControlledRegistry.READ_ONLY`, everything else unknown-never-safe) and runs fail-closed `validate_call` before every tool execution — an unknown tool or a missing required argument is refused before any handler runs and flows through the existing reflection path as an ordinary failure. #164: `core/custom_gate.run_approved` mints an immutable `AuthorizationContext` onto the frozen call (`_auth_context`, receipt-linked, expiring with the receipt) at human approval and validates it before the handler runs; routine calls mint nothing, and `revoke_task_auth` fails closed at use time. #163: `custom_jarvis/task_dag_executor.py` executes validated graphs level by level through an injected `run_tool` — failed, unverified or timed-out dependencies block their dependents (never silently skip), retries and timeout-retries happen only for known-idempotent nodes, optional contract/auth pre-flight per node, postcondition verification decides "completed" vs "unverified", and checkpoint resume never re-runs finished work. `TaskNode` gains the exact `args` each node runs with. Map updated in `docs/CAPABILITY_CONTRACT_MAP.md`.
+diff --git a/core/radar_producers.py b/core/radar_producers.py
+new file mode 100644
+index 0000000..5ebe9bd
+--- /dev/null
++++ b/core/radar_producers.py
+@@ -0,0 +1,151 @@
++"""Opportunity-radar signal producers: raw events in, Signals out (#172).
++
++core/opportunity_radar.py is the dedupe core; this module is where
++observations become Signals. Producers are pure functions over
++caller-supplied records — no I/O, no clocks of their own beyond an
++explicit `now` — so the same producer runs over live telemetry, a
++replay, or a test fixture with identical results:
++
++* tool_failure_signals — one tool failing repeatedly inside a window
++  is a capability/health problem worth surfacing once (dedupe folds
++  the reruns); accepts (tool, timestamp[, detail]) tuples or dicts
++  with tool/time/error keys, e.g. rows shaped like core.failures
++  recent() entries;
++* route_degradation_signals — a measured route (core.route_scorecard
++  RouteStats) whose verified-rate lower bound stays low despite
++  enough attempts is spending money without verified success;
++* stale_pr_signals — a pull request untouched past the threshold is
++  either blocked or forgotten; either way it deserves one surfacing.
++
++Scoring follows the radar contract (impact x confidence x
++(1 + urgency), each clamped by Signal.score). Persistence and
++surfacing (HUD inbox, #173) consume Radar.ingest() over these.
++"""
++
++from __future__ import annotations
++
++from core.opportunity_radar import Signal
++
++
++def _event_parts(event) -> tuple[str, float, str] | None:
++    """(tool, timestamp, detail) from a tuple or dict event, else None."""
++    if isinstance(event, dict):
++        tool = str(event.get("tool") or event.get("where") or "").strip()
++        stamp = event.get("time", event.get("ts", event.get("timestamp")))
++        detail = str(event.get("error") or event.get("detail") or "")
++    elif isinstance(event, (tuple, list)) and len(event) >= 2:
++        tool = str(event[0] or "").strip()
++        stamp = event[1]
++        detail = str(event[2] or "") if len(event) > 2 else ""
++    else:
++        return None
++    if not tool:
++        return None
++    try:
++        return tool, float(stamp), detail
++    except (TypeError, ValueError, OverflowError):
++        return None
++
++
++def tool_failure_signals(events, *, threshold: int = 3,
++                         window_s: float = 3600.0) -> list[Signal]:
++    """One Signal per tool whose failures repeat inside the trailing window.
++
++    The window is anchored at the tool's latest failure: a tool that
++    failed three times this hour surfaces; one failure last week with
++    two last month does not. Below threshold, no signal — a single
++    failure is noise the dedupe core should never have to fold.
++    """
++    threshold = max(1, int(threshold))
++    by_tool: dict[str, list[tuple[float, str]]] = {}
++    for event in events or []:
++        parts = _event_parts(event)
++        if parts is not None:
++            tool, stamp, detail = parts
++            by_tool.setdefault(tool, []).append((stamp, detail))
++    signals: list[Signal] = []
++    for tool in sorted(by_tool):
++        rows = sorted(by_tool[tool])
++        latest = rows[-1][0]
++        recent = [row for row in rows if latest - row[0] <= window_s]
++        count = len(recent)
++        if count < threshold:
++            continue
++        detail = recent[-1][1]
++        signals.append(Signal(
++            kind="tool_failure",
++            subject=tool,
++            detail=f"{count} failures within {int(window_s)}s"
++                   + (f" — latest: {detail[:120]}" if detail else ""),
++            impact=0.6,
++            urgency=min(1.0, 0.15 * count),
++            confidence=min(1.0, 0.4 + 0.15 * (count - threshold + 1)),
++            source="tool_failures",
++        ))
++    return signals
++
++
++def route_degradation_signals(stats, *, min_attempts: int = 10,
++                              max_rate_lower: float = 0.5) -> list[Signal]:
++    """One Signal per measured route that rarely verifiably succeeds.
++
++    Uses the Wilson lower bound, so a route is only accused once the
++    sample is big enough to mean something (min_attempts) — and then
++    only when even the optimistic reading of its verified rate is
++    below max_rate_lower.
++    """
++    signals: list[Signal] = []
++    for entry in stats or []:
++        attempts = int(getattr(entry, "attempts", 0) or 0)
++        if attempts < max(1, int(min_attempts)):
++            continue
++        rate = float(getattr(entry, "verified_rate_lower", 0.0) or 0.0)
++        if rate >= max_rate_lower:
++            continue
++        provider = str(getattr(entry, "provider", "") or "")
++        model = str(getattr(entry, "model", "") or "")
++        signals.append(Signal(
++            kind="route_degradation",
++            subject=f"{provider}/{model}" if model else provider,
++            detail=f"verified-rate lower bound {rate:.2f} over {attempts} attempts",
++            impact=0.6,
++            urgency=0.2,
++            confidence=min(1.0, attempts / 50.0),
++            source="route_scorecard",
++        ))
++    signals.sort(key=lambda s: s.subject)
++    return signals
++
++
++def stale_pr_signals(prs, *, now: float, stale_after_s: float = 7 * 86400.0) -> list[Signal]:
++    """One Signal per PR untouched longer than stale_after_s.
++
++    Rows are mappings with a number/title and an `updated_at` epoch.
++    Rows without a parseable timestamp are skipped, never guessed at.
++    """
++    signals: list[Signal] = []
++    for pr in prs or []:
++        if not isinstance(pr, dict):
++            continue
++        raw = pr.get("updated_at")
++        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
++            continue  # no numeric epoch to judge age by — never guessed at
++        updated = float(raw)
++        age = float(now) - updated
++        if age <= stale_after_s:
++            continue
++        number = pr.get("number")
++        title = str(pr.get("title") or "").strip()
++        subject = f"PR #{number}" if number is not None else (title or "pull request")
++        days = age / 86400.0
++        signals.append(Signal(
++            kind="stale_pr",
++            subject=subject,
++            detail=f"no update for {days:.0f}d" + (f" — {title[:80]}" if title else ""),
++            impact=0.4,
++            urgency=min(1.0, age / (2.0 * stale_after_s)),
++            confidence=0.8,
++            source="pull_requests",
++        ))
++    signals.sort(key=lambda s: s.subject)
++    return signals
+diff --git a/core/route_scorecard.py b/core/route_scorecard.py
+index e588511..2264676 100644
+--- a/core/route_scorecard.py
++++ b/core/route_scorecard.py
+@@ -16,15 +16,20 @@ core that ranking will consume:
+ 
+ Cost figures are caller-supplied estimates (core/cost_accounting.py's
+ CostMeter already estimates per-token cost at record_use time); this
+-module deliberately does not price anything itself. Recording live
+-outcomes from RoutedLLM.chat — with a verifier defining "verified" —
+-is the next slice; until then the scorecard is fed by evaluations
+-(core/capability harness goals) and tests, and says so.
++module deliberately does not price anything itself.
++
++Live recording landed with the next slice: RoutedLLM.chat reports one
++RouteOutcome per attempt through its on_outcome hook (completed,
++latency, tokens — verified stays False there, because a chat answer
++has no postcondition). A caller that independently verifies a result
++(task goal checks, the capability harness) marks it via
++RouteRecorder.mark_verified; until then the scorecard ranks on
++completed-only evidence and says so instead of inventing certainty.
+ """
+ 
+ from __future__ import annotations
+ 
+-from dataclasses import dataclass
++from dataclasses import dataclass, replace
+ 
+ from core.numerics import wilson_lower
+ 
+@@ -140,7 +145,52 @@ def render_markdown(stats: list[RouteStats]) -> str:
+         lat = (f"{s.latency_per_verified_s:.2f}s"
+                if s.latency_per_verified_s is not None else "—")
+         route = f"{s.provider}/{s.model}" if s.model else s.provider
+-        lines.append(
+-            f"| {s.purpose} | {route} | {s.attempts} | {s.verified} | "
+-            f"{s.verified_rate_lower:.2f} | {cost} | {lat} |")
++    lines.append(
++        f"| {s.purpose} | {route} | {s.attempts} | {s.verified} | "
++        f"{s.verified_rate_lower:.2f} | {cost} | {lat} |")
+     return "\n".join(lines) + "\n"
++
++
++class RouteRecorder:
++    """Bounded live sink for RouteOutcomes, callable as an on_outcome hook.
++
++    RoutedLLM.chat calls the recorder once per attempt. The list is
++    capped (oldest outcomes drop first) so a long-running process
++    cannot grow it without bound. mark_verified() is the only path to
++    verified=True: something outside the chat path must have checked
++    the result independently.
++    """
++
++    def __init__(self, *, max_outcomes: int = 1000) -> None:
++        self._outcomes: list[RouteOutcome] = []
++        self._max = max(1, int(max_outcomes))
++
++    def __call__(self, outcome: RouteOutcome) -> None:
++        self.record(outcome)
++
++    def record(self, outcome: RouteOutcome) -> RouteOutcome:
++        self._outcomes.append(outcome)
++        overflow = len(self._outcomes) - self._max
++        if overflow > 0:
++            del self._outcomes[:overflow]
++        return outcome
++
++    def mark_verified(self, index: int = -1) -> RouteOutcome:
++        """Upgrade one recorded outcome to verified (and completed)."""
++        outcome = replace(self._outcomes[index], verified=True, completed=True)
++        self._outcomes[index] = outcome
++        return outcome
++
++    def outcomes(self) -> list[RouteOutcome]:
++        return list(self._outcomes)
++
++    def summarise(self) -> list[RouteStats]:
++        return summarise(self._outcomes)
++
++    def render(self) -> str:
++        return render_markdown(self.summarise())
++
++
++# Process-lifetime sink wired into RoutedLLM by main.py. Bounded by
++# RouteRecorder itself; read back via summarise()/render() above.
++LIVE_RECORDER = RouteRecorder()
+diff --git a/core/routing_runtime.py b/core/routing_runtime.py
+index f638a69..b6178ec 100644
+--- a/core/routing_runtime.py
++++ b/core/routing_runtime.py
+@@ -4,16 +4,23 @@
+ candidate routes and fails over the way the one-shot ladder in `core/gemini.py`
+ does: rest what failed before it answered, skip what is out of quota, and
+ never switch once words were spoken.
++
++Every attempt is also measured (issue #167): the on_outcome hook receives one
++core.route_scorecard.RouteOutcome per route tried — completed, latency and
++tokens. "Verified" is never set here; only an independent checker downstream
++may claim it (RouteRecorder.mark_verified).
+ """
+ 
+ from __future__ import annotations
+ 
+ import asyncio
+ import re
++import time
+ from collections.abc import Callable
+ from typing import Any
+ 
+ from core import failures
++from core.route_scorecard import RouteOutcome
+ from core.routing import (
+     Provider, Purpose, Refusal, Route, RoutingTable, apply_switch, parse_switch,
+ )
+@@ -82,7 +89,8 @@ class RoutedLLM:
+     def __init__(self, table: RoutingTable, clients: dict[str, Any],
+                  provider_ids: dict[str, str], *, log: Callable[[str], None] | None = None,
+                  persist: Callable[[str], None] | None = None,
+-                 on_cost_warning: Callable[[dict], None] | None = None) -> None:
++                 on_cost_warning: Callable[[dict], None] | None = None,
++                 on_outcome: Callable[[RouteOutcome], None] | None = None) -> None:
+         self.table = table
+         self._clients = {str(key).lower(): value for key, value in clients.items()}
+         self._provider_ids = {str(key).lower(): str(value)
+@@ -90,8 +98,29 @@ class RoutedLLM:
+         self._log = log or (lambda _message: None)
+         self._persist = persist or (lambda _provider_id: None)
+         self._on_cost_warning = on_cost_warning or (lambda _warning: None)
++        # Issue #167 live recording: one RouteOutcome per attempt. The hook
++        # only ever sees completed/latency/tokens — verified is decided by
++        # whoever checks the result afterwards (core.route_scorecard).
++        self._on_outcome = on_outcome or (lambda _outcome: None)
+         self._caps = self._shared_caps()
+ 
++    def _record_outcome(self, route: Route, *, completed: bool,
++                        started: float, tokens: int) -> None:
++        """Report one attempt's measured outcome; a recorder fault never breaks chat."""
++        outcome = RouteOutcome(
++            purpose=Purpose.CONVERSATION.value,
++            provider=route.provider,
++            model=route.model,
++            completed=completed,
++            latency_s=max(0.0, time.monotonic() - started),
++            tokens=max(0, int(tokens or 0)),
++        )
++        try:
++            self._on_outcome(outcome)
++        except Exception as error:  # noqa: BLE001 — instrumentation isolates itself
++            failures.note("routing_runtime.outcome", error,
++                          detail="route outcome recorder failed")
++
+     def _shared_caps(self) -> dict:
+         """Expose only capabilities shared by every selectable model."""
+         caps = [getattr(client, "caps", {}) or {} for client in self._clients.values()]
+@@ -194,13 +223,16 @@ class RoutedLLM:
+             produced = 0
+             request_recorded = False
+             announced = False
++            started = time.monotonic()
++            route_tokens = 0
+             try:
+                 async for event in client.chat(messages, tools, **kwargs):
+                     usage = event.get("usage") if isinstance(event, dict) else None
+                     if isinstance(usage, dict):
+-                        request_recorded, announced = await self._record_usage(
++                        request_recorded, announced, used = await self._record_usage(
+                             route, usage, request_recorded, announced
+                         )
++                        route_tokens += used
+                         continue
+                     if produced == 0:
+                         if not request_recorded:
+@@ -212,8 +244,12 @@ class RoutedLLM:
+                     produced += 1
+                     yield event
+             except asyncio.CancelledError:
++                self._record_outcome(route, completed=False, started=started,
++                                     tokens=route_tokens)
+                 raise
+             except Exception as error:                     # noqa: BLE001
++                self._record_outcome(route, completed=False, started=started,
++                                     tokens=route_tokens)
+                 if produced:
+                     self._note(f"{route.provider} dropped mid-answer — not "
+                                "switching, or the reply would repeat or "
+@@ -226,10 +262,14 @@ class RoutedLLM:
+                 # An empty answer from the provider is treated as a failed turn
+                 # so the ladder advances to the next candidate route instead of
+                 # dropping the conversation in silence.
++                self._record_outcome(route, completed=False, started=started,
++                                     tokens=route_tokens)
+                 self._note(f"{route.provider} returned an empty answer — falling back")
+                 last_error = RuntimeError(f"{route.provider} returned an empty answer")
+                 self._rest(route, last_error)
+                 continue
++            self._record_outcome(route, completed=True, started=started,
++                                 tokens=route_tokens)
+             return
+ 
+         if last_error is not None:
+@@ -238,7 +278,8 @@ class RoutedLLM:
+                       "check ENGINE & PROVIDERS")
+ 
+     async def _record_usage(self, route: Route, usage: dict,
+-                            request_recorded: bool, announced: bool) -> tuple[bool, bool]:
++                            request_recorded: bool, announced: bool) -> tuple[bool, bool, int]:
++        """Record provider usage; also returns the attempt's token total for #167."""
+         input_tokens, output_tokens, total_tokens, units = _usage_counts(usage)
+         cost_result = await asyncio.to_thread(
+             self.table.record_use, route, 0 if request_recorded else 1,
+@@ -251,7 +292,7 @@ class RoutedLLM:
+                 self._log("SYS: Cost warning callback failed.")
+         if not announced:
+             self._announce(route)
+-        return True, True
++        return True, True, total_tokens
+ 
+     def _announce(self, route: Route) -> None:
+         message = f"ROUTE: purpose=conversation model={route.describe()}"
+diff --git a/custom_jarvis/planner.py b/custom_jarvis/planner.py
+index a5c2536..e020678 100644
+--- a/custom_jarvis/planner.py
++++ b/custom_jarvis/planner.py
+@@ -188,9 +188,21 @@ class AutonomousPlanner:
+         tool_registry: Optional[ToolRegistry] = None,
+         max_steps: Optional[int] = None,
+         verbose: bool = True,
++        route_through_gateway: bool = False,
++        gateway_timeout_s: float = 120.0,
+     ):
+         self.brain = brain or JarvisBrain()
+         self.tool_registry = tool_registry or default_tool_registry
++        if route_through_gateway:
++            # Issue #162: execute planner tools via core.tool_gateway
++            # (ExecutionContext, timeout, audit) behind the same
++            # ToolResult-shaped surface — see planner_gateway.py. Opt-in
++            # until the default routing is flipped deliberately.
++            from custom_jarvis.planner_gateway import GatewayPlannerTools
++
++            self.tool_registry = GatewayPlannerTools(
++                self.tool_registry, timeout_s=gateway_timeout_s
++            )
+         self.max_steps = max_steps or config.MAX_PLAN_STEPS
+         self.verbose = verbose
+         self.governor = None
+diff --git a/custom_jarvis/planner_gateway.py b/custom_jarvis/planner_gateway.py
+new file mode 100644
+index 0000000..5932e15
+--- /dev/null
++++ b/custom_jarvis/planner_gateway.py
+@@ -0,0 +1,105 @@
++"""Route planner tool execution through the unified gateway (#162).
++
++The voice/main path already executes through core.tool_gateway
++(ExecutionContext with args digest, timeout, outcome contract, audit);
++the planner path called ToolRegistry.execute directly. This adapter
++closes that seam without breaking the planner's synchronous,
++ToolResult-shaped interface:
++
++* every call registers the underlying tool as a gateway inline handler
++  and dispatches with a fresh ExecutionContext (approved-args digest,
++  timeout), so telemetry/audit/outcome parsing apply identically;
++* the handler stashes the registry's ToolResult by correlation id, so
++  planner-consumed metadata (verification, evidence, backup_id,
++  requires_user_action, ...) survives the text-shaped gateway outcome
++  untouched — the gateway never has to understand tool results;
++* calls the gateway itself refuses (unknown tool, exception before the
++  handler ran) come back as synthesized ToolResults carrying the
++  gateway status, so the planner's failure/reflection path sees one
++  uniform shape.
++
++Attribute access for anything else (engine, on_approval, begin_plan)
++delegates to the wrapped registry, so wrappers such as
++ControlledRegistry keep their approval behaviour when the planner
++swaps its on_approval observer.
++
++Timeout honesty: the gateway preempts awaitable handlers at timeout;
++synchronous registry handlers run to completion on the dispatch
++thread, exactly as a direct execute() did before. The #148
++outcome_unknown rule therefore applies where preemption is possible
++and is documented, not silently assumed, elsewhere.
++
++execute() must be called from synchronous code (no running event
++loop): each call drives one dispatch on its own loop.
++"""
++
++from __future__ import annotations
++
++import asyncio
++
++from core.tool_gateway import ExecutionContext, ToolGateway
++from custom_jarvis.tools import ToolResult
++
++
++class GatewayPlannerTools:
++    """ToolRegistry-shaped facade executing via core.tool_gateway."""
++
++    def __init__(self, registry, *, timeout_s: float = 120.0):
++        self._registry = registry
++        self._gateway = ToolGateway()
++        self._timeout_s = float(timeout_s)
++        self._results: dict[str, ToolResult] = {}
++
++    # -- delegation: engine, on_approval, begin_plan, anything else -------
++
++    def __getattr__(self, name):
++        if name.startswith("_"):
++            raise AttributeError(name)
++        return getattr(self.__dict__["_registry"], name)
++
++    def __setattr__(self, name, value):
++        if name.startswith("_"):
++            super().__setattr__(name, value)
++        else:
++            setattr(self.__dict__["_registry"], name, value)
++
++    # -- registry-shaped surface -------------------------------------------
++
++    def list_tools(self, category=None):
++        if category is None:
++            return self._registry.list_tools()
++        try:
++            return self._registry.list_tools(category)
++        except TypeError:
++            return [row for row in self._registry.list_tools()
++                    if row.get("category") == category]
++
++    def execute(self, name: str, **kwargs) -> ToolResult:
++        """Run one tool through the gateway; always returns a ToolResult."""
++        ctx = ExecutionContext.create(name, kwargs, timeout_s=self._timeout_s)
++
++        def handler(args, _ctx):
++            result = self._registry.execute(name, **args)
++            self._results[_ctx.correlation_id] = result
++            if result.success:
++                return result.output or "Done."
++            return result.error or "Failed."
++
++        self._gateway.register_inline(name, handler)
++        outcome = asyncio.run(
++            self._gateway.dispatch(name, dict(kwargs), context=ctx))
++        stashed = self._results.pop(ctx.correlation_id, None)
++        if stashed is not None:
++            return stashed
++        failed = outcome.reason_code == "exception" or outcome.status == "failed"
++        metadata = {
++            "gateway_status": outcome.status,
++            "gateway_correlation": ctx.correlation_id,
++        }
++        return ToolResult(
++            success=not failed,
++            output="" if failed else outcome.raw_result,
++            error=outcome.raw_result if failed else None,
++            execution_time=round(outcome.duration_ms / 1000.0, 3),
++            metadata=metadata,
++        )
+diff --git a/docs/CAPABILITY_CONTRACT_MAP.md b/docs/CAPABILITY_CONTRACT_MAP.md
+index a8f1f6a..22814eb 100644
+--- a/docs/CAPABILITY_CONTRACT_MAP.md
++++ b/docs/CAPABILITY_CONTRACT_MAP.md
+@@ -96,11 +96,34 @@ wraps one side leaves the other's tools unenforced.
+   checkpoints resume without re-running finished work
+   (`tests/test_task_dag_executor.py`).
+ 
++## What round 36 landed (2026-12-30)
++
++- **Gateway routing available (#162).**
++  `custom_jarvis/planner_gateway.GatewayPlannerTools` wraps any
++  registry in the same ToolResult surface while dispatching through
++  `core.tool_gateway` (ExecutionContext digest, timeout, audit,
++  telemetry); the registry's ToolResult is stashed by correlation id
++  so planner metadata survives the gateway's text outcome.
++  `AutonomousPlanner(route_through_gateway=True)` opts in; the default
++  still executes directly. Delegated attributes (engine, on_approval)
++  keep `ControlledRegistry` approval behaviour intact.
++- **Live route recording (#167).** `RoutedLLM.chat` reports one
++  `RouteOutcome` per attempt via its `on_outcome` hook (completed,
++  latency, tokens from provider usage events); main wires it to the
++  bounded `core.route_scorecard.LIVE_RECORDER`. Chat never claims
++  "verified" — `RouteRecorder.mark_verified` is the only path, for
++  whoever checks a result independently.
++- **Radar producers (#172).** `core/radar_producers.py`: repeated
++  tool failures in a window, degraded measured routes (scorecard
++  stats in), and stale PRs — pure functions feeding `Radar.ingest`.
++
+ ## Remaining for #162/#163/#164
+ 
+-1. Route planner execution through `ToolGateway` (or prove the
++1. Flip the planner's default to gateway routing (or prove the
+    contract check is equivalent at every seam: schema validation,
+-   policy decision, approval evidence, timeout/outcome, verifier).
++   policy decision, approval evidence, timeout/outcome, verifier) —
++   the adapter exists and is tested; the default flip is a deliberate
++   soak decision, not yet taken.
+ 2. Consume `_auth_context` inside gateway/planner handlers; persist
+    nothing — PAI/Hub stays the authority of record.
+ 3. Have the planner consume `task_dag_executor` directly and convert
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 888579f..31388f0 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -3,7 +3,7 @@
+ Generated by `python scripts/map.py --write`. Do not edit by hand;
+ edit the module docstring instead and run it again.
+ 
+-## `core/` — 103 modules, 30,400 lines
++## `core/` — 104 modules, 30,642 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -37,10 +37,10 @@ edit the module docstring instead and run it again.
+ | `custom_gate.py` | 445 | Human-only, fail-closed action gate for both MARK voice engines. | test_architecture_boundaries, test_batch_gate, test_boundary_guard, test_computer_settings_receipt, test_display_text, test_gate_auth_context, test_gate_holds_input, test_mark_integration, test_policy |
+ | `digest.py` | 221 | core/digest.py — the daily digest: it tells you, and it does nothing else. | test_auth_context, test_background_loops, test_computer_settings_receipt, test_crash, test_gate_auth_context, test_plugins_bundle, test_proof_gate, test_self_change, test_suite_assistant |
+ | `display_text.py` | 93 | core/display_text.py — text that is shown to the owner for a decision, shown as it is. | test_display_text |
+-| `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_bootstrap, test_boundary_guard, test_hybrid_ipc, test_live_probe, test_live_transport, test_setup_overlay_detect, test_workflow_hygiene |
++| `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_bootstrap, test_boundary_guard, test_hybrid_ipc, test_live_probe, test_live_transport, test_planner_gateway, test_setup_overlay_detect, test_workflow_hygiene |
+ | `evolution_rubrics.py` | 99 | Dynamic rubric generation and multi-paradigm architecture tournament for Ultron. | test_evolution_rubrics |
+ | `expression.py` | 293 | core/expression.py — what the face is feeling, as numbers. | test_expression, test_launchers, test_plugins_bundle, test_upstream_sync |
+-| `failures.py` | 130 | Where a failure goes when nothing can be done about it. | test_background_loops, test_child_output, test_computer_capability, test_config_safety, test_crash, test_dispatch_smoke, test_file_controller_hardening, test_gemini_resilience, test_health_center, test_hybrid_ipc, test_installer, test_leaf_generations, test_memory_safety, test_native_watch, test_providers_panel_reports, test_self_change, test_suite_assistant, test_tool_contract, test_tool_gateway, test_triggers, test_tts_fallback, test_video_player, test_wake_word |
++| `failures.py` | 130 | Where a failure goes when nothing can be done about it. | test_background_loops, test_child_output, test_computer_capability, test_config_safety, test_crash, test_dispatch_smoke, test_file_controller_hardening, test_gemini_resilience, test_health_center, test_hybrid_ipc, test_installer, test_leaf_generations, test_memory_safety, test_native_watch, test_providers_panel_reports, test_radar_producers, test_self_change, test_suite_assistant, test_tool_contract, test_tool_gateway, test_triggers, test_tts_fallback, test_video_player, test_wake_word |
+ | `fuzzy.py` | 488 | core/fuzzy.py — matching what somebody said to what is actually installed. | test_fuzzy |
+ | `gemini.py` | 1,024 | One place where the assistant's one-shot Gemini calls are made. | test_api_key_detect, test_gemini_api_version, test_gemini_local_auto_fallback, test_gemini_resilience, test_live_probe, test_local_fallback, test_routing_runtime, test_suite_assistant, test_suite_providers |
+ | `github.py` | 202 | core/github.py — GitHub, natively, with the token kept where tokens belong. | test_boot_guard, test_dependency_policy, test_file_controller_hardening, test_hybrid_ipc, test_lint_ratchet, test_native_build_check, test_native_watch, test_pr_readiness, test_readme, test_removed_features, test_schedule_packs, test_self_change, test_suite_algorithms, test_suite_safety, test_supervisor_source, test_upstream_sync, test_web_platforms, test_workflow_hygiene |
+@@ -61,9 +61,9 @@ edit the module docstring instead and run it again.
+ | `memory_consent.py` | 96 | core/memory_consent.py — remembering is a decision the user makes, not a side effect. | test_memory_safety, test_suite_safety |
+ | `native_core.py` | 250 | core/native_core.py — the Rust helper (`native/ultron-core`), seen from the Python side: the freeze watch. | test_native_build_check, test_native_watch |
+ | `numerics.py` | 154 | core/numerics.py — the small amount of numerical mathematics this project needs. | test_suite_algorithms |
+-| `opportunity_radar.py` | 144 | Deduplicated opportunity signals: normalize, fingerprint, suppress. | test_opportunity_radar |
++| `opportunity_radar.py` | 144 | Deduplicated opportunity signals: normalize, fingerprint, suppress. | test_opportunity_radar, test_radar_producers |
+ | `orchestrator.py` | 1,363 | The second way to hold the conversation: speech in, a model, speech out. | test_core_foundation, test_native_claims |
+-| `outcome.py` | 274 | core/outcome.py — what a tool tells the model when it is done. | test_action_audit, test_autonomy_upgrades, test_boot_guard, test_bugfix_pass, test_hybrid_ipc, test_memory_safety, test_metacog, test_metacog_service, test_task_dag_executor, test_tool_gateway, test_upstream_sync |
++| `outcome.py` | 274 | core/outcome.py — what a tool tells the model when it is done. | test_action_audit, test_autonomy_upgrades, test_boot_guard, test_bugfix_pass, test_hybrid_ipc, test_memory_safety, test_metacog, test_metacog_service, test_planner_gateway, test_task_dag_executor, test_tool_gateway, test_upstream_sync |
+ | `paths.py` | 26 | core/paths.py — where Ultron keeps its own state, decided in one place. | test_applescript_quoting, test_ast_guardian_bypasses, test_bugfix_pass, test_crash, test_edge_cases, test_file_processor_safety, test_native_build_check, test_removed_features, test_updater, test_upstream_sync, test_wallpaper_url |
+ | `personas.py` | 96 | Assistant personas: behavior and face animation, independent of appearance. | test_personas |
+ | `philosophy.py` | 399 | core/philosophy.py — the minds Ultron thinks with. | test_bootstrap, test_philosophy, test_policy_coverage |
+@@ -73,11 +73,12 @@ edit the module docstring instead and run it again.
+ | `policy.py` | 480 | core/policy.py — risk tiers that decide whether an action needs a human. | test_action_audit, test_architecture_boundaries, test_ast_guardian, test_ast_guardian_bypasses, test_boundary_guard, test_bugfix_pass, test_fast_gate_groups, test_gate_holds_input, test_leaf_reload, test_local_detector, test_mcp_client, test_mental, test_policy, test_policy_coverage, test_prompt_editor, test_prompt_gate, test_self_change, test_self_modify_gate, test_suite_assistant, test_suite_providers, test_suite_safety, test_tool_contract, test_update_releases, test_wallpaper_url |
+ | `process_watch.py` | 519 | core/process_watch.py — supervising the jobs Ultron did not start. | test_process_watch, test_sidecar |
+ | `prompt_store.py` | 409 | The system prompt, as a thing the owner can read and the assistant can edit. | test_prompt_editor, test_prompt_gate |
++| `radar_producers.py` | 151 | Opportunity-radar signal producers: raw events in, Signals out (#172). | test_radar_producers |
+ | `reconnect_policy.py` | 152 | core/reconnect_policy.py — why the session dropped, and what to do about it. | test_api_key_detect, test_suite_providers |
+ | `reputation.py` | 205 | core/reputation.py — how much to trust a tool, as a number with an error bar. | test_suite_algorithms |
+-| `route_scorecard.py` | 146 | Measured route quality: cost and latency per *verified* success. | test_route_scorecard |
+-| `routing.py` | 686 | core/routing.py — which provider and model answers which kind of request. | test_branch_report, test_edge_cases, test_routing, test_routing_runtime, test_sandbox_hardening, test_self_healing, test_session_memory_search, test_setup_overlay_detect |
+-| `routing_runtime.py` | 374 | Runtime adapter from the pure routing table to configured LLM clients. | test_routing_runtime |
++| `route_scorecard.py` | 196 | Measured route quality: cost and latency per *verified* success. | test_radar_producers, test_route_scorecard, test_routing_recording |
++| `routing.py` | 686 | core/routing.py — which provider and model answers which kind of request. | test_branch_report, test_edge_cases, test_routing, test_routing_recording, test_routing_runtime, test_sandbox_hardening, test_self_healing, test_session_memory_search, test_setup_overlay_detect |
++| `routing_runtime.py` | 415 | Runtime adapter from the pure routing table to configured LLM clients. | test_routing_recording, test_routing_runtime |
+ | `sandbox.py` | 227 | OS-level subprocess containment for ULTRON (Windows Job Objects + POSIX rlimit). | test_architecture_boundaries, test_native_claims, test_sandbox, test_sandbox_hardening, test_ui_diagnostics |
+ | `secret_store.py` | 136 | Reversible secret protection for ULTRON configuration stores. | test_architecture_boundaries, test_secret_store |
+ | `self_change.py` | 735 | core/self_change.py — Ultron changing its own body, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_health_center, test_policy_coverage, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
+@@ -88,7 +89,7 @@ edit the module docstring instead and run it again.
+ | `stt.py` | 93 | Speech-to-Text engines for MARK XL. | test_local_fallback, test_proof_gate, test_routing_runtime |
+ | `themes.py` | 51 | Named visual presets for the Ultron HUD; UI code owns applying the palette. | test_themes |
+ | `tool_catalog.py` | 268 | core/tool_catalog.py — Ultron's knowledge of its own hands. | test_capability_contract, test_capability_guide, test_health_center, test_suite_safety |
+-| `tool_gateway.py` | 288 | Unified capability gateway and execution contracts for ULTRON. | test_architecture_boundaries, test_tool_gateway |
++| `tool_gateway.py` | 288 | Unified capability gateway and execution contracts for ULTRON. | test_architecture_boundaries, test_planner_gateway, test_tool_gateway |
+ | `tool_prompt.py` | 120 | How a tool is described to the model — and what makes it ever get called. | test_triggers |
+ | `tool_usage.py` | 245 | Which tools are actually called — the other half of a trigger. | test_bugfix_pass, test_config_safety, test_tool_gateway, test_tool_usage_loop, test_triggers |
+ | `trie.py` | 140 | core/trie.py — a prefix tree for "what could they be about to say?". | test_suite_algorithms |
+@@ -111,14 +112,14 @@ edit the module docstring instead and run it again.
+ | `webapi.py` | 159 | core/webapi.py — one bounded, cached JSON reader for the public web. | test_schedule_packs, test_web_platforms |
+ | `worktree_isolation.py` | 44 | Ephemeral git worktree isolation for safe automated code edits and tests. | test_pillar4_capabilities |
+ 
+-## `custom_jarvis/` — 40 modules, 15,813 lines
++## `custom_jarvis/` — 41 modules, 15,930 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+ | `addon_runtime.py` | 692 | Optional execution evidence layer; retains the existing approval boundary. | test_autonomy_upgrades, test_repair_judgment, test_shipping, test_unified_undo |
+ | `addon_tools.py` | 539 | Additive, bounded inspection skills. No imports execute projects or install packages. | test_autonomy_upgrades |
+ | `autonomy_governor.py` | 122 | One shared, lock-protected session budget; never authorizes a tool. | test_autonomy_upgrades, test_decision_layers |
+-| `brain.py` | 1,379 | Jarvis Brain - LLM reasoning, intent classification, and skill routing. | test_autonomy_upgrades, test_plan_state, test_planner_contract_enforcement, test_setup_overlay_detect |
++| `brain.py` | 1,379 | Jarvis Brain - LLM reasoning, intent classification, and skill routing. | test_autonomy_upgrades, test_plan_state, test_planner_contract_enforcement, test_planner_gateway, test_setup_overlay_detect |
+ | `compat.py` | 196 | Optional-dependency adapters; importing this module needs only Python. | test_autonomy_upgrades |
+ | `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_boundary_guard, test_capability_contract, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_live_probe, test_local_detector, test_local_model, test_mcp_client, test_policy, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
+ | `evidence.py` | 203 | Bounded file verification and conflict-aware write backups. | test_autonomy_upgrades, test_bandit_weighted, test_crash, test_dependency_policy, test_doc_references, test_evolve_script, test_fuzzy, test_meta_tool_radar, test_plan_state, test_proof_gate, test_provider_schema, test_repair_judgment, test_suite_algorithms, test_suite_assistant, test_unified_undo |
+@@ -133,12 +134,13 @@ edit the module docstring instead and run it again.
+ | `metacog.py` | 609 | custom_jarvis/metacog.py — knowing what it knows, and learning how it learns. | test_autonomy_upgrades, test_bandit_weighted, test_decision_layers, test_ledger_selfcheck, test_metacog, test_metacog_service |
+ | `metacog_tools.py` | 404 | custom_jarvis/metacog_tools.py — the metacognitive tools, as tools. | test_autonomy_upgrades |
+ | `pack_tools.py` | 89 | custom_jarvis/pack_tools.py — the handles that let Ultron extend itself. | test_schedule_packs |
+-| `plan_state.py` | 319 | One plan on disk, so a restart does not lose the work. | test_autonomy_upgrades, test_metacog_service, test_plan_state, test_planner_contract_enforcement |
+-| `planner.py` | 971 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_self_healing |
++| `plan_state.py` | 319 | One plan on disk, so a restart does not lose the work. | test_autonomy_upgrades, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_gateway |
++| `planner.py` | 983 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_gateway, test_self_healing |
++| `planner_gateway.py` | 105 | Route planner tool execution through the unified gateway (#162). | test_planner_gateway |
+ | `preflight.py` | 248 | Read-only preconditions, dependency-aware incidents and optimistic drift guards. | test_autonomy_upgrades |
+ | `repair_adapter.py` | 429 | A bounded Python-shaped argument adapter language, NOT arbitrary Python exec. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `repair_judgment.py` | 127 | Deterministic repair applicability, not model confidence or authorization. | test_repair_judgment |
+-| `runtime.py` | 181 | Explicit execution boundaries for the native command center. | test_architecture_boundaries, test_boundary_guard, test_dispatch_smoke, test_health_center, test_repair_judgment, test_routing_runtime, test_self_healing, test_suite_providers |
++| `runtime.py` | 181 | Explicit execution boundaries for the native command center. | test_architecture_boundaries, test_boundary_guard, test_dispatch_smoke, test_health_center, test_repair_judgment, test_routing_recording, test_routing_runtime, test_self_healing, test_suite_providers |
+ | `schedule.py` | 153 | custom_jarvis/schedule.py — when to interrupt you, and when not to. | test_expression, test_schedule_packs, test_session_memory_search, test_suite_providers, test_upstream_sync |
+ | `self_healing.py` | 531 | Bounded, evidence-driven repair orchestration and explicit provider escalation. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `selfupdate.py` | 250 | custom_jarvis/selfupdate.py — update from GitHub without losing the session. | test_shipping |
+@@ -151,17 +153,17 @@ edit the module docstring instead and run it again.
+ | `skills.py` | 585 | Auditable skill recipes: deterministic tool plans, never generated Python code. | test_agent_playbook, test_autonomy_upgrades, test_capability_guide, test_curriculum, test_glossary, test_mark_integration, test_meta_tool_radar, test_metacog_service, test_schedule_packs, test_shipping, test_skill_docs |
+ | `task_dag.py` | 140 | Durable dependency-aware task DAG: model + validation (issue #163). | test_task_dag, test_task_dag_executor |
+ | `task_dag_executor.py` | 233 | Durable task-DAG executor: runs validated graphs, resumes safely (#163). | test_task_dag_executor |
+-| `telemetry.py` | 105 | Notice when Ultron itself gets slower, without a threshold that goes stale. | test_decision_layers, test_system_monitor |
+-| `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_capability_contract, test_edge_cases, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_planner_contract_enforcement, test_policy_coverage, test_provider_schema, test_repair_judgment, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
++| `telemetry.py` | 105 | Notice when Ultron itself gets slower, without a threshold that goes stale. | test_decision_layers, test_planner_gateway, test_system_monitor |
++| `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_capability_contract, test_edge_cases, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_planner_contract_enforcement, test_planner_gateway, test_policy_coverage, test_provider_schema, test_repair_judgment, test_routing_recording, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
+ | `update_releases.py` | 262 | Validate signed release metadata before a future staged updater uses it. | test_update_releases |
+-| `vision.py` | 139 | Optional OpenAI-compatible vision transport; disabled until explicitly configured. | test_autonomy_upgrades, test_edge_cases, test_live_config, test_live_transport, test_local_detector, test_metacog_service, test_native_claims, test_routing_runtime, test_ui_bridge, test_ui_ladder |
++| `vision.py` | 139 | Optional OpenAI-compatible vision transport; disabled until explicitly configured. | test_autonomy_upgrades, test_edge_cases, test_live_config, test_live_transport, test_local_detector, test_metacog_service, test_native_claims, test_routing_recording, test_routing_runtime, test_ui_bridge, test_ui_ladder |
+ 
+ ## `plugins/` — 15 modules, 1,531 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+ | `crypto_ident.py` | 113 | crypto_ident — what is this string, and what is this file? | test_plugins_bundle, test_suite_safety |
+-| `custom_jarvis.py` | 67 | Our extra evidence/repair capabilities, hosted inside the original MARK HUD. | test_api_key_detect, test_architecture_boundaries, test_autonomy_upgrades, test_bandit_weighted, test_capability_contract, test_child_output, test_decision_layers, test_dispatch_smoke, test_fast_gate_groups, test_health_center, test_ledger_selfcheck, test_local_fallback, test_mark_integration, test_mcp_client, test_meta_tool_radar, test_metacog, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_policy, test_repair_judgment, test_schedule_packs, test_self_healing, test_self_modify_gate, test_shipping, test_source_hygiene, test_suite_assistant, test_suite_safety, test_task_dag, test_task_dag_executor, test_tool_contract, test_unified_undo, test_update_releases, test_upstream_sync, test_web_platforms |
++| `custom_jarvis.py` | 67 | Our extra evidence/repair capabilities, hosted inside the original MARK HUD. | test_api_key_detect, test_architecture_boundaries, test_autonomy_upgrades, test_bandit_weighted, test_capability_contract, test_child_output, test_decision_layers, test_dispatch_smoke, test_fast_gate_groups, test_health_center, test_ledger_selfcheck, test_local_fallback, test_mark_integration, test_mcp_client, test_meta_tool_radar, test_metacog, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_gateway, test_policy, test_repair_judgment, test_schedule_packs, test_self_healing, test_self_modify_gate, test_shipping, test_source_hygiene, test_suite_assistant, test_suite_safety, test_task_dag, test_task_dag_executor, test_tool_contract, test_unified_undo, test_update_releases, test_upstream_sync, test_web_platforms |
+ | `dev_cron.py` | 140 | dev_cron — explain a cron expression in words, and say when it runs next. | test_plugins_bundle, test_suite_safety |
+ | `dev_hash.py` | 70 | dev_hash — hashes, HMAC and base64, in one place. | test_plugins_bundle, test_suite_safety |
+ | `dev_json.py` | 88 | dev_json — look at JSON properly instead of guessing. | test_plugins_bundle, test_suite_safety |
+@@ -224,7 +226,7 @@ edit the module docstring instead and run it again.
+ | `engine_pipeline.py` | 17 | Backward-compatible re-export shim for ``core.orchestrator``. | test_architecture_boundaries, test_audio_features, test_core_foundation, test_live_config, test_live_transport, test_routing_runtime, test_suite_assistant |
+ | `key_detect.py` | 212 | Paste-any-key onboarding: recognise which platform an API key belongs to. | test_api_key_detect |
+ | `llm_openai.py` | 826 | One file, every OpenAI-compatible endpoint — local servers and hosted APIs alike. | test_bugfix_pass, test_edge_cases, test_routing_runtime, test_suite_providers |
+-| `registry.py` | 203 | Discovery and configuration for the providers folder. | test_app_resolver, test_auth_context, test_autonomy_upgrades, test_capability_contract, test_dispatch_smoke, test_edge_cases, test_live_config, test_live_transport, test_mark_integration, test_mcp_client, test_mental, test_planner_contract_enforcement, test_plugins_bundle, test_policy_coverage, test_proof_gate, test_providers_panel_reports, test_repair_judgment, test_schedule_packs, test_suite_safety, test_task_dag_executor, test_tool_contract, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
++| `registry.py` | 203 | Discovery and configuration for the providers folder. | test_app_resolver, test_auth_context, test_autonomy_upgrades, test_capability_contract, test_dispatch_smoke, test_edge_cases, test_live_config, test_live_transport, test_mark_integration, test_mcp_client, test_mental, test_planner_contract_enforcement, test_planner_gateway, test_plugins_bundle, test_policy_coverage, test_proof_gate, test_providers_panel_reports, test_repair_judgment, test_schedule_packs, test_suite_safety, test_task_dag_executor, test_tool_contract, test_triggers, test_unified_undo, test_upstream_sync, test_web_platforms |
+ | `schema.py` | 458 | Tool declarations, translated — and trimmed to what a small model can hold. | test_edge_cases, test_hybrid_ipc, test_live_config, test_mcp_client, test_prompt_gate, test_provider_schema, test_repair_judgment, test_self_modify_gate, test_tool_contract |
+ | `stt_whisper.py` | 394 | Speech recognition — on this machine, or through a transcription API. | test_local_fallback, test_suite_providers |
+ | `tts_elevenlabs.py` | 301 | ElevenLabs speech synthesis — the multilingual voice. | test_suite_providers |
+@@ -277,7 +279,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 171 modules, 43,933 lines
++## `tests/` — 174 modules, 44,306 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -383,6 +385,7 @@ edit the module docstring instead and run it again.
+ | `test_piper_download.py` | 197 | `providers/tts_piper.py` `download`: a voice is listed as installed only when both of its files are whole. | — |
+ | `test_plan_state.py` | 260 | A plan must survive a restart. These tests kill the process and start it again. | — |
+ | `test_planner_contract_enforcement.py` | 86 | Issue #162: the planner loop enforces the capability contract. | — |
++| `test_planner_gateway.py` | 128 | Issue #162: planner execution can route through core.tool_gateway. | — |
+ | `test_plugins_bundle.py` | 262 | Tests for the twelve shipped plugins, run through the real plugin loader. | — |
+ | `test_policy.py` | 313 | Offline tests for risk-tiered consent (core/policy.py + core/custom_gate.py). | — |
+ | `test_policy_coverage.py` | 98 | Tripwires for known core/policy.py table drift (issues #176, #180). | test_policy |
+@@ -394,11 +397,13 @@ edit the module docstring instead and run it again.
+ | `test_provider_schema.py` | 239 | tests/test_provider_schema.py — the exact list the provider is handed. | test_provider_schema |
+ | `test_providers_panel_reports.py` | 321 | tests/test_providers_panel_reports.py — what a worker thread of the provider panel reports must reach the panel, and must not touch Qt. | test_providers_panel_reports |
+ | `test_providers_panel_threads.py` | 293 | tests/test_providers_panel_threads.py — a settings panel that is gone must not be called by a thread that outlives it. | test_providers_panel_reports, test_providers_panel_threads |
++| `test_radar_producers.py` | 104 | Issue #172: producers turn raw records into deduplicated Signals. | — |
+ | `test_readme.py` | 152 | tests/test_readme.py — the front page must not claim anything the tree lacks. | test_readme, test_verify_script |
+ | `test_removed_features.py` | 144 | What the owner took out stays out. | — |
+ | `test_repair_judgment.py` | 717 | Judgment gates, real file outcomes, fault injection and generated lifecycle tests. | — |
+ | `test_route_scorecard.py` | 90 | Issue #167 first slice: measured cost per verified success. | — |
+ | `test_routing.py` | 434 | Offline tests for provider routing and voice switching (core/routing.py). | — |
++| `test_routing_recording.py` | 141 | Issue #167: live route outcomes are recorded per attempt. | — |
+ | `test_routing_runtime.py` | 609 | Tests for provider routing at run time. | — |
+ | `test_runtime_files_ignored.py` | 213 | Every file the app can leave in the project folder is ignored by git, or this fails. | — |
+ | `test_sandbox.py` | 28 | Tests for core/sandbox.py — Windows Job Objects and POSIX rlimit containment. | — |
+diff --git a/main.py b/main.py
+index a3c355c..e1760c1 100644
+--- a/main.py
++++ b/main.py
+@@ -121,6 +121,7 @@ from core import reconnect_policy as _reconnect
+ from core import tool_prompt, tool_usage
+ from core import crash as _crash
+ from core.tool_gateway import ExecutionContext, ToolGateway, strip_null_args
++from core.route_scorecard import LIVE_RECORDER as _ROUTE_RECORDER
+ from core.leaf_generations import LeafGenerations
+ from custom_jarvis import local_fallback as _local
+ from custom_jarvis import mcp_client as _mcp
+@@ -3015,6 +3016,7 @@ class JarvisLive:
+                 route_table, route_clients, route_ids,
+                 log=self.ui.write_log, persist=persist_conversation_provider,
+                 on_cost_warning=self._announce_cost_warning,
++                on_outcome=_ROUTE_RECORDER,
+             )
+             self._routing_runtime = llm
+ 
+diff --git a/tests/test_planner_gateway.py b/tests/test_planner_gateway.py
+new file mode 100644
+index 0000000..2cafa9a
+--- /dev/null
++++ b/tests/test_planner_gateway.py
+@@ -0,0 +1,128 @@
++"""Issue #162: planner execution can route through core.tool_gateway.
++
++GatewayPlannerTools preserves the planner's ToolResult surface —
++including metadata the gateway's text outcome cannot carry — while
++gaining ExecutionContext/audit/telemetry. Delegated attributes
++(on_approval) still land on the wrapped registry, contract pre-flight
++still refuses before the gateway is involved, and the planner's
++opt-in flag wires it together end to end.
++"""
++
++from __future__ import annotations
++
++import tempfile
++import unittest
++from pathlib import Path
++from unittest.mock import MagicMock, patch
++
++from custom_jarvis import plan_state
++from custom_jarvis.planner import AutonomousPlanner
++from custom_jarvis.planner_gateway import GatewayPlannerTools
++from custom_jarvis.tools import ToolRegistry, ToolResult
++
++
++def _registry(calls):
++    registry = ToolRegistry()
++
++    @registry.register(name="verified_tool")
++    def verified_tool(path):
++        calls.append(path)
++        return ToolResult(True, output=f"wrote {path}",
++                          metadata={"verification": "verified",
++                                    "artifact_sha256": "abc"})
++
++    @registry.register(name="blocked_tool")
++    def blocked_tool():
++        calls.append("blocked")
++        return ToolResult(False, error="needs human",
++                          metadata={"requires_user_action": True})
++
++    @registry.register(name="plain_tool")
++    def plain_tool(text=""):
++        calls.append(text)
++        return f"echo {text}"
++
++    return registry
++
++
++class GatewayPlannerToolsTests(unittest.TestCase):
++    def setUp(self):
++        self.calls = []
++        self.registry = _registry(self.calls)
++        self.tools = GatewayPlannerTools(self.registry)
++
++    def test_success_preserves_result_and_metadata(self):
++        result = self.tools.execute("verified_tool", path="a.txt")
++        self.assertTrue(result.success)
++        self.assertEqual(result.output, "wrote a.txt")
++        self.assertEqual(result.metadata["verification"], "verified")
++        self.assertEqual(result.metadata["artifact_sha256"], "abc")
++
++    def test_failure_preserves_error_and_metadata(self):
++        result = self.tools.execute("blocked_tool")
++        self.assertFalse(result.success)
++        self.assertEqual(result.error, "needs human")
++        self.assertTrue(result.metadata["requires_user_action"])
++
++    def test_plain_return_value_still_wraps(self):
++        result = self.tools.execute("plain_tool", text="hi")
++        self.assertTrue(result.success)
++        self.assertEqual(result.output, "echo hi")
++
++    def test_unknown_tool_is_a_clean_failure(self):
++        result = self.tools.execute("ghost_tool")
++        self.assertFalse(result.success)
++        self.assertIn("not registered", result.error)
++
++    def test_list_tools_delegates(self):
++        names = {row["name"] for row in self.tools.list_tools()}
++        self.assertIn("verified_tool", names)
++
++    def test_attribute_writes_land_on_the_wrapped_registry(self):
++        sentinel = object()
++        self.tools.on_approval = sentinel
++        self.assertIs(self.registry.on_approval, sentinel)
++        self.assertIs(self.tools.on_approval, sentinel)
++
++    def test_gateway_telemetry_records_the_call(self):
++        self.tools.execute("plain_tool", text="x")
++        events = self.tools._gateway.recent_events()
++        self.assertEqual([e.tool for e in events], ["plain_tool"])
++
++
++class PlannerGatewayIntegrationTests(unittest.TestCase):
++    def setUp(self):
++        self.calls = []
++        self.registry = _registry(self.calls)
++        brain = MagicMock()
++        brain.reflect_and_correct.return_value = MagicMock(
++            action="ABORT", explanation="stop", new_tool_name=None,
++            new_tool_args=None)
++        self.planner = AutonomousPlanner(
++            brain=brain, tool_registry=self.registry, verbose=False,
++            route_through_gateway=True)
++        folder = tempfile.TemporaryDirectory()
++        self.addCleanup(folder.cleanup)
++        patcher = patch.object(plan_state, "FOLDER", Path(folder.name))
++        patcher.start()
++        self.addCleanup(patcher.stop)
++
++    def test_planner_executes_through_gateway(self):
++        result = self.planner.execute(
++            "write it",
++            prepared_steps=[{"tool_name": "verified_tool",
++                             "tool_args": {"path": "a.txt"}}])
++        self.assertTrue(result.success)
++        self.assertEqual(self.calls, ["a.txt"])
++        self.assertIsInstance(self.planner.tool_registry, GatewayPlannerTools)
++
++    def test_contract_refusal_still_preempts_the_gateway(self):
++        result = self.planner.execute(
++            "write it",
++            prepared_steps=[{"tool_name": "verified_tool", "tool_args": {}}])
++        self.assertFalse(result.success)
++        self.assertEqual(self.calls, [])  # gateway never reached
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_radar_producers.py b/tests/test_radar_producers.py
+new file mode 100644
+index 0000000..c149eed
+--- /dev/null
++++ b/tests/test_radar_producers.py
+@@ -0,0 +1,104 @@
++"""Issue #172: producers turn raw records into deduplicated Signals.
++
++Pure-function producers over caller-supplied records: repeated tool
++failures inside a window, degraded measured routes, stale PRs. The
++integration test proves the producer -> Radar.ingest seam: reruns of
++the same underlying problem fold into one finding instead of
++re-surfacing.
++"""
++
++from __future__ import annotations
++
++import unittest
++
++from core.opportunity_radar import Radar
++from core.radar_producers import (
++    route_degradation_signals,
++    stale_pr_signals,
++    tool_failure_signals,
++)
++from core.route_scorecard import RouteStats
++
++
++class ToolFailureProducerTests(unittest.TestCase):
++    def test_repeated_failures_in_window_emit_one_signal(self):
++        events = [("read_file", 100.0, "boom"), ("read_file", 200.0, "boom"),
++                  ("read_file", 300.0, "nope"), ("peek", 300.0, "once")]
++        signals = tool_failure_signals(events, threshold=3, window_s=3600.0)
++        self.assertEqual(len(signals), 1)
++        self.assertEqual(signals[0].kind, "tool_failure")
++        self.assertEqual(signals[0].subject, "read_file")
++        self.assertIn("3 failures", signals[0].detail)
++
++    def test_below_threshold_is_silent(self):
++        events = [("read_file", 100.0), ("read_file", 200.0)]
++        self.assertEqual(tool_failure_signals(events, threshold=3), [])
++
++    def test_old_failures_outside_window_do_not_combine(self):
++        events = [("read_file", 0.0), ("read_file", 10.0),
++                  ("read_file", 100_000.0), ("read_file", 100_010.0)]
++        self.assertEqual(
++            tool_failure_signals(events, threshold=3, window_s=3600.0), [])
++
++    def test_dict_events_like_failure_trail_rows(self):
++        events = [{"where": "tool.read_file", "time": 100.0, "error": "x"},
++                  {"tool": "tool.read_file", "ts": 200.0},
++                  {"tool": "tool.read_file", "timestamp": 300.0}]
++        signals = tool_failure_signals(events, threshold=3)
++        self.assertEqual(len(signals), 1)
++        self.assertEqual(signals[0].subject, "tool.read_file")
++
++    def test_malformed_events_are_skipped_not_fatal(self):
++        events = [None, "junk", ("", 1.0), ("ok", "not-a-time"), ("ok", 5.0)]
++        self.assertEqual(tool_failure_signals(events, threshold=2), [])
++
++
++class RouteDegradationProducerTests(unittest.TestCase):
++    def _stats(self, attempts, verified):
++        stats = RouteStats(purpose="conversation", provider="Groq",
++                           model="llama", attempts=attempts,
++                           verified=verified, completed=attempts)
++        return stats
++
++    def test_low_verified_rate_with_enough_attempts_signals(self):
++        signals = route_degradation_signals([self._stats(20, 0)],
++                                            min_attempts=10, max_rate_lower=0.5)
++        self.assertEqual(len(signals), 1)
++        self.assertEqual(signals[0].kind, "route_degradation")
++        self.assertEqual(signals[0].subject, "Groq/llama")
++
++    def test_too_few_attempts_is_silent(self):
++        self.assertEqual(route_degradation_signals([self._stats(3, 0)],
++                                                   min_attempts=10), [])
++
++    def test_healthy_route_is_silent(self):
++        self.assertEqual(
++            route_degradation_signals([self._stats(20, 19)], min_attempts=10), [])
++
++
++class StalePrProducerTests(unittest.TestCase):
++    def test_stale_pr_signals_fresh_ones_do_not(self):
++        now = 1_000_000.0
++        prs = [{"number": 42, "title": "Fix thing", "updated_at": now - 30 * 86400},
++               {"number": 43, "title": "Fresh", "updated_at": now - 3600},
++               {"number": 44, "title": "Broken ts", "updated_at": "soon"}]
++        signals = stale_pr_signals(prs, now=now, stale_after_s=7 * 86400)
++        self.assertEqual(len(signals), 1)
++        self.assertEqual(signals[0].subject, "PR #42")
++        self.assertIn("30d", signals[0].detail)
++
++
++class ProducerRadarIntegrationTests(unittest.TestCase):
++    def test_rerun_folds_into_one_finding(self):
++        radar = Radar(min_score=0.0)
++        events = [("read_file", 100.0, "boom")] * 3
++        first = radar.ingest(tool_failure_signals(events, threshold=3))
++        second = radar.ingest(tool_failure_signals(
++            [("read_file", 200.0, "boom")] * 3, threshold=3))
++        self.assertEqual(len(first), 1)
++        self.assertEqual(second, [])  # same problem: not re-surfaced
++        self.assertEqual(radar.known()[0].count, 2)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_routing_recording.py b/tests/test_routing_recording.py
+new file mode 100644
+index 0000000..0a7f42e
+--- /dev/null
++++ b/tests/test_routing_recording.py
+@@ -0,0 +1,141 @@
++"""Issue #167: live route outcomes are recorded per attempt.
++
++RoutedLLM.chat must report exactly one RouteOutcome per route tried —
++completed with latency/tokens on success, not-completed on failure,
++empty answer, or mid-answer drop — and a broken recorder must never
++break the conversation. "Verified" is never claimed by the chat path;
++RouteRecorder.mark_verified is the only way in.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import unittest
++
++from core.route_scorecard import RouteRecorder
++from core.routing import Fallback, Provider, Purpose, Route, RoutingTable
++from core.routing_runtime import RoutedLLM
++
++
++async def _collect(runtime):
++    return [event async for event in runtime.chat([{"role": "user", "content": "hi"}])]
++
++
++class _Ok:
++    def __init__(self, model, usage=None):
++        self.model = model
++        self.caps = {"tools": True, "tool_format": "openai", "vision": False,
++                     "max_tools": 4, "max_tool_chars": 8000}
++        self._usage = usage
++
++    async def chat(self, messages, tools=None, **kwargs):
++        yield {"text": f"from {self.model}"}
++        if self._usage:
++            yield {"usage": self._usage}
++
++
++class _FailBefore:
++    model = "bad"
++
++    async def chat(self, messages, tools=None, **kwargs):
++        raise RuntimeError("503 unavailable")
++        yield  # pragma: no cover
++
++
++class _FailMid:
++    model = "mid"
++
++    async def chat(self, messages, tools=None, **kwargs):
++        yield {"text": "first words"}
++        raise RuntimeError("504 deadline exceeded")
++
++
++class _Empty:
++    model = "empty"
++
++    async def chat(self, messages, tools=None, **kwargs):
++        if False:
++            yield  # pragma: no cover
++        return
++
++
++def _runtime(primary, fallbacks, recorder):
++    table = RoutingTable()
++    table.add_provider(Provider("Primary", quota_group="primary", paid=True))
++    table.add_provider(Provider("Fallback", local=True))
++    table.add_provider(Provider("Third", quota_group="third", paid=True))
++    for purpose in (Purpose.CONVERSATION, Purpose.EVOLUTION, Purpose.CRITIC):
++        table.set_route(purpose, "Primary", "m1")
++    table.fallbacks = [Fallback(Route("Fallback", "m2")),
++                       Fallback(Route("Third", "m3"))]
++    table.allow_local_fallback = True    # consent the candidates() ladder requires
++    table.allow_paid_fallback = True
++    clients = {"primary": primary,
++               "fallback": fallbacks.get("fallback", _Ok("m2")),
++               "third": fallbacks.get("third", _Ok("m3"))}
++    return RoutedLLM(table, clients, {}, on_outcome=recorder)
++
++
++class RoutingRecordingTests(unittest.TestCase):
++    def test_success_records_one_completed_outcome_with_tokens(self):
++        recorder = RouteRecorder()
++        usage = {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18}
++        runtime = _runtime(_Ok("m1", usage=usage), {}, recorder)
++        out = asyncio.run(_collect(runtime))
++        self.assertEqual(len(out), 1)  # usage event is not yielded
++        outcomes = recorder.outcomes()
++        self.assertEqual(len(outcomes), 1)
++        self.assertTrue(outcomes[0].completed)
++        self.assertFalse(outcomes[0].verified)  # chat never claims verified
++        self.assertEqual(outcomes[0].tokens, 18)
++        self.assertEqual(outcomes[0].provider, "Primary")
++        self.assertEqual(outcomes[0].model, "m1")
++        self.assertGreaterEqual(outcomes[0].latency_s, 0.0)
++
++    def test_failed_primary_records_both_attempts_then_falls_back(self):
++        for primary in (_FailBefore(), _Empty()):
++            with self.subTest(primary=type(primary).__name__):
++                recorder = RouteRecorder()
++                runtime = _runtime(primary, {}, recorder)
++                asyncio.run(_collect(runtime))
++                self.assertEqual(
++                    [(o.provider, o.completed) for o in recorder.outcomes()],
++                    [("Primary", False), ("Fallback", True)])
++
++    def test_mid_answer_failure_records_and_raises(self):
++        recorder = RouteRecorder()
++        runtime = _runtime(_FailMid(), {}, recorder)
++        with self.assertRaises(RuntimeError):
++            asyncio.run(_collect(runtime))
++        outcomes = recorder.outcomes()
++        self.assertEqual(len(outcomes), 1)
++        self.assertFalse(outcomes[0].completed)
++
++    def test_broken_recorder_never_breaks_chat(self):
++        def broken(_outcome):
++            raise RuntimeError("recorder down")
++
++        runtime = _runtime(_Ok("m1"), {}, broken)
++        out = asyncio.run(_collect(runtime))
++        self.assertEqual(out, [{"text": "from m1"}])
++
++    def test_mark_verified_is_the_only_way_to_verified(self):
++        recorder = RouteRecorder()
++        runtime = _runtime(_Ok("m1"), {}, recorder)
++        asyncio.run(_collect(runtime))
++        self.assertEqual(recorder.summarise()[0].verified, 0)
++        recorder.mark_verified()
++        stats = recorder.summarise()[0]
++        self.assertEqual((stats.verified, stats.completed), (1, 1))
++        self.assertIn("m1", recorder.render())
++
++    def test_recorder_is_bounded(self):
++        recorder = RouteRecorder(max_outcomes=3)
++        runtime = _runtime(_Ok("m1"), {}, recorder)
++        for _ in range(5):
++            asyncio.run(_collect(runtime))
++        self.assertEqual(len(recorder.outcomes()), 3)
 +
 +
 +if __name__ == "__main__":
