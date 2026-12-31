@@ -1,0 +1,1585 @@
+From 1c56b97b5a394dd449723f2a3c740edca3a1b328 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.local>
+Date: Thu, 31 Dec 2026 12:42:02 +0000
+Subject: [PATCH 1/7] feat(radar): finding lifecycle, metrics, timestamped
+ failure notes (#172)
+
+---
+ core/failures.py                |   3 +-
+ core/opportunity_radar.py       | 113 +++++++++++++++++++++++++++++++-
+ core/radar_schedule.py          |  33 +++++++++-
+ tests/test_opportunity_radar.py |  70 ++++++++++++++++++++
+ tests/test_radar_schedule.py    |  44 ++++++++++++-
+ 5 files changed, 258 insertions(+), 5 deletions(-)
+
+diff --git a/core/failures.py b/core/failures.py
+index ea14bb5..6443943 100644
+--- a/core/failures.py
++++ b/core/failures.py
+@@ -32,6 +32,7 @@ from __future__ import annotations
+ 
+ import logging
+ import threading
++import time
+ import traceback
+ 
+ # Long enough to explain a session, short enough that nobody notices the memory.
+@@ -83,7 +84,7 @@ def note(where: str, error: BaseException | str, *, detail: str = "") -> None:
+         else:
+             kind, text, trace, at = "Message", str(error), str(error), ""
+         entry = {"where": where, "kind": kind, "error": text, "trace": trace,
+-                 "at": at, "detail": detail}
++                 "at": at, "detail": detail, "time": time.time()}
+         with _lock:
+             _notes.append(entry)
+             if len(_notes) > KEEP:
+diff --git a/core/opportunity_radar.py b/core/opportunity_radar.py
+index e30b6b3..13aee96 100644
+--- a/core/opportunity_radar.py
++++ b/core/opportunity_radar.py
+@@ -41,6 +41,8 @@ _TIME = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[t ]\d{2}:\d{2}(?::\d{2})?"
+                    r"(?:\.\d+)?(?:z|[+-]\d{2}:?\d{2})?)?\b")
+ _LINE_REF = re.compile(r"(?::\d+)+$")
+ 
++_FINDING_STATUSES = frozenset({"active", "dismissed", "snoozed", "resolved"})
++
+ 
+ def normalize(text: str) -> str:
+     """Strip volatile tokens so reruns of one failure match themselves."""
+@@ -83,6 +85,20 @@ def _float_or(value, default: float) -> float:
+         return default
+ 
+ 
++def _int_or(value, default: int) -> int:
++    """int(value) when parseable and non-negative, else *default*."""
++    try:
++        return max(0, int(value))
++    except (TypeError, ValueError, OverflowError):
++        return default
++
++
++def _status_or(value) -> str:
++    """A Finding status from stored data; anything unknown reads active."""
++    status = str(value or "active")
++    return status if status in _FINDING_STATUSES else "active"
++
++
+ def fingerprint(signal: Signal) -> str:
+     """Stable identity for a signal across reruns and repolls."""
+     payload = "|".join([
+@@ -106,6 +122,11 @@ class Finding:
+     first_seen: float = 0.0
+     last_seen: float = 0.0
+     sources: set = field(default_factory=set)
++    # Lifecycle (#172): active findings may surface; dismissed/resolved
++    # never surface again while known; snoozed stay quiet until
++    # snoozed_until, then surface once as a fresh finding.
++    status: str = "active"
++    snoozed_until: float = 0.0
+ 
+     def to_dict(self) -> dict:
+         return {
+@@ -118,6 +139,8 @@ class Finding:
+             "first_seen": self.first_seen,
+             "last_seen": self.last_seen,
+             "sources": sorted(self.sources),
++            "status": self.status,
++            "snoozed_until": self.snoozed_until,
+         }
+ 
+     @classmethod
+@@ -139,6 +162,8 @@ class Finding:
+                 first_seen=float(row.get("first_seen") or 0.0),
+                 last_seen=float(row.get("last_seen") or 0.0),
+                 sources={str(s) for s in (row.get("sources") or [])},
++                status=_status_or(row.get("status")),
++                snoozed_until=float(row.get("snoozed_until") or 0.0),
+             )
+         except (TypeError, ValueError, OverflowError):
+             return None
+@@ -152,6 +177,12 @@ class Radar:
+         self.min_score = float(min_score)
+         self.window_s = float(window_s)
+         self._known: dict[str, Finding] = {}
++        # Lifetime counters (#172 metrics): every signal seen, every
++        # finding surfaced, every repeat folded silently into a known
++        # fingerprint. Persisted with the snapshot.
++        self._signals_seen = 0
++        self._surfaced = 0
++        self._folded = 0
+ 
+     def ingest(self, signals, now: float | None = None) -> list[Finding]:
+         """Fold signals in; return only new, above-threshold findings.
+@@ -163,15 +194,36 @@ class Radar:
+         stamp = time.time() if now is None else float(now)
+         fresh: list[Finding] = []
+         for signal in signals:
++            self._signals_seen += 1
+             fp = fingerprint(signal)
+             known = self._known.get(fp)
+-            if known is not None and stamp - known.last_seen <= self.window_s:
++            if known is not None:
++                previous_seen = known.last_seen
+                 known.count += 1
+                 known.last_seen = stamp
+                 known.score = max(known.score, signal.score)
+                 if signal.source:
+                     known.sources.add(signal.source)
+-                continue
++                if known.status in ("dismissed", "resolved"):
++                    # The owner already answered this fingerprint; a
++                    # repeat observation updates the count, never the
++                    # surfacing. Suppression lasts while the finding is
++                    # known (the store caps by score, as documented).
++                    self._folded += 1
++                    continue
++                snooze_expired = (known.status == "snoozed"
++                                  and stamp >= known.snoozed_until)
++                if known.status == "snoozed" and not snooze_expired:
++                    self._folded += 1
++                    continue
++                if not snooze_expired \
++                        and stamp - previous_seen <= self.window_s:
++                    self._folded += 1
++                    continue
++                # Window lapsed, or a snooze expired: surface once more
++                # as a fresh finding (fresh count), exactly like a
++                # first sighting. A snooze is the owner's own timer, so
++                # its expiry surfaces regardless of the dedupe window.
+             finding = Finding(
+                 fingerprint=fp,
+                 kind=signal.kind,
+@@ -186,6 +238,7 @@ class Radar:
+             self._known[fp] = finding
+             if finding.score >= self.min_score:
+                 fresh.append(finding)
++                self._surfaced += 1
+         fresh.sort(key=lambda f: (-f.score, f.subject))
+         return fresh
+ 
+@@ -194,12 +247,63 @@ class Radar:
+         return sorted(self._known.values(),
+                       key=lambda f: (-f.score, f.subject))
+ 
++    # -- lifecycle (#172: one dismissal/snooze mechanism) ---------------------
++
++    def _set_status(self, fp: str, status: str, snoozed_until: float = 0.0) -> bool:
++        finding = self._known.get(str(fp or ""))
++        if finding is None:
++            return False
++        finding.status = status
++        finding.snoozed_until = float(snoozed_until)
++        return True
++
++    def dismiss(self, fp: str) -> bool:
++        """The owner rejected this finding: never surface it again while known."""
++        return self._set_status(fp, "dismissed")
++
++    def resolve(self, fp: str) -> bool:
++        """Mark this finding handled elsewhere: suppressed like a dismissal."""
++        return self._set_status(fp, "resolved")
++
++    def snooze(self, fp: str, until: float) -> bool:
++        """Quiet this fingerprint until *until* (epoch seconds), then re-surface."""
++        return self._set_status(fp, "snoozed", snoozed_until=float(until))
++
++    def metrics(self) -> dict:
++        """Alert-quality counters, not raw volume (#172).
++
++        signals_seen/surfaced/folded are lifetime totals; the status
++        counts describe what the owner did with what surfaced
++        (dismissed = rejected noise, resolved = handled, snoozed =
++        deferred). A dismissed-heavy store is a producer problem the
++        next tuning round can see.
++        """
++        counts = {"active": 0, "dismissed": 0, "snoozed": 0, "resolved": 0}
++        for finding in self._known.values():
++            if finding.status in counts:
++                counts[finding.status] += 1
++        return {
++            "signals_seen": self._signals_seen,
++            "surfaced": self._surfaced,
++            "folded": self._folded,
++            "known": len(self._known),
++            "active": counts["active"],
++            "dismissed": counts["dismissed"],
++            "snoozed": counts["snoozed"],
++            "resolved": counts["resolved"],
++        }
++
+     def to_dict(self) -> dict:
+         """JSON-safe snapshot; findings capped at MAX_STORED_FINDINGS by score."""
+         return {
+             "min_score": self.min_score,
+             "window_s": self.window_s,
+             "findings": [f.to_dict() for f in self.known()[:MAX_STORED_FINDINGS]],
++            "counters": {
++                "signals_seen": self._signals_seen,
++                "surfaced": self._surfaced,
++                "folded": self._folded,
++            },
+         }
+ 
+     @classmethod
+@@ -213,6 +317,11 @@ class Radar:
+                 finding = Finding.from_dict(row)
+                 if finding is not None:
+                     radar._known[finding.fingerprint] = finding
++            counters = data.get("counters") or {}
++            if isinstance(counters, dict):
++                radar._signals_seen = _int_or(counters.get("signals_seen"), 0)
++                radar._surfaced = _int_or(counters.get("surfaced"), 0)
++                radar._folded = _int_or(counters.get("folded"), 0)
+         return radar
+ 
+ 
+diff --git a/core/radar_schedule.py b/core/radar_schedule.py
+index aa60052..56dff93 100644
+--- a/core/radar_schedule.py
++++ b/core/radar_schedule.py
+@@ -51,7 +51,7 @@ def run_radar_cycle(radar_path=RADAR_PATH, recorder=None,
+     """One ingest->persist cycle. Returns a report dict.
+ 
+     report: {"loaded": bool, "saved": bool, "new": [finding dicts],
+-             "signals": int}
++             "signals": int, "metrics": radar.metrics() snapshot}
+     `announce(finding)` is called once per NEW finding (the surfacing
+     hook — player/voice/log); its failures never fail the cycle.
+     """
+@@ -73,8 +73,39 @@ def run_radar_cycle(radar_path=RADAR_PATH, recorder=None,
+         "loaded": loaded,
+         "saved": saved,
+         "signals": len(signals),
++        "metrics": radar.metrics(),
+         "new": [f.to_dict() if hasattr(f, "to_dict") else {
+             "fingerprint": f.fingerprint, "kind": f.kind,
+             "subject": f.subject, "detail": f.detail, "score": f.score,
+         } for f in fresh],
+     }
++
++
++def _lifecycle(radar_path, fingerprint, verb, *args) -> bool:
++    """Load the persisted radar, apply one lifecycle verb, save it back.
++
++    False when the fingerprint is unknown or the store cannot be
++    loaded/saved — the caller (inbox dismissal, a CLI) hears the
++    honest answer instead of a pretend success.
++    """
++    radar = load_radar(radar_path)
++    if radar is None:
++        return False
++    if not getattr(radar, verb)(fingerprint, *args):
++        return False
++    return save_radar(radar, radar_path)
++
++
++def dismiss_finding(radar_path, fingerprint) -> bool:
++    """Owner rejected this finding: it never surfaces again while known."""
++    return _lifecycle(radar_path, fingerprint, "dismiss")
++
++
++def resolve_finding(radar_path, fingerprint) -> bool:
++    """Finding handled elsewhere: suppressed like a dismissal."""
++    return _lifecycle(radar_path, fingerprint, "resolve")
++
++
++def snooze_finding(radar_path, fingerprint, until: float) -> bool:
++    """Quiet this fingerprint until *until* (epoch seconds), then re-surface."""
++    return _lifecycle(radar_path, fingerprint, "snooze", float(until))
+diff --git a/tests/test_opportunity_radar.py b/tests/test_opportunity_radar.py
+index b3a500a..32579ac 100644
+--- a/tests/test_opportunity_radar.py
++++ b/tests/test_opportunity_radar.py
+@@ -78,5 +78,75 @@ class OpportunityRadarTests(unittest.TestCase):
+         self.assertEqual(sig.score, 1.0)
+ 
+ 
++class RadarLifecycleTests(unittest.TestCase):
++    """#172: dismissal/snooze/resolution are owner answers, kept on file."""
++
++    def _surfaced(self):
++        radar = Radar(min_score=0.1, window_s=100)
++        sig = _ci("abc1234", "2026-12-29T10:00:00Z", 41)
++        fresh = radar.ingest([sig], now=0.0)
++        self.assertEqual(len(fresh), 1)
++        return radar, sig, fresh[0].fingerprint
++
++    def test_dismissed_finding_never_resurfaces_while_known(self):
++        radar, sig, fp = self._surfaced()
++        self.assertTrue(radar.dismiss(fp))
++        self.assertEqual(radar.ingest([sig], now=50.0), [])
++        # even long after the dedupe window lapses
++        self.assertEqual(radar.ingest([sig], now=10_000.0), [])
++        self.assertEqual(radar.known()[0].status, "dismissed")
++        self.assertEqual(radar.known()[0].count, 3)   # repeats still counted
++
++    def test_resolved_finding_is_suppressed(self):
++        radar, sig, fp = self._surfaced()
++        self.assertTrue(radar.resolve(fp))
++        self.assertEqual(radar.ingest([sig], now=10_000.0), [])
++
++    def test_unknown_fingerprint_lifecycle_is_false(self):
++        radar, _, _ = self._surfaced()
++        self.assertFalse(radar.dismiss("nope"))
++        self.assertFalse(radar.snooze("nope", until=100.0))
++
++    def test_snoozed_finding_resurfaces_once_after_expiry(self):
++        radar, sig, fp = self._surfaced()
++        self.assertTrue(radar.snooze(fp, until=500.0))
++        self.assertEqual(radar.ingest([sig], now=400.0), [])
++        again = radar.ingest([sig], now=600.0)
++        self.assertEqual(len(again), 1)
++        self.assertEqual(again[0].status, "active")
++        self.assertEqual(again[0].count, 1)   # fresh finding, fresh count
++
++    def test_metrics_count_outcomes_not_just_volume(self):
++        radar, sig, fp = self._surfaced()
++        radar.ingest([sig], now=10.0)          # folded repeat
++        radar.dismiss(fp)
++        radar.ingest([sig], now=20.0)          # folded, suppressed
++        metrics = radar.metrics()
++        self.assertEqual(metrics["signals_seen"], 3)
++        self.assertEqual(metrics["surfaced"], 1)
++        self.assertEqual(metrics["folded"], 2)
++        self.assertEqual(metrics["dismissed"], 1)
++        self.assertEqual(metrics["active"], 0)
++
++    def test_lifecycle_and_counters_survive_persistence(self):
++        radar, sig, fp = self._surfaced()
++        radar.snooze(fp, until=900.0)
++        restored = Radar.from_dict(radar.to_dict())
++        finding = restored.known()[0]
++        self.assertEqual(finding.status, "snoozed")
++        self.assertEqual(finding.snoozed_until, 900.0)
++        self.assertEqual(restored.metrics()["surfaced"], 1)
++        self.assertEqual(restored.ingest([sig], now=100.0), [])
++
++    def test_legacy_snapshot_without_status_loads_active(self):
++        radar, _, fp = self._surfaced()
++        row = radar.known()[0].to_dict()
++        row.pop("status")
++        row.pop("snoozed_until")
++        restored = Radar.from_dict({"findings": [row]})
++        self.assertEqual(restored.known()[0].status, "active")
++        self.assertEqual(restored.metrics()["signals_seen"], 0)
++
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/test_radar_schedule.py b/tests/test_radar_schedule.py
+index 4d9c148..c401bb6 100644
+--- a/tests/test_radar_schedule.py
++++ b/tests/test_radar_schedule.py
+@@ -8,7 +8,10 @@ from pathlib import Path
+ 
+ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+ 
+-from core.radar_schedule import collect_live_signals, run_radar_cycle
++from core import failures
++from core.radar_producers import tool_failure_signals
++from core.radar_schedule import (collect_live_signals, dismiss_finding,
++                                 run_radar_cycle, snooze_finding)
+ from core.route_scorecard import RouteOutcome, RouteRecorder
+ 
+ 
+@@ -72,6 +75,45 @@ class RadarScheduleTests(unittest.TestCase):
+             self.assertTrue(report["saved"])
+             self.assertTrue(path.is_file())
+ 
++    def test_report_carries_metrics(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "radar.json"
++            report = run_radar_cycle(path, None, EVENTS, now=NOW)
++            self.assertEqual(report["metrics"]["surfaced"], 1)
++            self.assertEqual(report["metrics"]["signals_seen"], 1)
++
++    def test_dismiss_and_snooze_helpers_persist(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "radar.json"
++            report = run_radar_cycle(path, None, EVENTS, now=NOW)
++            fp = report["new"][0]["fingerprint"]
++            self.assertTrue(dismiss_finding(path, fp))
++            later = run_radar_cycle(path, None, EVENTS, now=NOW + 900_000)
++            self.assertEqual(later["new"], [])   # dismissal survives restart
++            self.assertEqual(later["metrics"]["dismissed"], 1)
++            self.assertFalse(dismiss_finding(path, "unknown-fingerprint"))
++
++    def test_snooze_helper_defers_then_resurfaces(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "radar.json"
++            report = run_radar_cycle(path, None, EVENTS, now=NOW)
++            fp = report["new"][0]["fingerprint"]
++            self.assertTrue(snooze_finding(path, fp, NOW + 1000))
++            quiet = run_radar_cycle(path, None, EVENTS, now=NOW + 500)
++            self.assertEqual(quiet["new"], [])
++            again = run_radar_cycle(path, None, EVENTS, now=NOW + 2000)
++            self.assertEqual(len(again["new"]), 1)
++
++    def test_failure_notes_carry_time_for_the_producers(self):
++        failures.clear()
++        self.addCleanup(failures.clear)
++        for _ in range(3):
++            failures.note("some_tool.run", RuntimeError("boom"))
++        events = failures.recent(10)
++        self.assertTrue(all(isinstance(e.get("time"), float) for e in events))
++        signals = tool_failure_signals(events)
++        self.assertEqual([s.kind for s in signals], ["tool_failure"])
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+-- 
+2.39.5
+
+
+From 5d8d41eb5c7fbb333287081cee1a8a13f3699812 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.local>
+Date: Thu, 31 Dec 2026 12:42:02 +0000
+Subject: [PATCH 2/7] feat(ui): radar cycle timer announces new findings to the
+ log (#172)
+
+---
+ tests/test_ui_task_inbox.py |  9 +++++++++
+ ui.py                       | 31 +++++++++++++++++++++++++++++++
+ 2 files changed, 40 insertions(+)
+
+diff --git a/tests/test_ui_task_inbox.py b/tests/test_ui_task_inbox.py
+index 7604351..a9ea011 100644
+--- a/tests/test_ui_task_inbox.py
++++ b/tests/test_ui_task_inbox.py
+@@ -40,6 +40,15 @@ class PanelSourceTests(unittest.TestCase):
+         # The JarvisUI wrapper is documented thread-safe (code_checks scans).
+         self.assertIn('"""Thread-safe: report a runtime task event', UI_SRC)
+ 
++    def test_radar_timer_is_wired_into_the_window(self):
++        # #172: the cycle runs on a Qt timer from the window itself, and
++        # announces through the log — the persisted store, not the
++        # timer, guarantees nothing resurfaces after a restart.
++        self.assertIn("def _start_radar_timer(self):", UI_SRC)
++        self.assertIn("self._start_radar_timer()", UI_SRC)
++        self.assertIn("run_radar_cycle(failure_events=failures.recent(200),",
++                      UI_SRC)
++
+     def test_panel_has_no_runtime_authority(self):
+         # The panel marks the view model only — no cancel/approve/start.
+         panel_src = UI_SRC.split("class TaskInboxPanel")[1]
+diff --git a/ui.py b/ui.py
+index 3620a89..b29050e 100644
+--- a/ui.py
++++ b/ui.py
+@@ -5321,6 +5321,7 @@ class MainWindow(QMainWindow):
+             QTimer.singleShot(6000, self._maybe_auto_check_updates)
+         except Exception:  # noqa: BLE001, S110, B110
+             pass
++        self._start_radar_timer()
+ 
+     def _scale_step(self, direction: int):
+         """Change the saved interface scale by one 5% step, and say so."""
+@@ -8405,6 +8406,36 @@ class MainWindow(QMainWindow):
+         if self.on_text_command:
+             threading.Thread(target=self.on_text_command, args=(cmd,), daemon=True).start()
+ 
++    # ── Opportunity radar (issue #172) ─────────────────────────────────────
++    def _start_radar_timer(self):
++        """Run one radar cycle every ten minutes on the Qt thread.
++
++        The cycle loads the persisted Radar, folds the process's own
++        failure notes through the producers (route degradation joins
++        when a live recorder is handed to the cycle), persists the
++        dedupe memory, and announces only NEW findings to the log.
++        A restart therefore never re-surfaces what was surfaced —
++        that guarantee lives in the store, not in this timer.
++        """
++        self._radar_timer = QTimer(self)
++        self._radar_timer.setInterval(10 * 60 * 1000)
++        self._radar_timer.timeout.connect(self._run_radar_cycle)
++        self._radar_timer.start()
++
++    def _run_radar_cycle(self):
++        from core import failures
++
++        def announce(finding):
++            self.write_log(f"Radar: {finding.subject} - {finding.detail}")
++
++        try:
++            from core.radar_schedule import run_radar_cycle
++
++            run_radar_cycle(failure_events=failures.recent(200),
++                            announce=announce)
++        except Exception as exc:  # noqa: BLE001 - a radar fault must not break the window
++            failures.note("ui.radar_cycle", exc)
++
+     # ── Task inbox (issue #173) ──────────────────────────────────────────────
+     def notify_task_event(self, event) -> None:
+         """Thread-safe: queue a runtime task event for the inbox."""
+-- 
+2.39.5
+
+
+From 83e2940b402b1d4086c8c4ef08126958cc9cd9e9 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.local>
+Date: Thu, 31 Dec 2026 12:42:02 +0000
+Subject: [PATCH 3/7] =?UTF-8?q?feat(dag):=20cooperative=20cancellation=20?=
+ =?UTF-8?q?=E2=80=94=20no=20new=20work=20starts,=20outcomes=20stay=20truth?=
+ =?UTF-8?q?ful=20(#163)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ custom_jarvis/planner.py           | 11 ++--
+ custom_jarvis/task_dag_executor.py | 45 ++++++++++++++--
+ tests/test_task_dag_executor.py    | 85 ++++++++++++++++++++++++++++++
+ 3 files changed, 135 insertions(+), 6 deletions(-)
+
+diff --git a/custom_jarvis/planner.py b/custom_jarvis/planner.py
+index 727bb38..ee3dab6 100644
+--- a/custom_jarvis/planner.py
++++ b/custom_jarvis/planner.py
+@@ -47,6 +47,7 @@ class StepStatus(str, Enum):
+     FAILED = "failed"
+     SKIPPED = "skipped"
+     RETRYING = "retrying"
++    CANCELLED = "cancelled"
+ 
+ 
+ @dataclass
+@@ -915,7 +916,8 @@ class AutonomousPlanner:
+         )
+ 
+     def execute_dag(self, nodes, *, task_id: str = "plan", completed=(),
+-                    parallel: bool = True, persist_checkpoints: bool = True):
++                    parallel: bool = True, persist_checkpoints: bool = True,
++                    cancel_event=None):
+         """Run a validated task DAG through this planner's registry (#163).
+ 
+         The planner's sequential loop stays the default path; this wires
+@@ -963,12 +965,13 @@ class AutonomousPlanner:
+             run_tool, contracts=contracts, verifier=verifier,
+             auth_registry=self.auth_registry,
+             completed=completed, task_id=task_id, parallel=parallel,
++            cancel_event=cancel_event,
+             on_checkpoint=on_checkpoint if persist_checkpoints else None)
+         return executor.run(nodes)
+ 
+     def execute_plan(self, plan, *, task_id: str | None = None,
+                      parallel: bool = False, persist_checkpoints: bool = True,
+-                     completed=()):
++                     completed=(), cancel_event=None):
+         """Run a brain-generated Plan on the durable DAG executor (#163).
+ 
+         This is the loop-unification seam: the sequential loop and the
+@@ -998,7 +1001,7 @@ class AutonomousPlanner:
+         result = self.execute_dag(
+             nodes, task_id=task_id or (plan.goal or "plan"),
+             parallel=parallel, persist_checkpoints=persist_checkpoints,
+-            completed=completed)
++            completed=completed, cancel_event=cancel_event)
+         for step in plan.steps:
+             status = result.statuses.get(str(step.step_id))
+             if status == "completed":
+@@ -1007,6 +1010,8 @@ class AutonomousPlanner:
+                 step.status = StepStatus.FAILED
+             elif status == "blocked":
+                 step.status = StepStatus.SKIPPED
++            elif status == "cancelled":
++                step.status = StepStatus.CANCELLED
+         plan.success = bool(result.ok)
+         plan.is_completed = bool(result.statuses) and all(
+             s in ("completed", "failed", "blocked", "unverified",
+diff --git a/custom_jarvis/task_dag_executor.py b/custom_jarvis/task_dag_executor.py
+index 2a9c9ff..67a85a2 100644
+--- a/custom_jarvis/task_dag_executor.py
++++ b/custom_jarvis/task_dag_executor.py
+@@ -55,6 +55,7 @@ FAILED = "failed"
+ BLOCKED = "blocked"
+ UNVERIFIED = "unverified"
+ OUTCOME_UNKNOWN = "outcome_unknown"
++CANCELLED = "cancelled"
+ 
+ _OK_STATUSES = frozenset({COMPLETED})
+ 
+@@ -68,6 +69,7 @@ class DagResult:
+     attempts: dict = field(default_factory=dict)
+     errors: dict = field(default_factory=dict)
+     outputs: dict = field(default_factory=dict)  # in-memory only; never checkpointed
++    cancelled: bool = False  # a cancel event stopped new work from starting
+ 
+     @property
+     def ok(self) -> bool:
+@@ -82,6 +84,7 @@ class DagResult:
+             "statuses": dict(self.statuses),
+             "attempts": dict(self.attempts),
+             "errors": dict(self.errors),
++            "cancelled": self.cancelled,
+         }
+ 
+ 
+@@ -92,6 +95,7 @@ _PLAN_STATUS = {
+     OUTCOME_UNKNOWN: "failed",   # may have happened; certainly not completed
+     BLOCKED: "pending",          # never ran; a resume may still attempt it
+     UNVERIFIED: "pending",       # ran, not proven; a resume must re-verify
++    CANCELLED: "pending",        # never ran; a resume may still attempt it
+ }
+ 
+ 
+@@ -186,7 +190,8 @@ class DagExecutor:
+ 
+     def __init__(self, run_tool, *, contracts=None, auth_registry=None,
+                  principal="owner", verifier=None, on_checkpoint=None,
+-                 completed=(), task_id="dag", parallel=False):
++                 completed=(), task_id="dag", parallel=False,
++                 cancel_event=None):
+         self._run_tool = run_tool
+         self._contracts = contracts
+         self._auth = auth_registry
+@@ -197,6 +202,11 @@ class DagExecutor:
+             if isinstance(completed, (dict, DagResult)) else set(completed or ())
+         self._task_id = str(task_id)
+         self._parallel = bool(parallel)
++        # Cooperative cancellation (#163): threads cannot be killed, so
++        # cancel means "start no new work". Nodes already running finish
++        # and report their real outcome; unstarted nodes are marked
++        # cancelled — the executor never claims a running node stopped.
++        self._cancel = cancel_event
+         # Serializes on_checkpoint callbacks: in parallel runs several
+         # workers finish at once, and checkpoint persistence (file writes)
+         # must not interleave.
+@@ -237,7 +247,11 @@ class DagExecutor:
+             return FAILED
+         budget = node.max_attempts if node.safe_to_auto_retry else 1
+         status = FAILED
+-        for _ in range(max(1, budget)):
++        for attempt in range(max(1, budget)):
++            if attempt and self._cancel_requested():
++                result.errors[node.node_id] = "cancelled between attempts"
++                result.cancelled = True
++                return CANCELLED
+             result.attempts[node.node_id] = result.attempts.get(node.node_id, 0) + 1
+             try:
+                 outcome = self._run_tool(node)
+@@ -275,9 +289,19 @@ class DagExecutor:
+         return all(result.statuses.get(dep) in _OK_STATUSES
+                    for dep in node.depends_on)
+ 
++    def _cancel_requested(self) -> bool:
++        return self._cancel is not None and self._cancel.is_set()
++
++    def _mark_cancelled(self, result: DagResult, node) -> None:
++        result.statuses[node.node_id] = CANCELLED
++        result.errors[node.node_id] = "cancelled before execution"
++        result.cancelled = True
++
+     def _run_node(self, node, result: DagResult) -> None:
+         if node.node_id in self._completed:
+             result.statuses[node.node_id] = COMPLETED
++        elif self._cancel_requested():
++            self._mark_cancelled(result, node)
+         elif not self._deps_satisfied(node, result):
+             result.statuses[node.node_id] = BLOCKED
+             result.errors[node.node_id] = "dependency did not complete"
+@@ -296,8 +320,23 @@ class DagExecutor:
+         result = DagResult(task_id=self._task_id)
+         for node_id in self._completed:
+             result.statuses[node_id] = COMPLETED
+-        for level in levels(nodes):
++        graph_levels = list(levels(nodes))
++        for index, level in enumerate(graph_levels):
+             runnable = [n for n in level if n.node_id not in result.statuses]
++            if runnable and self._cancel_requested():
++                # Start no new work: this level and every later level are
++                # cancelled sight unseen (in-flight nodes from an earlier
++                # parallel level have already reported real outcomes).
++                for node in runnable:
++                    self._mark_cancelled(result, node)
++                for later_level in graph_levels[index + 1:]:
++                    for node in later_level:
++                        if node.node_id not in result.statuses:
++                            self._mark_cancelled(result, node)
++                if self._on_checkpoint is not None:
++                    with self._checkpoint_lock:
++                        self._on_checkpoint(result.to_checkpoint())
++                break
+             if self._parallel and len(runnable) > 1:
+                 with ThreadPoolExecutor(max_workers=len(runnable)) as pool:
+                     list(pool.map(lambda n: self._run_node(n, result), runnable))
+diff --git a/tests/test_task_dag_executor.py b/tests/test_task_dag_executor.py
+index 6118735..9cb9243 100644
+--- a/tests/test_task_dag_executor.py
++++ b/tests/test_task_dag_executor.py
+@@ -10,6 +10,7 @@ a resumed run never re-runs completed work.
+ from __future__ import annotations
+ 
+ import json
++import threading
+ import unittest
+ 
+ from core.auth_context import AuthRegistry
+@@ -17,6 +18,7 @@ from core.capability_contract import CapabilityContract
+ from custom_jarvis.task_dag import TaskNode
+ from custom_jarvis.task_dag_executor import (
+     BLOCKED,
++    CANCELLED,
+     COMPLETED,
+     FAILED,
+     OUTCOME_UNKNOWN,
+@@ -181,5 +183,88 @@ class DagExecutorTests(unittest.TestCase):
+         self.assertEqual(sorted(rec.calls), ["a", "b", "c", "d"])
+ 
+ 
++class DagCancellationTests(unittest.TestCase):
++    """#163: cancel starts no new work and never rewrites real outcomes."""
++
++    def test_preset_cancel_runs_nothing(self):
++        rec = Recorder()
++        cancel = threading.Event()
++        cancel.set()
++        result = DagExecutor(rec, cancel_event=cancel).run(
++            [node("a"), node("b", ["a"])])
++        self.assertEqual(rec.calls, [])
++        self.assertEqual(result.statuses, {"a": CANCELLED, "b": CANCELLED})
++        self.assertTrue(result.cancelled)
++        self.assertFalse(result.ok)
++
++    def test_cancel_mid_run_stops_later_nodes(self):
++        cancel = threading.Event()
++
++        def first(_nd):
++            cancel.set()
++            return True
++
++        rec = Recorder({"a": first})
++        result = DagExecutor(rec, cancel_event=cancel).run(
++            [node("a"), node("b", ["a"]), node("c", ["b"])])
++        self.assertEqual(rec.calls, ["a"])
++        self.assertEqual(result.statuses["a"], COMPLETED)
++        self.assertEqual(result.statuses["b"], CANCELLED)
++        self.assertEqual(result.statuses["c"], CANCELLED)
++        self.assertTrue(result.cancelled)
++        self.assertFalse(result.ok)
++
++    def test_cancel_between_attempts_prevents_retry(self):
++        cancel = threading.Event()
++
++        def fail_once(_nd):
++            cancel.set()
++            return False
++
++        rec = Recorder({"a": fail_once})
++        result = DagExecutor(rec, cancel_event=cancel).run(
++            [node("a", idempotent=True, max_attempts=3)])
++        self.assertEqual(rec.calls, ["a"])          # no blind retry
++        self.assertEqual(result.statuses["a"], CANCELLED)
++        self.assertEqual(result.attempts["a"], 1)
++
++    def test_in_flight_node_reports_its_real_outcome(self):
++        started = threading.Event()
++        release = threading.Event()
++        cancel = threading.Event()
++
++        def blocking(_nd):
++            started.set()
++            release.wait(10)
++            return True
++
++        rec = Recorder({"a": blocking})
++        holder = {}
++        thread = threading.Thread(
++            target=lambda: holder.setdefault(
++                "r", DagExecutor(rec, cancel_event=cancel).run([node("a")])))
++        thread.start()
++        self.assertTrue(started.wait(10))
++        cancel.set()
++        release.set()
++        thread.join(10)
++        result = holder["r"]
++        # Work already running when cancel landed finished truthfully;
++        # nothing was stopped, so nothing claims to be cancelled.
++        self.assertEqual(result.statuses["a"], COMPLETED)
++        self.assertFalse(result.cancelled)
++        self.assertTrue(result.ok)
++
++    def test_cancelled_nodes_stay_pending_in_plan_record(self):
++        from custom_jarvis.task_dag_executor import plan_record_from_checkpoint
++
++        cancel = threading.Event()
++        cancel.set()
++        nodes = [node("a")]
++        result = DagExecutor(Recorder(), cancel_event=cancel).run(nodes)
++        record = plan_record_from_checkpoint(result.to_checkpoint(), nodes)
++        self.assertEqual(record["steps"][0]["status"], "pending")
++
++
+ if __name__ == "__main__":
+     unittest.main()
+-- 
+2.39.5
+
+
+From f22d37207a869517073a4f9e5d8fe5ae914d5c54 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.local>
+Date: Thu, 31 Dec 2026 12:42:02 +0000
+Subject: [PATCH 4/7] feat(pai): MCP search transport adapter, fails closed to
+ limitations (#166)
+
+---
+ core/pai_gateway.py       | 108 ++++++++++++++++++++++++++++++++++++++
+ tests/test_pai_gateway.py |  73 +++++++++++++++++++++++++-
+ 2 files changed, 180 insertions(+), 1 deletion(-)
+
+diff --git a/core/pai_gateway.py b/core/pai_gateway.py
+index aa24366..fa7fd0f 100644
+--- a/core/pai_gateway.py
++++ b/core/pai_gateway.py
+@@ -26,6 +26,7 @@ to the transport.
+ 
+ from __future__ import annotations
+ 
++import json
+ import time
+ from dataclasses import dataclass, field
+ 
+@@ -185,3 +186,110 @@ class PaiGateway:
+             pack.items.append(item)
+             total_chars += len(item.text)
+         return pack
++
++
++# -- MCP transport adapter (#166) ----------------------------------------------
++#
++# PaiGateway speaks one transport verb: search(database_id, query) ->
++# record dicts. The canonical PAI service is reached in this codebase
++# through the MCP client (custom_jarvis.mcp_client.Client.call), whose
++# answers arrive flattened to {"text": ..., "is_error": ...}. This
++# adapter bridges the two shapes WITHOUT inventing a retrieval engine:
++# the server does the searching; we only map the database to the
++# server's tool, pass the query through, and decode the record list
++# out of whatever container the answer arrived in. Every failure —
++# unmapped database, dead client, undecodable answer — raises, and
++# PaiGateway turns that into an explicit per-category limitation. The
++# adapter never fabricates a record to fill a gap.
++
++
++def _records_from_payload(payload) -> list | None:
++    """Record list out of one decoded JSON value, or None: not records."""
++    if isinstance(payload, list):
++        return [row for row in payload if isinstance(row, dict)]
++    if isinstance(payload, dict):
++        for key in ("records", "results", "items", "data"):
++            rows = payload.get(key)
++            if isinstance(rows, list):
++                return [row for row in rows if isinstance(row, dict)]
++    return None
++
++
++def _records_from_mcp_result(result) -> list:
++    """Decode record dicts from an MCP client answer.
++
++    Accepts the shapes Client.call produces ({"text": <json>}) and
++    raw tools/call results (content blocks / structuredContent).
++    Anything else raises ValueError — an undecodable answer is a
++    limitation in the pack, never an invented record.
++    """
++    if isinstance(result, dict) and "text" in result and "content" not in result:
++        if result.get("is_error"):
++            raise RuntimeError("MCP search tool reported an error")
++        rows = _records_from_payload(_json_or_text(result.get("text")))
++        if rows is not None:
++            return rows
++        raise ValueError("MCP search answer carries no record list")
++    if isinstance(result, dict):
++        structured = result.get("structuredContent")
++        rows = _records_from_payload(structured)
++        if rows is not None:
++            return rows
++        texts = [str(item.get("text") or "")
++                 for item in (result.get("content") or [])
++                 if isinstance(item, dict) and item.get("type") == "text"]
++        for text in texts:
++            rows = _records_from_payload(_json_or_text(text))
++            if rows is not None:
++                return rows
++    rows = _records_from_payload(result)
++    if rows is not None:
++        return rows
++    raise ValueError("unrecognised MCP search result shape")
++
++
++def _json_or_text(text):
++    text = str(text or "").strip()
++    if text.startswith(("{", "[")):
++        try:
++            return json.loads(text)
++        except ValueError:
++            return text
++    return text
++
++
++class McpSearchTransport:
++    """PaiGateway transport over an MCP client (#166, read-only).
++
++    `tool_by_database` maps each PAI database id to the MCP tool that
++    searches it; the tool receives {"database_id", "query"} arguments.
++    The client is any object with call(tool, arguments) — the real
++    custom_jarvis.mcp_client.Client, or a test double. A missing
++    client (service not configured) raises on every search, which the
++    gateway reports as a limitation per category.
++    """
++
++    def __init__(self, client, tool_by_database: dict) -> None:
++        self._client = client
++        self._tools = {str(k): str(v) for k, v in (tool_by_database or {}).items()}
++
++    def search(self, database_id, query):
++        if self._client is None:
++            raise RuntimeError("PAI MCP client is not configured")
++        tool = self._tools.get(str(database_id))
++        if not tool:
++            raise LookupError(f"no MCP tool mapped for database {database_id}")
++        call = getattr(self._client, "call", None) or getattr(
++            self._client, "call_tool", None)
++        if call is None:
++            raise TypeError("MCP client exposes neither call() nor call_tool()")
++        result = call(tool, {"database_id": str(database_id),
++                             "query": str(query or "")})
++        return _records_from_mcp_result(result)
++
++
++def pai_gateway_from_mcp(client, databases: dict, tool_by_database: dict,
++                         *, policy: GatewayPolicy | None = None) -> PaiGateway:
++    """Build the read-only gateway over an MCP transport in one step."""
++    return PaiGateway(McpSearchTransport(client, tool_by_database), databases,
++                      policy=policy)
+diff --git a/tests/test_pai_gateway.py b/tests/test_pai_gateway.py
+index 004969a..97063cc 100644
+--- a/tests/test_pai_gateway.py
++++ b/tests/test_pai_gateway.py
+@@ -8,9 +8,11 @@ text is marked untrusted data.
+ 
+ from __future__ import annotations
+ 
++import json
+ import unittest
+ 
+-from core.pai_gateway import GatewayPolicy, PaiGateway
++from core.pai_gateway import (GatewayPolicy, McpSearchTransport, PaiGateway,
++                              pai_gateway_from_mcp)
+ 
+ NOW = 1_700_000_000.0
+ DAY = 86400.0
+@@ -118,5 +120,74 @@ class PaiGatewayTests(unittest.TestCase):
+         self.assertTrue(data["items"][0]["untrusted"])
+ 
+ 
++class FakeMcpClient:
++    """Mirrors custom_jarvis.mcp_client.Client.call's flattened answer."""
++
++    def __init__(self, payload=None, *, is_error=False, raw=None):
++        self.payload = payload
++        self.is_error = is_error
++        self.raw = raw
++        self.calls = []
++
++    def call(self, tool, arguments=None, timeout=None):
++        self.calls.append((tool, arguments))
++        if self.raw is not None:
++            return self.raw
++        return {"text": json.dumps(self.payload), "is_error": self.is_error}
++
++
++class McpSearchTransportTests(unittest.TestCase):
++    """#166: the MCP-shaped transport behind the same read-only gateway."""
++
++    def test_search_maps_database_to_tool_and_returns_records(self):
++        client = FakeMcpClient({"records": [record("a"), record("b")]})
++        transport = McpSearchTransport(client, {"db1": "pai.search"})
++        rows = transport.search("db1", "auth rules")
++        self.assertEqual([r["id"] for r in rows], ["a", "b"])
++        self.assertEqual(client.calls,
++                         [("pai.search", {"database_id": "db1",
++                                           "query": "auth rules"})])
++
++    def test_gateway_pack_over_mcp_transport_keeps_provenance(self):
++        client = FakeMcpClient({"records": [record("a")]})
++        gateway = pai_gateway_from_mcp(client, {"claims": "db1"},
++                                       {"db1": "pai.search"})
++        pack = gateway.get_context_pack("q", now=NOW)
++        self.assertEqual([i.record_id for i in pack.items], ["a"])
++        self.assertEqual(pack.items[0].source_url,
++                         "https://example.invalid/a")
++        self.assertEqual(pack.limitations, [])
++
++    def test_unmapped_database_is_a_limitation_not_a_crash(self):
++        client = FakeMcpClient({"records": [record("a")]})
++        gateway = pai_gateway_from_mcp(client, {"claims": "dbX"},
++                                       {"db1": "pai.search"})
++        pack = gateway.get_context_pack("q", now=NOW)
++        self.assertEqual(pack.items, [])
++        self.assertIn("LookupError", pack.limitations[0])
++
++    def test_unconfigured_client_is_a_limitation(self):
++        gateway = pai_gateway_from_mcp(None, {"claims": "db1"},
++                                       {"db1": "pai.search"})
++        pack = gateway.get_context_pack("q", now=NOW)
++        self.assertEqual(pack.items, [])
++        self.assertIn("RuntimeError", pack.limitations[0])
++
++    def test_error_answer_and_garbage_answer_are_limitations(self):
++        for client in (FakeMcpClient({"records": []}, is_error=True),
++                       FakeMcpClient(raw={"text": "not json at all",
++                                          "is_error": False})):
++            gateway = pai_gateway_from_mcp(client, {"claims": "db1"},
++                                           {"db1": "pai.search"})
++            pack = gateway.get_context_pack("q", now=NOW)
++            self.assertEqual(pack.items, [])
++            self.assertEqual(len(pack.limitations), 1)
++
++    def test_raw_structured_content_result_decodes(self):
++        client = FakeMcpClient(raw={"structuredContent": {"results": [record("z")]}})
++        transport = McpSearchTransport(client, {"db1": "pai.search"})
++        self.assertEqual([r["id"] for r in transport.search("db1", "q")], ["z"])
++
++
+ if __name__ == "__main__":
+     unittest.main()
+-- 
+2.39.5
+
+
+From c8530a03e3f17e8fc70d47c955ba3d3c3ef64bc1 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.local>
+Date: Thu, 31 Dec 2026 12:42:02 +0000
+Subject: [PATCH 5/7] docs: regenerate MAP for round 40
+
+---
+ docs/MAP.md | 34 +++++++++++++++++-----------------
+ 1 file changed, 17 insertions(+), 17 deletions(-)
+
+diff --git a/docs/MAP.md b/docs/MAP.md
+index d2e66ba..343a4b5 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -3,7 +3,7 @@
+ Generated by `python scripts/map.py --write`. Do not edit by hand;
+ edit the module docstring instead and run it again.
+ 
+-## `core/` — 113 modules, 32,525 lines
++## `core/` — 113 modules, 32,774 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -45,7 +45,7 @@ edit the module docstring instead and run it again.
+ | `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_barge_in, test_bootstrap, test_boundary_guard, test_dag_plan_state, test_hybrid_ipc, test_live_probe, test_live_transport, test_planner_gateway, test_setup_overlay_detect, test_workflow_hygiene |
+ | `evolution_rubrics.py` | 99 | Dynamic rubric generation and multi-paradigm architecture tournament for Ultron. | test_evolution_rubrics |
+ | `expression.py` | 293 | core/expression.py — what the face is feeling, as numbers. | test_expression, test_launchers, test_plugins_bundle, test_upstream_sync |
+-| `failures.py` | 130 | Where a failure goes when nothing can be done about it. | test_background_loops, test_child_output, test_computer_capability, test_config_safety, test_crash, test_dispatch_smoke, test_e2e_proof, test_file_controller_hardening, test_gemini_resilience, test_health_center, test_hybrid_ipc, test_installer, test_leaf_generations, test_memory_safety, test_native_watch, test_providers_panel_reports, test_radar_producers, test_repair_experiments, test_self_change, test_suite_assistant, test_tool_contract, test_tool_gateway, test_triggers, test_tts_fallback, test_video_player, test_wake_word |
++| `failures.py` | 131 | Where a failure goes when nothing can be done about it. | test_background_loops, test_child_output, test_computer_capability, test_config_safety, test_crash, test_dispatch_smoke, test_e2e_proof, test_file_controller_hardening, test_gemini_resilience, test_health_center, test_hybrid_ipc, test_installer, test_leaf_generations, test_memory_safety, test_native_watch, test_providers_panel_reports, test_radar_producers, test_radar_schedule, test_repair_experiments, test_self_change, test_suite_assistant, test_tool_contract, test_tool_gateway, test_triggers, test_tts_fallback, test_ui_task_inbox, test_video_player, test_wake_word |
+ | `fuzzy.py` | 488 | core/fuzzy.py — matching what somebody said to what is actually installed. | test_fuzzy |
+ | `gemini.py` | 1,024 | One place where the assistant's one-shot Gemini calls are made. | test_api_key_detect, test_gemini_api_version, test_gemini_local_auto_fallback, test_gemini_resilience, test_live_probe, test_local_fallback, test_routing_runtime, test_suite_assistant, test_suite_providers |
+ | `github.py` | 202 | core/github.py — GitHub, natively, with the token kept where tokens belong. | test_boot_guard, test_dependency_policy, test_file_controller_hardening, test_hybrid_ipc, test_lint_ratchet, test_native_build_check, test_native_watch, test_pr_readiness, test_readme, test_removed_features, test_schedule_packs, test_self_change, test_suite_algorithms, test_suite_safety, test_supervisor_source, test_upstream_sync, test_web_platforms, test_workflow_hygiene |
+@@ -66,10 +66,10 @@ edit the module docstring instead and run it again.
+ | `memory_consent.py` | 96 | core/memory_consent.py — remembering is a decision the user makes, not a side effect. | test_memory_safety, test_suite_safety |
+ | `native_core.py` | 250 | core/native_core.py — the Rust helper (`native/ultron-core`), seen from the Python side: the freeze watch. | test_native_build_check, test_native_watch |
+ | `numerics.py` | 154 | core/numerics.py — the small amount of numerical mathematics this project needs. | test_suite_algorithms |
+-| `opportunity_radar.py` | 251 | Deduplicated opportunity signals: normalize, fingerprint, suppress. | test_opportunity_radar, test_opportunity_radar_persistence, test_radar_producers |
++| `opportunity_radar.py` | 360 | Deduplicated opportunity signals: normalize, fingerprint, suppress. | test_opportunity_radar, test_opportunity_radar_persistence, test_radar_producers |
+ | `orchestrator.py` | 1,491 | The second way to hold the conversation: speech in, a model, speech out. | test_barge_in, test_core_foundation, test_native_claims, test_voice_turn_wiring |
+ | `outcome.py` | 274 | core/outcome.py — what a tool tells the model when it is done. | test_action_audit, test_autonomy_upgrades, test_boot_guard, test_bugfix_pass, test_dag_crash_resume, test_gateway_auth_enforcement, test_hybrid_ipc, test_memory_safety, test_metacog, test_metacog_service, test_planner_gateway, test_task_dag_executor, test_tool_gateway, test_upstream_sync |
+-| `pai_gateway.py` | 187 | PAI context gateway: read-only, provenance-bearing context packs (#166). | test_pai_gateway |
++| `pai_gateway.py` | 295 | PAI context gateway: read-only, provenance-bearing context packs (#166). | test_pai_gateway |
+ | `paths.py` | 26 | core/paths.py — where Ultron keeps its own state, decided in one place. | test_applescript_quoting, test_ast_guardian_bypasses, test_bugfix_pass, test_crash, test_edge_cases, test_file_processor_safety, test_native_build_check, test_planner_plan_unification, test_removed_features, test_updater, test_upstream_sync, test_wallpaper_url |
+ | `personas.py` | 96 | Assistant personas: behavior and face animation, independent of appearance. | test_personas |
+ | `philosophy.py` | 399 | core/philosophy.py — the minds Ultron thinks with. | test_bootstrap, test_philosophy, test_policy_coverage |
+@@ -79,8 +79,8 @@ edit the module docstring instead and run it again.
+ | `policy.py` | 480 | core/policy.py — risk tiers that decide whether an action needs a human. | test_action_audit, test_architecture_boundaries, test_ast_guardian, test_ast_guardian_bypasses, test_boundary_guard, test_bugfix_pass, test_fast_gate_groups, test_gate_holds_input, test_leaf_reload, test_local_detector, test_mcp_client, test_mental, test_pai_gateway, test_policy, test_policy_coverage, test_prompt_editor, test_prompt_gate, test_self_change, test_self_modify_gate, test_suite_assistant, test_suite_providers, test_suite_safety, test_tool_contract, test_update_releases, test_wallpaper_url |
+ | `process_watch.py` | 519 | core/process_watch.py — supervising the jobs Ultron did not start. | test_process_watch, test_sidecar |
+ | `prompt_store.py` | 409 | The system prompt, as a thing the owner can read and the assistant can edit. | test_prompt_editor, test_prompt_gate |
+-| `radar_producers.py` | 151 | Opportunity-radar signal producers: raw events in, Signals out (#172). | test_radar_producers |
+-| `radar_schedule.py` | 80 | Producers -> Radar -> disk: the opportunity radar on a schedule (#172). | test_radar_schedule |
++| `radar_producers.py` | 151 | Opportunity-radar signal producers: raw events in, Signals out (#172). | test_radar_producers, test_radar_schedule |
++| `radar_schedule.py` | 111 | Producers -> Radar -> disk: the opportunity radar on a schedule (#172). | test_radar_schedule |
+ | `reconnect_policy.py` | 152 | core/reconnect_policy.py — why the session dropped, and what to do about it. | test_api_key_detect, test_suite_providers |
+ | `reputation.py` | 205 | core/reputation.py — how much to trust a tool, as a number with an error bar. | test_suite_algorithms |
+ | `route_scorecard.py` | 220 | Measured route quality: cost and latency per *verified* success. | test_planner_dag, test_radar_producers, test_radar_schedule, test_route_scorecard, test_routing_measured, test_routing_recording |
+@@ -121,7 +121,7 @@ edit the module docstring instead and run it again.
+ | `webapi.py` | 159 | core/webapi.py — one bounded, cached JSON reader for the public web. | test_schedule_packs, test_web_platforms |
+ | `worktree_isolation.py` | 44 | Ephemeral git worktree isolation for safe automated code edits and tests. | test_pillar4_capabilities |
+ 
+-## `custom_jarvis/` — 42 modules, 16,368 lines
++## `custom_jarvis/` — 42 modules, 16,412 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -138,13 +138,13 @@ edit the module docstring instead and run it again.
+ | `hot_repair.py` | 714 | Versioned hot adapters: contract testing, atomic activation and safe rollback. | test_autonomy_upgrades, test_repair_evidence_gate, test_repair_judgment, test_self_healing |
+ | `knowledge.py` | 468 | Local, transactional operational memory. Never executes learned content. | test_autonomy_upgrades, test_capability_guide, test_collect_install, test_meta_tool_radar, test_repair_judgment, test_suite_algorithms, test_unified_undo |
+ | `local_fallback.py` | 396 | Prepare an explicitly approved, small local model as a temporary fallback. | test_child_output, test_gemini_resilience, test_local_fallback |
+-| `mcp_client.py` | 743 | One client for every MCP server on this machine, instead of two hundred adaptors. | test_mcp_client |
++| `mcp_client.py` | 743 | One client for every MCP server on this machine, instead of two hundred adaptors. | test_mcp_client, test_pai_gateway |
+ | `meta_tool_radar.py` | 229 | Find repeated tool workflows that can become safe, reusable meta-tool skills. | test_meta_tool_radar |
+ | `metacog.py` | 609 | custom_jarvis/metacog.py — knowing what it knows, and learning how it learns. | test_autonomy_upgrades, test_bandit_weighted, test_decision_layers, test_ledger_selfcheck, test_metacog, test_metacog_service |
+ | `metacog_tools.py` | 404 | custom_jarvis/metacog_tools.py — the metacognitive tools, as tools. | test_autonomy_upgrades |
+ | `pack_tools.py` | 89 | custom_jarvis/pack_tools.py — the handles that let Ultron extend itself. | test_schedule_packs |
+ | `plan_state.py` | 319 | One plan on disk, so a restart does not lose the work. | test_autonomy_upgrades, test_dag_crash_resume, test_dag_plan_state, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway |
+-| `planner.py` | 1,122 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_dag_plan_state, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway, test_planner_plan_unification, test_self_healing |
++| `planner.py` | 1,127 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_dag_plan_state, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway, test_planner_plan_unification, test_self_healing |
+ | `planner_gateway.py` | 105 | Route planner tool execution through the unified gateway (#162). | test_planner_gateway |
+ | `preflight.py` | 248 | Read-only preconditions, dependency-aware incidents and optimistic drift guards. | test_autonomy_upgrades |
+ | `repair_adapter.py` | 429 | A bounded Python-shaped argument adapter language, NOT arbitrary Python exec. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+@@ -162,7 +162,7 @@ edit the module docstring instead and run it again.
+ | `skillpacks.py` | 227 | custom_jarvis/skillpacks.py — Ultron writes new skills itself, as data. | test_meta_tool_radar, test_schedule_packs |
+ | `skills.py` | 585 | Auditable skill recipes: deterministic tool plans, never generated Python code. | test_agent_playbook, test_autonomy_upgrades, test_capability_guide, test_curriculum, test_glossary, test_mark_integration, test_meta_tool_radar, test_metacog_service, test_schedule_packs, test_shipping, test_skill_docs |
+ | `task_dag.py` | 140 | Durable dependency-aware task DAG: model + validation (issue #163). | test_dag_crash_resume, test_dag_plan_state, test_planner_dag, test_planner_dag_auth, test_task_dag, test_task_dag_executor |
+-| `task_dag_executor.py` | 307 | Durable task-DAG executor: runs validated graphs, resumes safely (#163). | test_dag_crash_resume, test_dag_plan_state, test_planner_dag, test_planner_dag_auth, test_task_dag_executor |
++| `task_dag_executor.py` | 346 | Durable task-DAG executor: runs validated graphs, resumes safely (#163). | test_dag_crash_resume, test_dag_plan_state, test_planner_dag, test_planner_dag_auth, test_task_dag_executor |
+ | `telemetry.py` | 105 | Notice when Ultron itself gets slower, without a threshold that goes stale. | test_decision_layers, test_e2e_proof, test_planner_gateway, test_system_monitor |
+ | `tools.py` | 1,780 | Core tools for Custom Jarvis Desktop Agent. | test_autonomy_upgrades, test_barge_in, test_capability_contract, test_capability_sources, test_dag_crash_resume, test_dag_plan_state, test_decision_layers, test_edge_cases, test_live_config, test_live_transport, test_mcp_client, test_meta_tool_radar, test_metacog_service, test_mute_state, test_personas, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway, test_planner_plan_unification, test_policy_coverage, test_provider_schema, test_repair_judgment, test_routing_recording, test_routing_runtime, test_schedule_packs, test_self_modify_gate, test_shipping, test_suite_assistant, test_suite_safety, test_tool_contract, test_tool_usage_loop, test_triggers, test_unified_undo, test_upstream_sync, test_voice_turn_wiring, test_web_platforms |
+ | `update_releases.py` | 262 | Validate signed release metadata before a future staged updater uses it. | test_update_releases |
+@@ -173,7 +173,7 @@ edit the module docstring instead and run it again.
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+ | `crypto_ident.py` | 113 | crypto_ident — what is this string, and what is this file? | test_plugins_bundle, test_suite_safety |
+-| `custom_jarvis.py` | 67 | Our extra evidence/repair capabilities, hosted inside the original MARK HUD. | test_api_key_detect, test_architecture_boundaries, test_autonomy_upgrades, test_bandit_weighted, test_capability_contract, test_child_output, test_dag_crash_resume, test_dag_plan_state, test_decision_layers, test_dispatch_smoke, test_fast_gate_groups, test_health_center, test_ledger_selfcheck, test_local_fallback, test_mark_integration, test_mcp_client, test_meta_tool_radar, test_metacog, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway, test_planner_plan_unification, test_policy, test_repair_evidence_gate, test_repair_experiments, test_repair_judgment, test_schedule_packs, test_self_healing, test_self_modify_gate, test_shipping, test_source_hygiene, test_suite_assistant, test_suite_safety, test_task_dag, test_task_dag_executor, test_tool_contract, test_unified_undo, test_update_releases, test_upstream_sync, test_web_platforms |
++| `custom_jarvis.py` | 67 | Our extra evidence/repair capabilities, hosted inside the original MARK HUD. | test_api_key_detect, test_architecture_boundaries, test_autonomy_upgrades, test_bandit_weighted, test_capability_contract, test_child_output, test_dag_crash_resume, test_dag_plan_state, test_decision_layers, test_dispatch_smoke, test_fast_gate_groups, test_health_center, test_ledger_selfcheck, test_local_fallback, test_mark_integration, test_mcp_client, test_meta_tool_radar, test_metacog, test_metacog_service, test_pai_gateway, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway, test_planner_plan_unification, test_policy, test_repair_evidence_gate, test_repair_experiments, test_repair_judgment, test_schedule_packs, test_self_healing, test_self_modify_gate, test_shipping, test_source_hygiene, test_suite_assistant, test_suite_safety, test_task_dag, test_task_dag_executor, test_tool_contract, test_unified_undo, test_update_releases, test_upstream_sync, test_web_platforms |
+ | `dev_cron.py` | 140 | dev_cron — explain a cron expression in words, and say when it runs next. | test_plugins_bundle, test_suite_safety |
+ | `dev_hash.py` | 70 | dev_hash — hashes, HMAC and base64, in one place. | test_plugins_bundle, test_suite_safety |
+ | `dev_json.py` | 88 | dev_json — look at JSON properly instead of guessing. | test_plugins_bundle, test_suite_safety |
+@@ -290,7 +290,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 199 modules, 47,191 lines
++## `tests/` — 199 modules, 47,468 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -399,9 +399,9 @@ edit the module docstring instead and run it again.
+ | `test_native_build_check.py` | 241 | The check that builds `native/ultron-core`, and what it is allowed to claim. | — |
+ | `test_native_claims.py` | 141 | What the documents say about the native core must match what the native core does. | — |
+ | `test_native_watch.py` | 587 | The freeze watch: Ultron starts the Rust helper, which notes when Ultron stops answering. | — |
+-| `test_opportunity_radar.py` | 82 | Issue #172 first slice: one finding per failure, however often polled. | — |
++| `test_opportunity_radar.py` | 152 | Issue #172 first slice: one finding per failure, however often polled. | — |
+ | `test_opportunity_radar_persistence.py` | 130 | #172: radar findings persist across restarts; dedupe survives the restart. | — |
+-| `test_pai_gateway.py` | 122 | Issue #166: PAI context packs are read-only, active-only, provenance-first. | — |
++| `test_pai_gateway.py` | 193 | Issue #166: PAI context packs are read-only, active-only, provenance-first. | — |
+ | `test_persona_switch_settings.py` | 186 | Switching persona or theme: what is saved, what is kept, and what the window says. | test_persona_switch_settings |
+ | `test_personas.py` | 43 | Tests for persona names, labels, and prompts. | — |
+ | `test_philosophy.py` | 286 | The minds Ultron thinks with, and the three things that make them safe. | test_philosophy |
+@@ -425,7 +425,7 @@ edit the module docstring instead and run it again.
+ | `test_providers_panel_reports.py` | 321 | tests/test_providers_panel_reports.py — what a worker thread of the provider panel reports must reach the panel, and must not touch Qt. | test_providers_panel_reports |
+ | `test_providers_panel_threads.py` | 293 | tests/test_providers_panel_threads.py — a settings panel that is gone must not be called by a thread that outlives it. | test_providers_panel_reports, test_providers_panel_threads |
+ | `test_radar_producers.py` | 104 | Issue #172: producers turn raw records into deduplicated Signals. | — |
+-| `test_radar_schedule.py` | 77 | #172: producers adopt persistence — ingest, save, reload, dedupe. | — |
++| `test_radar_schedule.py` | 119 | #172: producers adopt persistence — ingest, save, reload, dedupe. | — |
+ | `test_readme.py` | 152 | tests/test_readme.py — the front page must not claim anything the tree lacks. | test_readme, test_verify_script |
+ | `test_removed_features.py` | 144 | What the owner took out stays out. | — |
+ | `test_repair_evidence_gate.py` | 63 | #171: activation is evidence-gated and ledgered, not just test-passed. | — |
+@@ -460,7 +460,7 @@ edit the module docstring instead and run it again.
+ | `test_supervisor_source.py` | 171 | The Job Object supervisor, checked by reading its source. It is not checked by running it. | — |
+ | `test_system_monitor.py` | 34 | Tests for actions/system_monitor.py power, lock, and hardware telemetry. | — |
+ | `test_task_dag.py` | 73 | Issue #163 foundation: the task graph validates before anything runs. | — |
+-| `test_task_dag_executor.py` | 185 | Issue #163: the DAG executor runs validated graphs and resumes safely. | — |
++| `test_task_dag_executor.py` | 270 | Issue #163: the DAG executor runs validated graphs and resumes safely. | — |
+ | `test_task_inbox.py` | 151 | #173: the inbox view-model reports only runtime vocabulary, honestly. | — |
+ | `test_test_sharding.py` | 45 | Tests for deterministic module-level unittest sharding. | — |
+ | `test_themes.py` | 25 | Named HUD theme presets remain deterministic and separate from custom colours. | — |
+@@ -477,7 +477,7 @@ edit the module docstring instead and run it again.
+ | `test_ui_diagnostics.py` | 90 | Issue #175: the setup diagnostics worker must never touch Qt. | — |
+ | `test_ui_ladder.py` | 329 | tests/test_ui_ladder.py — the answer to "what if there is no button tree". | test_ui_ladder |
+ | `test_ui_settings_writes.py` | 145 | The window must save identity and persona choices through the settings module. | test_persona_switch_settings, test_ui_settings_writes |
+-| `test_ui_task_inbox.py` | 86 | Issue #173: the task inbox panel renders the view model, nothing more. | — |
++| `test_ui_task_inbox.py` | 95 | Issue #173: the task inbox panel renders the view model, nothing more. | — |
+ | `test_ui_tree.py` | 297 | tests/test_ui_tree.py — the snapshot model, without an operating system. | test_ui_tree |
+ | `test_unified_undo.py` | 632 | Tests for Issue #5: one unified `undo` command across all write tools and plugins. | — |
+ | `test_update_releases.py` | 161 | Offline tests for release-manifest verification and local update-channel policy. | — |
+-- 
+2.39.5
+
+
+From 91ef880e1ec1518fdce7af3548705f15dc474d9a Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.local>
+Date: Thu, 31 Dec 2026 12:57:41 +0000
+Subject: [PATCH 6/7] fix: CodeFactor minors in round-40 tests (import order,
+ unused unpack)
+
+---
+ docs/MAP.md                     | 6 +++---
+ tests/test_opportunity_radar.py | 2 +-
+ tests/test_pai_gateway.py       | 8 ++++++--
+ tests/test_radar_schedule.py    | 8 ++++++--
+ 4 files changed, 16 insertions(+), 8 deletions(-)
+
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 343a4b5..7f6faf9 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -290,7 +290,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 199 modules, 47,468 lines
++## `tests/` — 199 modules, 47,476 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -401,7 +401,7 @@ edit the module docstring instead and run it again.
+ | `test_native_watch.py` | 587 | The freeze watch: Ultron starts the Rust helper, which notes when Ultron stops answering. | — |
+ | `test_opportunity_radar.py` | 152 | Issue #172 first slice: one finding per failure, however often polled. | — |
+ | `test_opportunity_radar_persistence.py` | 130 | #172: radar findings persist across restarts; dedupe survives the restart. | — |
+-| `test_pai_gateway.py` | 193 | Issue #166: PAI context packs are read-only, active-only, provenance-first. | — |
++| `test_pai_gateway.py` | 197 | Issue #166: PAI context packs are read-only, active-only, provenance-first. | — |
+ | `test_persona_switch_settings.py` | 186 | Switching persona or theme: what is saved, what is kept, and what the window says. | test_persona_switch_settings |
+ | `test_personas.py` | 43 | Tests for persona names, labels, and prompts. | — |
+ | `test_philosophy.py` | 286 | The minds Ultron thinks with, and the three things that make them safe. | test_philosophy |
+@@ -425,7 +425,7 @@ edit the module docstring instead and run it again.
+ | `test_providers_panel_reports.py` | 321 | tests/test_providers_panel_reports.py — what a worker thread of the provider panel reports must reach the panel, and must not touch Qt. | test_providers_panel_reports |
+ | `test_providers_panel_threads.py` | 293 | tests/test_providers_panel_threads.py — a settings panel that is gone must not be called by a thread that outlives it. | test_providers_panel_reports, test_providers_panel_threads |
+ | `test_radar_producers.py` | 104 | Issue #172: producers turn raw records into deduplicated Signals. | — |
+-| `test_radar_schedule.py` | 119 | #172: producers adopt persistence — ingest, save, reload, dedupe. | — |
++| `test_radar_schedule.py` | 123 | #172: producers adopt persistence — ingest, save, reload, dedupe. | — |
+ | `test_readme.py` | 152 | tests/test_readme.py — the front page must not claim anything the tree lacks. | test_readme, test_verify_script |
+ | `test_removed_features.py` | 144 | What the owner took out stays out. | — |
+ | `test_repair_evidence_gate.py` | 63 | #171: activation is evidence-gated and ledgered, not just test-passed. | — |
+diff --git a/tests/test_opportunity_radar.py b/tests/test_opportunity_radar.py
+index 32579ac..d113ecc 100644
+--- a/tests/test_opportunity_radar.py
++++ b/tests/test_opportunity_radar.py
+@@ -139,7 +139,7 @@ class RadarLifecycleTests(unittest.TestCase):
+         self.assertEqual(restored.ingest([sig], now=100.0), [])
+ 
+     def test_legacy_snapshot_without_status_loads_active(self):
+-        radar, _, fp = self._surfaced()
++        radar = self._surfaced()[0]
+         row = radar.known()[0].to_dict()
+         row.pop("status")
+         row.pop("snoozed_until")
+diff --git a/tests/test_pai_gateway.py b/tests/test_pai_gateway.py
+index 97063cc..34817ae 100644
+--- a/tests/test_pai_gateway.py
++++ b/tests/test_pai_gateway.py
+@@ -11,8 +11,12 @@ from __future__ import annotations
+ import json
+ import unittest
+ 
+-from core.pai_gateway import (GatewayPolicy, McpSearchTransport, PaiGateway,
+-                              pai_gateway_from_mcp)
++from core.pai_gateway import (
++    GatewayPolicy,
++    McpSearchTransport,
++    PaiGateway,
++    pai_gateway_from_mcp,
++)
+ 
+ NOW = 1_700_000_000.0
+ DAY = 86400.0
+diff --git a/tests/test_radar_schedule.py b/tests/test_radar_schedule.py
+index c401bb6..54b3d94 100644
+--- a/tests/test_radar_schedule.py
++++ b/tests/test_radar_schedule.py
+@@ -10,8 +10,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+ 
+ from core import failures
+ from core.radar_producers import tool_failure_signals
+-from core.radar_schedule import (collect_live_signals, dismiss_finding,
+-                                 run_radar_cycle, snooze_finding)
++from core.radar_schedule import (
++    collect_live_signals,
++    dismiss_finding,
++    run_radar_cycle,
++    snooze_finding,
++)
+ from core.route_scorecard import RouteOutcome, RouteRecorder
+ 
+ 
+-- 
+2.39.5
+
+
+From 8934e1a8299e0248e5782e13bf25541a84453d99 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.local>
+Date: Thu, 31 Dec 2026 13:10:38 +0000
+Subject: [PATCH 7/7] feat(inbox): planner announces DAG outcomes to the
+ task-event sink (#173)
+
+---
+ core/task_inbox.py             |  3 ++
+ custom_jarvis/planner.py       | 41 +++++++++++++++++++++-
+ custom_jarvis/service.py       |  4 ++-
+ docs/MAP.md                    | 16 ++++-----
+ tests/test_planner_dag_auth.py | 63 ++++++++++++++++++++++++++++++++++
+ tests/test_task_inbox.py       |  8 +++++
+ 6 files changed, 125 insertions(+), 10 deletions(-)
+
+diff --git a/core/task_inbox.py b/core/task_inbox.py
+index 72fdff3..55dfc9f 100644
+--- a/core/task_inbox.py
++++ b/core/task_inbox.py
+@@ -125,6 +125,9 @@ def _overall_state(statuses: dict, goal_verified: bool) -> TaskUiState:
+                 else TaskUiState.COMPLETED_UNVERIFIED)
+     if "failed" in values or "outcome_unknown" in values:
+         return TaskUiState.FAILED
++    if "cancelled" in values:
++        # A cancel stopped the run; say so instead of calling it failed.
++        return TaskUiState.CANCELLED
+     if "blocked" in values or "unverified" in values:
+         return TaskUiState.BLOCKED
+     return TaskUiState.FAILED
+diff --git a/custom_jarvis/planner.py b/custom_jarvis/planner.py
+index ee3dab6..0cf7e4d 100644
+--- a/custom_jarvis/planner.py
++++ b/custom_jarvis/planner.py
+@@ -193,6 +193,7 @@ class AutonomousPlanner:
+         gateway_timeout_s: float = 120.0,
+         route_recorder=None,
+         auth_registry=None,
++        task_event_sink=None,
+     ):
+         self.brain = brain or JarvisBrain()
+         self.tool_registry = tool_registry or default_tool_registry
+@@ -215,6 +216,11 @@ class AutonomousPlanner:
+         # plan, the route attempts that served it are marked verified in
+         # the recorder (window = this run's span). None = no marking.
+         self.route_recorder = route_recorder
++        # Issue #173: optional sink for task-inbox events. execute_dag
++        # announces each finished run (one_notice per run) to this
++        # callable with a core.task_inbox event dict; hosts wire
++        # JarvisUI.notify_task_event here. None = no announcements.
++        self.task_event_sink = task_event_sink
+         if route_through_gateway:
+             # Issue #162: execute planner tools via core.tool_gateway
+             # (ExecutionContext, timeout, audit) behind the same
+@@ -967,7 +973,40 @@ class AutonomousPlanner:
+             completed=completed, task_id=task_id, parallel=parallel,
+             cancel_event=cancel_event,
+             on_checkpoint=on_checkpoint if persist_checkpoints else None)
+-        return executor.run(nodes)
++        result = executor.run(nodes)
++        self._emit_task_event(result, task_id)
++        return result
++
++    def _emit_task_event(self, result, task_id) -> None:
++        """Announce one finished DAG run to the task inbox (#173).
++
++        The notice is built with the same honest rollup the inbox
++        renders (core.task_inbox.notice_from_dag_result). This path has
++        no independent whole-goal check, so a clean run lands as
++        completed-unverified (nodes were verified where they demanded
++        postconditions; the goal as a whole was not independently
++        checked) — never upgraded to verified on tool results alone.
++        Anything the cancel/failure paths stopped says so. A broken
++        sink is noted and swallowed — announcing must never change
++        the run's result.
++        """
++        if self.task_event_sink is None:
++            return
++        try:
++            from core.task_inbox import notice_from_dag_result
++
++            notice = notice_from_dag_result(str(task_id), str(task_id), result)
++            self.task_event_sink({
++                "task_id": notice.task_id,
++                "state": notice.state.value,
++                "title": notice.title,
++                "detail": notice.detail,
++                "evidence": list(notice.evidence),
++            })
++        except Exception as exc:  # noqa: BLE001 - announcing must not fail the run
++            from core import failures
++
++            failures.note("planner.task_event", exc)
+ 
+     def execute_plan(self, plan, *, task_id: str | None = None,
+                      parallel: bool = False, persist_checkpoints: bool = True,
+diff --git a/custom_jarvis/service.py b/custom_jarvis/service.py
+index 2d8a624..1cb96c9 100644
+--- a/custom_jarvis/service.py
++++ b/custom_jarvis/service.py
+@@ -103,7 +103,8 @@ class CustomService:
+     `approve`, which asks the user on the screen.
+     """
+ 
+-    def __init__(self, data_dir: Path | None = None, approval=None):
++    def __init__(self, data_dir: Path | None = None, approval=None,
++                 task_event_sink=None):
+         if data_dir is None:
+             from core.paths import state_dir
+             data_dir = state_dir()
+@@ -179,6 +180,7 @@ class CustomService:
+         self.planner = AutonomousPlanner(
+             brain=brain, tool_registry=self.control, verbose=False,
+             route_through_gateway=True, route_recorder=LIVE_RECORDER,
++            task_event_sink=task_event_sink,
+         )
+         self.planner.metacog = self.metacog
+         self.planner.governor = self.governor
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 7f6faf9..0bcae54 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -3,7 +3,7 @@
+ Generated by `python scripts/map.py --write`. Do not edit by hand;
+ edit the module docstring instead and run it again.
+ 
+-## `core/` — 113 modules, 32,774 lines
++## `core/` — 113 modules, 32,777 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -94,7 +94,7 @@ edit the module docstring instead and run it again.
+ | `situation.py` | 528 | core/situation.py - what is already on this machine, read as data. | test_process_watch, test_situation |
+ | `skill_docs.py` | 161 | core/skill_docs.py - the written skills under `skills/`, made readable. | test_skill_docs |
+ | `stt.py` | 93 | Speech-to-Text engines for MARK XL. | test_local_fallback, test_proof_gate, test_routing_runtime, test_voice_turns |
+-| `task_inbox.py` | 271 | Truthful task inbox: a view-model over the canonical runtime (#173). | test_task_inbox, test_ui_task_inbox |
++| `task_inbox.py` | 274 | Truthful task inbox: a view-model over the canonical runtime (#173). | test_task_inbox, test_ui_task_inbox |
+ | `themes.py` | 51 | Named visual presets for the Ultron HUD; UI code owns applying the palette. | test_themes |
+ | `tool_catalog.py` | 268 | core/tool_catalog.py — Ultron's knowledge of its own hands. | test_capability_contract, test_capability_guide, test_capability_sources, test_health_center, test_suite_safety |
+ | `tool_gateway.py` | 339 | Unified capability gateway and execution contracts for ULTRON. | test_architecture_boundaries, test_gate_auth_context, test_gateway_auth_enforcement, test_planner_gateway, test_tool_gateway |
+@@ -121,7 +121,7 @@ edit the module docstring instead and run it again.
+ | `webapi.py` | 159 | core/webapi.py — one bounded, cached JSON reader for the public web. | test_schedule_packs, test_web_platforms |
+ | `worktree_isolation.py` | 44 | Ephemeral git worktree isolation for safe automated code edits and tests. | test_pillar4_capabilities |
+ 
+-## `custom_jarvis/` — 42 modules, 16,412 lines
++## `custom_jarvis/` — 42 modules, 16,453 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -144,7 +144,7 @@ edit the module docstring instead and run it again.
+ | `metacog_tools.py` | 404 | custom_jarvis/metacog_tools.py — the metacognitive tools, as tools. | test_autonomy_upgrades |
+ | `pack_tools.py` | 89 | custom_jarvis/pack_tools.py — the handles that let Ultron extend itself. | test_schedule_packs |
+ | `plan_state.py` | 319 | One plan on disk, so a restart does not lose the work. | test_autonomy_upgrades, test_dag_crash_resume, test_dag_plan_state, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway |
+-| `planner.py` | 1,127 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_dag_plan_state, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway, test_planner_plan_unification, test_self_healing |
++| `planner.py` | 1,166 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_dag_plan_state, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway, test_planner_plan_unification, test_self_healing |
+ | `planner_gateway.py` | 105 | Route planner tool execution through the unified gateway (#162). | test_planner_gateway |
+ | `preflight.py` | 248 | Read-only preconditions, dependency-aware incidents and optimistic drift guards. | test_autonomy_upgrades |
+ | `repair_adapter.py` | 429 | A bounded Python-shaped argument adapter language, NOT arbitrary Python exec. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+@@ -154,7 +154,7 @@ edit the module docstring instead and run it again.
+ | `schedule.py` | 153 | custom_jarvis/schedule.py — when to interrupt you, and when not to. | test_expression, test_schedule_packs, test_session_memory_search, test_suite_providers, test_upstream_sync |
+ | `self_healing.py` | 531 | Bounded, evidence-driven repair orchestration and explicit provider escalation. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `selfupdate.py` | 250 | custom_jarvis/selfupdate.py — update from GitHub without losing the session. | test_shipping |
+-| `service.py` | 816 | MARK-hosted service: deterministic skills and evidence-scoped repair. | test_autonomy_upgrades, test_decision_layers, test_gemini_api_version, test_hud_fixes, test_mark_integration, test_metacog_service, test_planner_gateway, test_schedule_packs, test_shipping, test_suite_assistant |
++| `service.py` | 818 | MARK-hosted service: deterministic skills and evidence-scoped repair. | test_autonomy_upgrades, test_decision_layers, test_gemini_api_version, test_hud_fixes, test_mark_integration, test_metacog_service, test_planner_gateway, test_schedule_packs, test_shipping, test_suite_assistant |
+ | `settings.py` | 17 | Isolated deterministic-engine defaults; MARK owns all provider configuration. | test_collect_install, test_config_safety, test_curriculum, test_decision_layers, test_file_controller_hardening, test_fuzzy, test_local_fallback, test_metacog_service, test_migrate_legacy, test_mute_state, test_persona_switch_settings, test_planner_gateway, test_providers_panel_reports, test_providers_panel_threads, test_repair_judgment, test_routing_runtime, test_runtime_files_ignored, test_tool_usage_loop, test_triggers, test_ui_settings_writes, test_upstream_sync, test_verify_script |
+ | `ship.py` | 432 | custom_jarvis/ship.py — sending the work to GitHub without sending a secret. | test_api_key_detect, test_installer, test_readme, test_runtime_files_ignored, test_shipping |
+ | `ship_tools.py` | 146 | custom_jarvis/ship_tools.py — the four handles for shipping and updating. | test_shipping |
+@@ -290,7 +290,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 199 modules, 47,476 lines
++## `tests/` — 199 modules, 47,547 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -410,7 +410,7 @@ edit the module docstring instead and run it again.
+ | `test_plan_state.py` | 260 | A plan must survive a restart. These tests kill the process and start it again. | — |
+ | `test_planner_contract_enforcement.py` | 92 | Issue #162: the planner loop enforces the capability contract. | — |
+ | `test_planner_dag.py` | 168 | Issues #163/#167: the planner runs task DAGs and credits verified routes. | test_planner_dag |
+-| `test_planner_dag_auth.py` | 112 | #164: planner DAGs run under task-bound authorization. | test_planner_plan_unification |
++| `test_planner_dag_auth.py` | 175 | #164: planner DAGs run under task-bound authorization. | test_planner_plan_unification |
+ | `test_planner_gateway.py` | 162 | Issue #162: planner execution can route through core.tool_gateway. | — |
+ | `test_planner_plan_unification.py` | 93 | #163 unification: a brain Plan runs on the durable DAG executor. | — |
+ | `test_plugins_bundle.py` | 262 | Tests for the twelve shipped plugins, run through the real plugin loader. | — |
+@@ -461,7 +461,7 @@ edit the module docstring instead and run it again.
+ | `test_system_monitor.py` | 34 | Tests for actions/system_monitor.py power, lock, and hardware telemetry. | — |
+ | `test_task_dag.py` | 73 | Issue #163 foundation: the task graph validates before anything runs. | — |
+ | `test_task_dag_executor.py` | 270 | Issue #163: the DAG executor runs validated graphs and resumes safely. | — |
+-| `test_task_inbox.py` | 151 | #173: the inbox view-model reports only runtime vocabulary, honestly. | — |
++| `test_task_inbox.py` | 159 | #173: the inbox view-model reports only runtime vocabulary, honestly. | — |
+ | `test_test_sharding.py` | 45 | Tests for deterministic module-level unittest sharding. | — |
+ | `test_themes.py` | 25 | Named HUD theme presets remain deterministic and separate from custom colours. | — |
+ | `test_tool_contract.py` | 333 | tests/test_tool_contract.py — what the model is told against what the code does. | test_browser_artifact_action, test_tool_contract |
+diff --git a/tests/test_planner_dag_auth.py b/tests/test_planner_dag_auth.py
+index 088de83..ba0f520 100644
+--- a/tests/test_planner_dag_auth.py
++++ b/tests/test_planner_dag_auth.py
+@@ -108,5 +108,68 @@ class PlannerDagAuthTests(unittest.TestCase):
+         self.assertEqual(calls, ["a"])
+ 
+ 
++class PlannerTaskEventSinkTests(unittest.TestCase):
++    """#173: finished DAG runs announce one honest inbox event."""
++
++    def setUp(self):
++        redirect_config(self)
++        redirect_plan_state(self)
++
++    def _planner_with_sink(self, calls, sink, *, fail=False):
++        registry = ToolRegistry()
++
++        @registry.register(name="tool")
++        def tool(path="x"):
++            calls.append(path)
++            return ToolResult(not fail, output="done" if not fail else "no",
++                              metadata={"verification": "verified"})
++
++        return AutonomousPlanner(brain=MagicMock(), tool_registry=registry,
++                                 verbose=False, task_event_sink=sink)
++
++    def test_clean_run_announces_completed_unverified(self):
++        events, calls = [], []
++        planner = self._planner_with_sink(calls, events.append)
++        result = planner.execute_dag([_node("a"), _node("b", ["a"])],
++                                     task_id="task-9")
++        self.assertTrue(result.ok)
++        self.assertEqual(len(events), 1)
++        self.assertEqual(events[0]["task_id"], "task-9")
++        # No independent whole-goal check runs on this path, so the run
++        # is never upgraded to verified on tool results alone.
++        self.assertEqual(events[0]["state"], "completed-unverified")
++        self.assertIn("completed=2", events[0]["detail"])
++
++    def test_failed_run_announces_failed(self):
++        events, calls = [], []
++        planner = self._planner_with_sink(calls, events.append, fail=True)
++        result = planner.execute_dag([_node("a")], task_id="task-10")
++        self.assertFalse(result.ok)
++        self.assertEqual(events[0]["state"], "failed")
++
++    def test_cancelled_run_announces_cancelled(self):
++        import threading
++
++        events, calls = [], []
++        planner = self._planner_with_sink(calls, events.append)
++        cancel = threading.Event()
++        cancel.set()
++        result = planner.execute_dag([_node("a")], task_id="task-11",
++                                     cancel_event=cancel)
++        self.assertTrue(result.cancelled)
++        self.assertEqual(calls, [])
++        self.assertEqual(events[0]["state"], "cancelled")
++
++    def test_broken_sink_never_changes_the_result(self):
++        def sink(_event):
++            raise RuntimeError("inbox is down")
++
++        calls = []
++        planner = self._planner_with_sink(calls, sink)
++        result = planner.execute_dag([_node("a")], task_id="task-12")
++        self.assertTrue(result.ok)
++        self.assertEqual(result.statuses["a"], COMPLETED)
++
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/test_task_inbox.py b/tests/test_task_inbox.py
+index 24c615b..2030fda 100644
+--- a/tests/test_task_inbox.py
++++ b/tests/test_task_inbox.py
+@@ -55,6 +55,14 @@ class DagResultNotices(unittest.TestCase):
+         self.assertIn("blocked=1", notice.detail)
+         self.assertIn("completed=1", notice.detail)
+ 
++    def test_cancelled_run_says_cancelled_not_failed(self):
++        notice = self._notice({"a": "completed", "b": "cancelled"})
++        self.assertEqual(notice.state, TaskUiState.CANCELLED)
++        self.assertIn("cancelled=1", notice.detail)
++        # but a genuine failure still outranks the cancellation
++        notice = self._notice({"a": "failed", "b": "cancelled"})
++        self.assertEqual(notice.state, TaskUiState.FAILED)
++
+     def test_evidence_refs_carried_no_secrets(self):
+         result = SimpleNamespace(statuses={"a": "completed"})
+         notice = notice_from_dag_result(
+-- 
+2.39.5
+
