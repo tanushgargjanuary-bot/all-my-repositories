@@ -1,0 +1,8 @@
+{
+  "target_repo": "tanushgargjanuary-bot/Ultron-Jarvis",
+  "base_sha": "670ecfc00b5cf2a2893115f255039358d5baf59e",
+  "branch_prefix": "feat/ultron-round41-policy-audit",
+  "title": "docs: re-verify policy proposal hunks 4-5 against main (#176/#180)",
+  "target_profile": "ultron",
+  "body": "Round 41 on main 670ecfc (#223). Docs-only: re-verifies the #176/#180 policy proposal hunks against current main so the owner self-change application needs no edits first.\n\n- Hunk 4 (#176): computer_settings real actions re-enumerated from ACTION_MAP + _VALUE_ACTIONS = 63, proposed table = 63, zero unmatched names either way.\n- Hunk 5 (#180): curriculum 13/13, philosophy 7/7, health_center 9/9 declared enums match the proposed tiers exactly; media_control _VK_MAP keys match; video_player declares exactly play/stop/mute/unmute.\n- Drift tripwires still pin the old tables: tests/test_policy_coverage.py + tests/test_policy.py (36 tests) pass unchanged on this head.\n\nNo code, policy, or test changes. core/policy.py remains untouched (protected); applying hunks 4-5 stays the owner five-stage self-change step, after which the tripwires flip and #176/#180 can close. Hosted CI is the arbiter.\n"
+}
