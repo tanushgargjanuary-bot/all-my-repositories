@@ -1,0 +1,8 @@
+{
+  "target_repo": "tanushgargjanuary-bot/Ultron-Jarvis",
+  "base_sha": "05393068071bce9b572507258a0781a1017abcd6",
+  "branch_prefix": "feat/ultron-round42-radar-recorder",
+  "title": "feat(radar): hand LIVE_RECORDER to the cycle — route degradation collected (#167/#172)",
+  "target_profile": "ultron",
+  "body": "Round 42 on current main (incl. #224). One-commit code-only remainder found in a scan of the still-open issues.\n\n- #167/#172: MainWindow._run_radar_cycle now passes recorder=LIVE_RECORDER (core.route_scorecard) into run_radar_cycle, so the 10-minute radar cycle actually collects route-degradation signals from measured route outcomes in production. Before this, the timer ran recorderless and that producer could never fire outside tests. Tool-failure signals from the timestamped failures trail were already wired.\n- tests/test_ui_task_inbox.py pins the hand-off in source; docs/MAP.md regenerated.\n\nVerification (local, lean set): test_ui_task_inbox + test_radar_schedule + test_route_scorecard + test_suite_assistant ceilings — 154 tests OK; lint ratchet 95 vs 95 at base. The remaining open-issue remainders (owner machine proofs #6/#168/#169/#170, live PAI config #166, accumulated route data #167, platform runs #174, decisions #94/#176/#180) are not code-only and are untouched by this change. Hosted CI incl. Windows is the arbiter. Protected files untouched.\n"
+}
