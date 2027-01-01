@@ -1,0 +1,8 @@
+{
+  "target_repo": "tanushgargjanuary-bot/Ultron-Jarvis",
+  "base_sha": "0e2a4ec49757d8c87e35991a4147271df2a860ab",
+  "branch_prefix": "feat/ultron-round44-radar-recorder",
+  "title": "feat(radar): hand LIVE_RECORDER to the cycle \u2014 route degradation collected (#167/#172)",
+  "target_profile": "ultron",
+  "body": "Round 44: identical code change to round 42 (draft #225), rebased onto current main 0e2a4ec (post-#226 Reliability OS slice) because #225 went CONFLICTING on docs/MAP.md after #226 merged. Supersedes #225; please close #225 once this lands.\n\n- #167/#172: MainWindow._run_radar_cycle now passes recorder=LIVE_RECORDER (core.route_scorecard) into run_radar_cycle, so the 10-minute radar cycle actually collects route-degradation signals from measured route outcomes in production. Before this, the timer ran recorderless and that producer could never fire outside tests.\n- tests/test_ui_task_inbox.py pins the hand-off in source; docs/MAP.md regenerated.\n\nVerification (local, lean set): test_ui_task_inbox + test_radar_schedule + test_route_scorecard + test_suite_assistant ceilings \u2014 154 tests OK (skipped=5), same as round 42. Hosted CI incl. Windows is the arbiter. Protected files untouched.\n"
+}
