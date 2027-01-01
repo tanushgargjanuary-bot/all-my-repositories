@@ -1,0 +1,8 @@
+{
+  "target_repo": "tanushgargjanuary-bot/Ultron-Jarvis",
+  "base_sha": "d0ac3cee8625e49fa9d41f358ab6bbef7e6dc4d1",
+  "branch_prefix": "feat/reliability-os-round44-audit",
+  "title": "Reliability OS round 44: adversarial audit \u2014 provenance, policies, sandbox counts",
+  "target_profile": "ultron",
+  "body": "Round 44 adversarial audit (identical to round 46 / draft #229) plus MAP regeneration: #229's fast gate failed its MAP-freshness step because MAP.md counts test lines (48,189 -> 48,193) after the shard-race test fix. This bundle adds the regenerated MAP. Supersedes #229 and #228 (please close both once this lands).\n\nContent recap: false-PASS elimination (proven test counts; empty/zero refusal), Ed25519 signed evidence provenance with fail-closed guardian validation, separation of duties (producer != implementer; lifecycle actors), risk policies by change category, signal-driven analyze_target, sandboxed suite execution, 24-test adversarial acceptance suite, parallel-shard-safe sandbox tests. Pre-fix probes and precise limitations in docs/RELIABILITY_OS.md. Protected files untouched; nothing deployed.\n"
+}
