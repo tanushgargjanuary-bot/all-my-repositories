@@ -1,0 +1,8 @@
+{
+  "target_repo": "tanushgargjanuary-bot/Ultron-Jarvis",
+  "base_sha": "d0ac3cee8625e49fa9d41f358ab6bbef7e6dc4d1",
+  "branch_prefix": "feat/reliability-os-round44-audit",
+  "title": "Reliability OS round 44: adversarial audit \u2014 provenance, policies, sandbox counts",
+  "target_profile": "ultron",
+  "body": "Round 44 adversarial audit (same content as round 45 / draft #228) plus one fix: #228's Windows job failed while Linux passed. Root cause identified by inspection: Windows CI runs 2 test shards in concurrent processes (scripts/verify.py --test-shards 2), and the new crash-disposal test snapshotted the shared system tempdir (ultron-worker-* glob before/after) \u2014 the other shard's disposable-worker tests legitimately create/remove such dirs mid-snapshot. The test now proves post-crash disposal via keep=True + dispose() with no global-state assertion; verified locally with 3 concurrent processes. Supersedes #228 (please close it once this lands).\n\nEverything else is identical to round 45: false-PASS elimination (proven counts, empty/zero refusal), Ed25519 signed evidence provenance with guardian validation, separation of duties (producer != implementer, lifecycle actors), risk policies + signal-driven analysis, sandboxed suite execution with proven counts, 24-test adversarial acceptance suite. Pre-fix probes and limits documented in docs/RELIABILITY_OS.md. Protected files untouched; nothing deployed.\n"
+}
