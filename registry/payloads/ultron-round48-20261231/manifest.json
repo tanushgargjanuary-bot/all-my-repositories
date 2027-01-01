@@ -1,0 +1,8 @@
+{
+  "target_repo": "tanushgargjanuary-bot/Ultron-Jarvis",
+  "base_sha": "d0ac3cee8625e49fa9d41f358ab6bbef7e6dc4d1",
+  "branch_prefix": "feat/reliability-os-round44-audit",
+  "title": "Reliability OS round 44: adversarial audit \u2014 provenance, policies, sandbox counts",
+  "target_profile": "ultron",
+  "body": "Round 44 adversarial audit + Windows diagnostics. #230 (round 47) passed fast gate and Linux but Windows suite failed deterministically (~7m23s, suite step) \u2014 same signature as #228/#229. Logs/artifacts are not downloadable from the agent sandbox, so this bundle enriches the sandbox tests' assertion messages with child return codes, stderr tails and paths (permanent diagnosability improvement) to surface the Windows cause via check annotations. TestRunResult gains output_tail. MAP regenerated. Supersedes #230/#229/#228.\n\nRound 44 content unchanged: false-PASS elimination with proven counts, Ed25519 signed provenance + fail-closed guardian, separation of duties, risk policies, signal-driven analysis, sandboxed suite execution, 24 adversarial acceptance tests. Details and precise limitations in docs/RELIABILITY_OS.md.\n"
+}
