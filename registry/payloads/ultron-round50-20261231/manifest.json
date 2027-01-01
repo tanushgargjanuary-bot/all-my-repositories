@@ -1,0 +1,8 @@
+{
+  "target_repo": "tanushgargjanuary-bot/Ultron-Jarvis",
+  "base_sha": "d0ac3cee8625e49fa9d41f358ab6bbef7e6dc4d1",
+  "branch_prefix": "feat/reliability-os-round44-audit",
+  "title": "Reliability OS round 44: adversarial audit \u2014 provenance, policies, sandbox counts",
+  "target_profile": "ultron",
+  "body": "Round 44 adversarial audit + Windows fix. Rounds 45-49 diagnostics pinpointed the Windows suite failure (via ::error annotation): the sandboxed suite child crashed at import \u2014 core/e2e_capture.py calls Path.home() at module level and the scrubbed environment has no HOME/USERPROFILE, which is fatal on Windows (no pwd fallback in expanduser). Fix: subprocess_suite children now get a disposable temp HOME/USERPROFILE. Adversarial copytree and crash/jail sandbox tests were confirmed passing on Windows by the same diagnostics. Supersedes #232/#231/#230/#229/#228.\n\nRound 44 content: false-PASS elimination (proven counts; empty/zero refusal), Ed25519 signed provenance + fail-closed guardian, separation of duties, risk policies, signal-driven analysis, sandboxed suite execution, 24 adversarial acceptance tests. Probes, trust model and precise limitations (incl. sandbox has no filesystem/network jail; Path.home() needs a home in scrubbed env) in docs/RELIABILITY_OS.md.\n"
+}
