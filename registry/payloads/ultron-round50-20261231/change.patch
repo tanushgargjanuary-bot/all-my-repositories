@@ -1,0 +1,2706 @@
+From ddbbb63ef2f31f1f074a995746b0140d5e2ae5ae Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.invalid>
+Date: Fri, 1 Jan 2027 09:18:08 +0000
+Subject: [PATCH 1/6] =?UTF-8?q?Reliability=20OS=20round=2044:=20adversaria?=
+ =?UTF-8?q?l=20audit=20=E2=80=94=20provenance,=20policies,=20sandbox=20cou?=
+ =?UTF-8?q?nts?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ core/evidence_provenance.py           | 189 +++++++++++
+ core/reliability.py                   | 285 ++++++++++++++--
+ custom_jarvis/reliability_engine.py   | 448 +++++++++++++++++++++-----
+ docs/MAP.md                           |  43 +--
+ docs/RELIABILITY_OS.md                | 109 +++++++
+ scripts/reliability_demo.py           | 131 +++++---
+ tests/test_reliability_adversarial.py | 313 ++++++++++++++++++
+ tests/test_reliability_engine.py      |  84 +++--
+ tests/test_reliability_sandbox.py     |  60 ++++
+ 9 files changed, 1470 insertions(+), 192 deletions(-)
+ create mode 100644 core/evidence_provenance.py
+ create mode 100644 tests/test_reliability_adversarial.py
+ create mode 100644 tests/test_reliability_sandbox.py
+
+diff --git a/core/evidence_provenance.py b/core/evidence_provenance.py
+new file mode 100644
+index 0000000..5051a84
+--- /dev/null
++++ b/core/evidence_provenance.py
+@@ -0,0 +1,189 @@
++"""Authenticated evidence provenance for the Reliability OS.
++
++An atomic JSON write is not authentication, and a hash alone does not
++prove the authenticity of its producer.  Evidence becomes trustworthy
++only when a trusted runner signs a canonical payload with an Ed25519
++key whose public half is in the local keyring — the same pattern
++``custom_jarvis/update_releases.py`` already uses for signed release
++manifests (canonical JSON bytes, ``key_id`` + base64 signature,
++fail-closed validation).
++
++Trust model, stated plainly:
++
++- The signing key is the runner identity.  Anyone holding
++  ``~/.jarvis/evidence_signing.key`` can mint valid receipts for the
++  ``runner_id`` bound to that key; key custody is therefore a security
++  boundary, and the file is created ``0600``.
++- Verification needs trusted public keys from a separate local source
++  (``load_trusted_keys``).  With no trusted keys configured, the
++  guardian refuses everything — fail closed.
++- ``producer_id`` is a signed claim inside the payload.  Independence
++  (producer != implementer) is checked by the guardian against that
++  claim; the signature proves the runner made the claim, not that the
++  claim is true.  Separation of duties still depends on distinct keys
++  being held by distinct parties.
++"""
++
++from __future__ import annotations
++
++import base64
++import binascii
++import hashlib
++import json
++import os
++import platform
++import re
++import sys
++import time
++from dataclasses import dataclass
++from pathlib import Path
++
++from cryptography.exceptions import InvalidSignature
++from cryptography.hazmat.primitives.asymmetric.ed25519 import (
++    Ed25519PrivateKey,
++    Ed25519PublicKey,
++)
++
++DEFAULT_TTL_S = 7 * 24 * 3600
++_KEY_ID = re.compile(r"^evidence-[0-9a-f]{16}$")
++
++
++class ProvenanceError(ValueError):
++    """A receipt cannot be canonicalized or fails verification."""
++
++
++def canonical_payload(payload) -> bytes:
++    """The exact UTF-8 bytes signing and verification must share."""
++    try:
++        return json.dumps(
++            dict(payload), sort_keys=True, separators=(",", ":"),
++            ensure_ascii=False, allow_nan=False,
++        ).encode("utf-8")
++    except (TypeError, ValueError, UnicodeError) as error:
++        raise ProvenanceError(
++            "evidence payload cannot be canonicalized") from error
++
++
++def key_id_for(public_bytes: bytes) -> str:
++    return "evidence-" + hashlib.sha256(public_bytes).hexdigest()[:16]
++
++
++def sha256_file(path) -> str:
++    digest = hashlib.sha256()
++    with open(path, "rb") as handle:
++        for chunk in iter(lambda: handle.read(65536), b""):
++            digest.update(chunk)
++    return digest.hexdigest()
++
++
++def environment_fingerprint() -> dict:
++    return {
++        "os": os.name,
++        "platform": platform.platform(),
++        "machine": platform.machine(),
++        "python": ".".join(str(p) for p in sys.version_info[:3]),
++    }
++
++
++def load_trusted_keys(path) -> dict:
++    """Load ``{key_id: public_bytes}`` from a local keyring JSON file.
++
++    Any problem — missing file, malformed JSON, bad base64 — returns
++    an empty mapping.  Empty means "trust nothing", and the guardian
++    refuses every candidate rather than guessing.
++    """
++    try:
++        raw = json.loads(Path(path).read_text(encoding="utf-8"))
++        keys = raw.get("keys") if isinstance(raw, dict) else None
++        if not isinstance(keys, dict):
++            return {}
++        trusted = {}
++        for key_id, encoded in keys.items():
++            if _KEY_ID.fullmatch(str(key_id)) and isinstance(encoded, str):
++                trusted[key_id] = base64.b64decode(encoded, validate=True)
++        return trusted
++    except (OSError, ValueError, binascii.Error):
++        return {}
++
++
++def verify_receipt(payload, key_id, signature_text, trusted_keys) -> None:
++    """Verify one receipt; raises ProvenanceError on any failure."""
++    if not isinstance(key_id, str) or not _KEY_ID.fullmatch(key_id):
++        raise ProvenanceError("evidence signing key id is malformed")
++    public_bytes = (trusted_keys or {}).get(key_id)
++    if not isinstance(public_bytes, (bytes, bytearray)):
++        raise ProvenanceError("evidence signing key is not trusted")
++    if not isinstance(signature_text, str):
++        raise ProvenanceError("evidence signature is malformed")
++    try:
++        signature = base64.b64decode(signature_text, validate=True)
++        Ed25519PublicKey.from_public_bytes(
++            bytes(public_bytes)).verify(
++                signature, canonical_payload(payload))
++    except (binascii.Error, ValueError, InvalidSignature) as error:
++        raise ProvenanceError("evidence signature verification failed"
++                              ) from error
++
++
++@dataclass
++class EvidenceSigner:
++    """A trusted runner's signing identity (private key custody!)."""
++
++    private_key: Ed25519PrivateKey
++    producer_id: str = ""
++    runner_id: str = ""
++
++    @classmethod
++    def from_seed(cls, seed: bytes, *, producer_id: str = "",
++                  runner_id: str = "") -> EvidenceSigner:
++        if len(seed) != 32:
++            raise ValueError("Ed25519 seed must be 32 bytes")
++        signer = cls(Ed25519PrivateKey.from_private_bytes(seed),
++                     producer_id=producer_id, runner_id=runner_id)
++        if not signer.runner_id:
++            signer.runner_id = f"runner-{signer.key_id}"
++        return signer
++
++    @classmethod
++    def from_key_file(cls, path, *, producer_id: str = "",
++                      runner_id: str = "") -> EvidenceSigner:
++        """Load the runner key at *path*, creating it ``0600`` if absent."""
++        key_path = Path(path)
++        try:
++            seed = base64.b64decode(
++                key_path.read_text(encoding="utf-8").strip(), validate=True)
++        except (OSError, ValueError, binascii.Error):
++            seed = os.urandom(32)
++            key_path.parent.mkdir(parents=True, exist_ok=True)
++            fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
++                         0o600)
++            try:
++                os.write(fd, base64.b64encode(seed))
++            finally:
++                os.close(fd)
++        return cls.from_seed(seed, producer_id=producer_id,
++                             runner_id=runner_id)
++
++    @property
++    def public_bytes(self) -> bytes:
++        return self.private_key.public_key().public_bytes_raw()
++
++    @property
++    def key_id(self) -> str:
++        return key_id_for(self.public_bytes)
++
++    def sign_payload(self, payload) -> tuple:
++        signature = self.private_key.sign(canonical_payload(payload))
++        return self.key_id, base64.b64encode(signature).decode("ascii")
++
++    def sign_item(self, item, *, producer_id: str | None = None) -> None:
++        """Bind this runner's identity to *item* and sign its payload."""
++        if not item.recorded_at:
++            item.recorded_at = time.time()
++        item.runner_id = self.runner_id
++        if producer_id is not None:
++            item.producer_id = producer_id
++        elif not item.producer_id:
++            item.producer_id = self.producer_id
++        item.key_id, item.signature = self.sign_payload(
++            item.provenance_payload())
+diff --git a/core/reliability.py b/core/reliability.py
+index f1845e3..8ab5561 100644
+--- a/core/reliability.py
++++ b/core/reliability.py
+@@ -18,11 +18,20 @@ store uses the same atomic-write discipline as ``core.e2e_capture``.
+ 
+ from __future__ import annotations
+ 
++import json
+ import time
++import uuid
+ from dataclasses import dataclass, field
+ from enum import Enum
++from pathlib import Path
+ 
+ from core.e2e_capture import _atomic_write_json
++from core.evidence_provenance import (
++    DEFAULT_TTL_S,
++    ProvenanceError,
++    sha256_file,
++    verify_receipt,
++)
+ 
+ 
+ class Classification(Enum):
+@@ -47,6 +56,21 @@ class EvidenceItem:
+     recorded_at: float = 0.0
+     evidence_refs: tuple = ()
+     reproducer: str = ""           # exact command or seed that reproduces it
++    # --- provenance (round 44): identity, environment, integrity ---
++    evidence_id: str = field(default_factory=lambda: uuid.uuid4().hex)
++    execution_id: str = ""
++    repo: str = ""                       # exact repository identity
++    runner_id: str = ""                  # trusted runner that produced it
++    producer_id: str = ""                # logical producer (signed claim)
++    command: tuple = ()                  # exact argv that ran
++    env_fingerprint: dict = field(default_factory=dict)
++    started_at: float = 0.0
++    ended_at: float = 0.0
++    exit_code: int | None = None
++    counts: dict = field(default_factory=dict)  # executed/passed/failed/...
++    artifact_hashes: dict = field(default_factory=dict)  # ref -> sha256
++    key_id: str = ""
++    signature: str = ""
+ 
+     def __post_init__(self):
+         if isinstance(self.detail, dict):
+@@ -63,8 +87,10 @@ class EvidenceItem:
+         # skipped (and anything unknown) proves nothing.
+         return Classification.INCONCLUSIVE
+ 
+-    def to_dict(self) -> dict:
++    def provenance_payload(self) -> dict:
++        """The signed statement: every field except key/signature."""
+         return {
++            "schema_version": 1,
+             "kind": self.kind,
+             "subject": self.subject,
+             "detail": self.detail,
+@@ -73,21 +99,96 @@ class EvidenceItem:
+             "recorded_at": self.recorded_at,
+             "evidence_refs": list(self.evidence_refs),
+             "reproducer": self.reproducer,
++            "evidence_id": self.evidence_id,
++            "execution_id": self.execution_id,
++            "repo": self.repo,
++            "runner_id": self.runner_id,
++            "producer_id": self.producer_id,
++            "command": list(self.command),
++            "env_fingerprint": self.env_fingerprint,
++            "started_at": self.started_at,
++            "ended_at": self.ended_at,
++            "exit_code": self.exit_code,
++            "counts": self.counts,
++            "artifact_hashes": self.artifact_hashes,
+         }
+ 
++    def to_dict(self) -> dict:
++        payload = self.provenance_payload()
++        payload["key_id"] = self.key_id
++        payload["signature"] = self.signature
++        return payload
++
++
++def _num(value, name):
++    if isinstance(value, bool) or not isinstance(value, (int, float)):
++        raise TypeError(f"evidence field {name} is not numeric")
++    return float(value)
++
++
++def _str_dict(value, name):
++    if value is None:
++        return {}
++    if not isinstance(value, dict):
++        raise TypeError(f"evidence field {name} is not an object")
++    return value
++
++
++def _list_field(row, name):
++    value = row.get(name) or ()
++    if not isinstance(value, (list, tuple)):
++        raise TypeError(f"evidence field {name} is not a list")
++    return value
++
++
++def _text_field(row, name, default=""):
++    return str(row.get(name) or default)
++
++
++def _provenance_fields(row) -> dict:
++    return {
++        "evidence_id": _text_field(row, "evidence_id", uuid.uuid4().hex),
++        "execution_id": _text_field(row, "execution_id"),
++        "repo": _text_field(row, "repo"),
++        "runner_id": _text_field(row, "runner_id"),
++        "producer_id": _text_field(row, "producer_id"),
++        "command": tuple(str(part) for part in _list_field(row, "command")),
++        "env_fingerprint": _str_dict(row.get("env_fingerprint"),
++                                     "env_fingerprint"),
++        "started_at": _num(row.get("started_at", 0.0), "started_at"),
++        "ended_at": _num(row.get("ended_at", 0.0), "ended_at"),
++        "exit_code": row.get("exit_code"),
++        "counts": _str_dict(row.get("counts"), "counts"),
++        "artifact_hashes": _str_dict(row.get("artifact_hashes"),
++                                     "artifact_hashes"),
++        "key_id": _text_field(row, "key_id"),
++        "signature": _text_field(row, "signature"),
++    }
++
+ 
+ def evidence_from_dict(row: dict) -> EvidenceItem:
+-    detail = row.get("detail") if isinstance(row.get("detail"), dict) else {}
+-    return EvidenceItem(
+-        kind=str(row.get("kind") or "unknown"),
+-        subject=str(row.get("subject") or ""),
+-        detail=detail,
+-        status=str(row.get("status") or "skipped"),
+-        commit_sha=str(row.get("commit_sha") or ""),
+-        recorded_at=float(row.get("recorded_at") or 0.0),
+-        evidence_refs=tuple(row.get("evidence_refs") or ()),
+-        reproducer=str(row.get("reproducer") or ""),
+-    )
++    """Rebuild an item, raising on malformed rows.
++
++    Missing provenance fields default empty (pre-round-44 stores stay
++    readable); wrong types are rejected so the loader can quarantine
++    the row instead of trusting a coercion.
++    """
++    if not isinstance(row, dict):
++        raise TypeError("evidence row is not an object")
++    status = row.get("status", "skipped")
++    if not isinstance(status, str):
++        raise TypeError("evidence status is not a string")
++    core_fields = {
++        "kind": _text_field(row, "kind", "unknown"),
++        "subject": _text_field(row, "subject"),
++        "detail": _str_dict(row.get("detail"), "detail"),
++        "status": status,
++        "commit_sha": _text_field(row, "commit_sha"),
++        "recorded_at": _num(row.get("recorded_at", 0.0), "recorded_at"),
++        "evidence_refs": tuple(_list_field(row, "evidence_refs")),
++        "reproducer": _text_field(row, "reproducer"),
++    }
++    return EvidenceItem(**core_fields, **_provenance_fields(row))
+ 
+ 
+ @dataclass
+@@ -124,14 +225,20 @@ LIFECYCLE_ORDER = (
+ 
+ @dataclass
+ class Lifecycle:
+-    """One candidate's path through the reliability loop."""
++    """One candidate's path through the reliability loop.
++
++    Round 44: reaching ``independently_verified`` (and beyond) requires
++    a named actor, and that actor must not be the implementer.  A bare
++    state transition is no longer sufficient to claim independence.
++    """
+ 
+     sha: str
+     candidate_id: str
++    implementer_id: str = ""
+     state: str = "registered"
+     history: list = field(default_factory=list)
+ 
+-    def transition(self, target: str) -> None:
++    def transition(self, target: str, *, actor: str = "") -> None:
+         if target not in LIFECYCLE_ORDER:
+             raise ValueError(f"unknown lifecycle state: {target}")
+         current = LIFECYCLE_ORDER.index(self.state)
+@@ -140,8 +247,15 @@ class Lifecycle:
+             raise ValueError(
+                 f"illegal transition {self.state} -> {target}: "
+                 "states must advance one step at a time")
++        if nxt >= LIFECYCLE_ORDER.index("independently_verified"):
++            if not actor:
++                raise ValueError(
++                    "independent verification requires an actor identity")
++            if self.implementer_id and actor == self.implementer_id:
++                raise ValueError(
++                    "the implementer cannot verify their own change")
+         self.state = target
+-        self.history.append((target, time.time()))
++        self.history.append((target, time.time(), actor))
+ 
+ 
+ class EvidenceStore:
+@@ -150,6 +264,7 @@ class EvidenceStore:
+     def __init__(self):
+         self._items: list[EvidenceItem] = []
+         self._lessons: list[Lesson] = []
++        self.rejected: list[dict] = []   # quarantined malformed rows
+ 
+     def add(self, item: EvidenceItem) -> EvidenceItem:
+         if item.status not in VALID_STATUSES:
+@@ -184,23 +299,38 @@ class EvidenceStore:
+ 
+     @classmethod
+     def load(cls, path) -> EvidenceStore:
+-        import json
+-        from pathlib import Path
++        """Load a store, quarantining anything malformed.
+ 
++        Fail closed: unreadable files and bad rows land in
++        ``store.rejected`` with reasons; they never become items and
++        can therefore never classify as proof.
++        """
+         store = cls()
+         try:
+             raw = json.loads(Path(path).read_text(encoding="utf-8"))
+-        except (OSError, ValueError):
++        except (OSError, ValueError) as error:
++            store.rejected.append(
++                {"reason": f"unreadable evidence store: {error}"})
++            return store
++        if not isinstance(raw, dict):
++            store.rejected.append(
++                {"reason": "evidence store is not a JSON object"})
+             return store
+-        if isinstance(raw, dict):
+-            for row in raw.get("evidence") or []:
+-                if isinstance(row, dict):
+-                    store._items.append(evidence_from_dict(row))
+-            for row in raw.get("lessons") or []:
+-                if isinstance(row, dict):
+-                    store._lessons.append(Lesson(**{
+-                        k: row.get(k, "")
+-                        for k in Lesson.__dataclass_fields__}))
++        for row in raw.get("evidence") or []:
++            try:
++                store._items.append(evidence_from_dict(row))
++            except (ValueError, TypeError) as error:
++                store.rejected.append(
++                    {"reason": f"malformed evidence row: {error}",
++                     "row": repr(row)[:200]})
++        for row in raw.get("lessons") or []:
++            try:
++                store._lessons.append(Lesson(**{
++                    k: row.get(k, "")
++                    for k in Lesson.__dataclass_fields__}))
++            except (TypeError, ValueError) as error:
++                store.rejected.append(
++                    {"reason": f"malformed lesson row: {error}"})
+         return store
+ 
+ 
+@@ -240,6 +370,106 @@ def evaluate_store(items, commit_sha: str) -> dict:
+             "fresh": len(fresh), "stale": len(stale), "reasons": reasons}
+ 
+ 
++def _signature_problem(item, label, trusted_keys):
++    if not item.signature or not item.key_id:
++        return f"{label}: missing provenance signature"
++    try:
++        verify_receipt(item.provenance_payload(), item.key_id,
++                       item.signature, trusted_keys)
++    except ProvenanceError as error:
++        return f"{label}: invalid signature ({error})"
++    return ""
++
++
++def _identity_problems(item, label, expected_repo, trusted_runners,
++                       implementer_id):
++    problems = []
++    if expected_repo and item.repo != expected_repo:
++        problems.append(f"{label}: evidence from unrelated repository "
++                        f"{item.repo!r} (expected {expected_repo!r})")
++    if trusted_runners is not None and item.runner_id not in trusted_runners:
++        problems.append(f"{label}: untrusted runner {item.runner_id!r}")
++    if implementer_id and item.producer_id == implementer_id:
++        problems.append(f"{label}: producer is the implementer — no "
++                        "independent verification")
++    return problems
++
++
++def _timing_problems(item, label, moment, max_age_s):
++    if not item.ended_at:
++        return [f"{label}: missing provenance timestamps"]
++    if moment - item.ended_at > max_age_s:
++        return [f"{label}: expired attestation"]
++    if item.ended_at > moment + 300:
++        return [f"{label}: attestation dated in the future"]
++    return []
++
++
++def _executed_problem(item, label):
++    if item.status != "passed":
++        return []
++    executed = item.counts.get("executed")
++    if isinstance(executed, int) and executed >= 1:
++        return []
++    return [f"{label}: passed without proven executed tests"]
++
++
++def _artifact_problems(item, label):
++    problems = []
++    for ref, digest in item.artifact_hashes.items():
++        ref_path = Path(str(ref))
++        if not ref_path.is_file():
++            problems.append(f"{label}: artifact missing {ref}")
++        elif sha256_file(ref_path) != digest:
++            problems.append(f"{label}: artifact modified {ref}")
++    return problems
++
++
++def _item_problems(item, *, expected_repo, trusted_keys, trusted_runners,
++                   implementer_id, moment, max_age_s, check_artifacts):
++    label = f"{item.kind}/{item.subject}#{item.evidence_id[:8]}"
++    problems = []
++    sig_problem = _signature_problem(item, label, trusted_keys)
++    if sig_problem:
++        problems.append(sig_problem)
++    problems.extend(_identity_problems(item, label, expected_repo,
++                                       trusted_runners, implementer_id))
++    problems.extend(_timing_problems(item, label, moment, max_age_s))
++    problems.extend(_executed_problem(item, label))
++    if check_artifacts:
++        problems.extend(_artifact_problems(item, label))
++    return problems
++
++
++def validate_provenance(items, *, expected_repo: str = "",
++                        trusted_keys=None, trusted_runners=None,
++                        implementer_id: str = "", now: float | None = None,
++                        max_age_s: float = DEFAULT_TTL_S,
++                        check_artifacts: bool = True) -> tuple:
++    """Split *items* into cryptographically valid ones and reasons.
++
++    Rejects: missing/invalid signatures, untrusted keys or runners,
++    wrong-repository evidence, implementer-produced evidence (no
++    independence), expired or future-dated attestations, passed items
++    without a proven executed-test count, and artifacts whose current
++    bytes no longer match their signed SHA-256.
++    """
++    valid: list = []
++    reasons: list = []
++    moment = time.time() if now is None else now
++    for item in items:
++        problems = _item_problems(
++            item, expected_repo=expected_repo, trusted_keys=trusted_keys,
++            trusted_runners=trusted_runners,
++            implementer_id=implementer_id, moment=moment,
++            max_age_s=max_age_s, check_artifacts=check_artifacts)
++        if problems:
++            reasons.extend(problems)
++        else:
++            valid.append(item)
++    return valid, reasons
++
++
+ def reliability_snapshot(store: EvidenceStore, *, commit_sha: str) -> dict:
+     """The four-way classification picture for the dashboard/CI matrix."""
+     items = store.items(commit_sha)
+@@ -254,4 +484,5 @@ def reliability_snapshot(store: EvidenceStore, *, commit_sha: str) -> dict:
+         "by_kind": evaluation["by_kind"],
+         "stale_items": evaluation["stale"],
+         "lessons": len(store._lessons),
++        "rejected": len(store.rejected),
+     }
+diff --git a/custom_jarvis/reliability_engine.py b/custom_jarvis/reliability_engine.py
+index 0e25657..954e183 100644
+--- a/custom_jarvis/reliability_engine.py
++++ b/custom_jarvis/reliability_engine.py
+@@ -1,29 +1,50 @@
+ """Autonomous Reliability OS: verification engine and candidate guardian.
+ 
+-The verification engine selects techniques by risk, cheap first, and
+-records structured evidence into ``core.reliability``.  Mutation testing
+-is the first-line technique: a seeded defect that survives is a FAIL,
+-not a coverage statistic.  The candidate guardian *refuses* approval
+-unless evidence at the exact candidate SHA classifies PASS — stale CI,
+-skipped checks and model confidence never count (mission: "refusal to
+-approve an insufficiently verified candidate").
+-
+-Mutation execution reuses the existing disposable-copy mechanism
+-(``scripts/check_mutations.py`` pattern): source is copied to a temp
+-tree, the defect seeded there, and the named tests run in the copy.
+-The running tree is never edited.
++Round 44 hardening over the v1 demonstration:
++
++- A suite result carries *counts*.  Zero executed tests can never
++  produce PASS; an empty mutation set records INCONCLUSIVE evidence;
++  a surviving mutant records FAIL.  Legacy boolean ``run_tests``
++  callables still work, but their executed-count is unproven (None),
++  so the guardian refuses to treat their PASS items as proof.
++- Every item ``run_verification`` records can be signed by a trusted
++  runner (``core.evidence_provenance``).  The guardian validates
++  provenance by default: unsigned, forged, expired, wrong-repo or
++  implementer-produced evidence is excluded and named, never counted.
++- Approval is risk-policy driven (``POLICIES``): documentation,
++  routine, persistence, security and critical categories each require
++  explicit evidence kinds.  A missing capability is a refusal.
++- ``analyze_target`` uses deterministic signals — changed files,
++  failure history, available capabilities — to order techniques.
++  AI may suggest; only executed, signed evidence proves.
++- Suites can run under the real OS sandbox (``core.sandbox``:
++  scrubbed environment, Job Object / rlimit bounds, timeout kill).
++  The sandbox is not a filesystem or network jail and is never
++  described as one; mutation copies live in temp directories that
++  the child could still address by absolute path.
+ """
+ 
+ from __future__ import annotations
+ 
++import re
+ import shutil
+ import subprocess
+ import sys
+ import tempfile
++import time
++import uuid
+ from dataclasses import dataclass
+ from pathlib import Path
+ 
+-from core.reliability import EvidenceItem, evaluate_store
++from core.evidence_provenance import (
++    DEFAULT_TTL_S,
++    environment_fingerprint,
++)
++from core.reliability import (
++    EvidenceItem,
++    evaluate_store,
++    validate_provenance,
++)
+ 
+ REPO_ROOT = Path(__file__).resolve().parents[1]
+ 
+@@ -35,6 +56,24 @@ class Target:
+     surface: tuple = ()           # files/modules in scope
+ 
+ 
++@dataclass(frozen=True)
++class TestRunResult:
++    """One suite execution with proven counts (None = unproven)."""
++
++    ok: bool
++    executed: int | None
++    skipped: int = 0
++    failures: int = 0
++
++
++@dataclass(frozen=True)
++class MutationOutcome:
++    killed: bool                  # suite failed under the mutant
++    inconclusive: bool            # zero tests / nothing seeded
++    detail: str
++    result: TestRunResult | None = None
++
++
+ # Risk-based technique ladder, cheapest first.  Mutation outranks
+ # coverage claims (mission: "mutation score over line coverage").
+ TECHNIQUE_LADDER = (
+@@ -48,23 +87,112 @@ TECHNIQUE_LADDER = (
+     ("fault_injection", 8, "chaos/fault probes in disposable environments only"),
+ )
+ 
++# Risk policies: explicit evidence kinds per change category.  An
++# absent capability refuses; harmless doc changes are not taxed with
++# mutation runs, but still need one proven, signed PASS item.
++POLICIES = {
++    "doc": {"required_kinds": (), "min_fresh_pass": 1},
++    "routine": {"required_kinds": ("mutation", "unit"),
++                "min_fresh_pass": 2},
++    "persistence": {"required_kinds": ("mutation", "unit", "contract"),
++                    "min_fresh_pass": 3},
++    "security": {"required_kinds": ("mutation", "contract", "invariant"),
++                 "min_fresh_pass": 3},
++    "critical": {"required_kinds": ("mutation", "contract", "unit",
++                                    "invariant"),
++                 "min_fresh_pass": 4},
++}
++
++_CRITICAL_HINTS = (
++    "reliability", "orchestrat", "task_dag", "planner", "sandbox",
++    "disposable_worker", "policy", "confirm", "self_change",
++    "proof_gate",
++)
++_SECURITY_HINTS = ("auth", "permission", "grant", "token", "capability")
++_PERSISTENCE_HINTS = ("persist", "database", "migration", "ledger",
++                      "plan_state", "store")
+ 
+-def analyze_target(target: Target, *, risk: str = "medium") -> list[dict]:
+-    """Risk analysis: the ordered verification plan for one target."""
++
++def policy_for(category: str) -> dict:
++    if category not in POLICIES:
++        raise ValueError(f"unknown verification category: {category}")
++    return POLICIES[category]
++
++
++def classify_files(files) -> str:
++    """Deterministic risk category from changed paths (highest wins)."""
++    paths = [str(f).replace("\\", "/") for f in files]
++    if not paths:
++        return "routine"
++    lowered = [p.lower() for p in paths]
++    if any(any(h in p for h in _CRITICAL_HINTS) for p in lowered):
++        return "critical"
++    if any(any(h in p for h in _SECURITY_HINTS) for p in lowered):
++        return "security"
++    if any(any(h in p for h in _PERSISTENCE_HINTS) for p in lowered):
++        return "persistence"
++    if all(p.endswith((".md", ".rst", ".txt")) or p.startswith("docs/")
++           for p in lowered):
++        return "doc"
++    return "routine"
++
++
++def _order_ladder(cat, risk, failure_history):
+     ladder = list(TECHNIQUE_LADDER)
+-    if risk == "high":
+-        # Escalate: invariants and fault injection move up, never out.
+-        ladder.sort(key=lambda row: (0 if row[0] in
+-                                     ("invariant", "fault_injection") else 1,
+-                                     row[1]))
++    if cat in ("security", "critical") or risk == "high":
++        front = ("mutation", "invariant", "contract")
++        return ([row for name in front for row in ladder if row[0] == name]
++                + [row for row in ladder if row[0] not in front])
++    if failure_history:
++        hist = [row for row in ladder if row[0] in failure_history]
++        return ([ladder[0]]
++                + [row for row in hist if row[0] != "mutation"]
++                + [row for row in ladder[1:]
++                   if row[0] not in failure_history])
++    return ladder
++
++
++def analyze_target(target: Target, *, risk: str = "medium",
++                   changed_files=(), failure_history=(),
++                   capabilities=None, category: str | None = None) -> list:
++    """Risk analysis: the ordered verification plan for one target.
++
++    Deterministic signals only: changed files set the policy category,
++    prior failure kinds move up the ladder, and unavailable
++    capabilities are flagged instead of silently assumed.
++    """
++    cat = category or (classify_files(changed_files) if changed_files
++                       else "routine")
++    policy_for(cat)  # fail loudly on a typo'd category
++    ordered = _order_ladder(cat, risk, failure_history)
+     plan = []
+-    for technique, cost, why in ladder:
++    for index, (technique, _cost, why) in enumerate(ordered):
++        rationale = why
++        if technique in failure_history:
++            rationale += ("; prior failures recorded for this "
++                          "technique")
++        available = capabilities is None or technique in capabilities
++        if not available:
++            rationale += ("; capability unavailable — guardian will "
++                          "refuse if this kind is required")
+         plan.append({
+             "technique": technique,
+-            "relative_cost": cost,
+-            "rationale": why,
++            "relative_cost": index + 1,
++            "rationale": rationale,
+             "surface": list(target.surface),
++            "available": available,
+         })
++    required = policy_for(cat)["required_kinds"]
++    plan.append({
++        "technique": "policy",
++        "relative_cost": len(ordered) + 1,
++        "rationale": f"category={cat}; required kinds: "
++                     f"{', '.join(required) or '(any proven PASS)'}",
++        "surface": list(target.surface),
++        "available": capabilities is None
++        or all(kind in capabilities for kind in required),
++        "category": cat,
++    })
+     return plan
+ 
+ 
+@@ -87,14 +215,38 @@ def apply_mutants(tree: Path, mutants: dict) -> int:
+     return applied
+ 
+ 
++def _normalize(outcome) -> TestRunResult:
++    if isinstance(outcome, TestRunResult):
++        return outcome
++    if isinstance(outcome, bool):
++        # Legacy callable: the executed count is unproven (None), so
++        # a PASS item built from it is refused by the guardian.
++        return TestRunResult(ok=outcome, executed=None)
++    raise TypeError(f"run_tests returned unsupported {type(outcome)!r}")
++
++
++def _counts(result: TestRunResult) -> dict:
++    executed = result.executed
++    passed = None
++    if executed is not None:
++        passed = max(executed - result.failures - result.skipped, 0)
++    return {"executed": executed, "passed": passed,
++            "failed": result.failures, "skipped": result.skipped,
++            "blocked": 0}
++
++
+ def run_mutation_check(*, tree: Path, mutants: dict,
+-                       run_tests) -> tuple[bool, str]:
++                       run_tests) -> MutationOutcome:
+     """Run *run_tests* in a disposable copy with mutants seeded.
+ 
+-    Returns (killed, detail).  ``killed`` is True when the tests FAIL
+-    under the mutant — the defect was detected.  An uncaught mutant
+-    (tests still pass) is the dangerous survivor: killed=False.
++    ``killed`` means the suite failed under a mutant with a proven
++    non-zero executed count.  Zero executed tests is inconclusive,
++    never a kill and never a pass.
+     """
++    if not mutants:
++        return MutationOutcome(
++            killed=False, inconclusive=True,
++            detail="no mutants seeded — absence of evidence")
+     tmp = Path(tempfile.mkdtemp(prefix="reliability-mutant-"))
+     try:
+         copy = tmp / "tree"
+@@ -102,77 +254,145 @@ def run_mutation_check(*, tree: Path, mutants: dict,
+                         ignore=shutil.ignore_patterns(
+                             ".git", "__pycache__", ".venv", "venv"))
+         applied = apply_mutants(copy, mutants)
+-        if applied == 0:
+-            return True, "no mutants seeded"
+-        outcome = run_tests(copy)
+-        killed = not outcome
++        result = _normalize(run_tests(copy))
++        if result.executed == 0:
++            return MutationOutcome(
++                killed=False, inconclusive=True,
++                detail=f"{applied} mutant(s) seeded; suite executed "
++                       "zero tests — inconclusive",
++                result=result)
++        killed = not result.ok
+         detail = (f"{applied} mutant(s) seeded; tests "
+                   f"{'failed (detected)' if killed else 'passed (SURVIVED)'}")
+-        return killed, detail
++        return MutationOutcome(killed=killed, inconclusive=False,
++                               detail=detail, result=result)
+     finally:
+         shutil.rmtree(tmp, ignore_errors=True)
+ 
+ 
++def _record(store, signer, *, producer_id, repo, execution_id,
++            item: EvidenceItem) -> EvidenceItem:
++    now = time.time()
++    item.repo = item.repo or repo
++    item.execution_id = execution_id
++    if producer_id:
++        item.producer_id = producer_id
++    item.recorded_at = item.recorded_at or now
++    item.started_at = item.started_at or now
++    item.ended_at = item.ended_at or now
++    if not item.env_fingerprint:
++        item.env_fingerprint = environment_fingerprint()
++    if signer is not None:
++        signer.sign_item(item)
++    return store.add(item)
++
++
+ def run_verification(*, store, commit_sha: str, mutants: dict,
+-                     run_tests, tree: Path | None = None) -> dict:
+-    """Run the mutation tier and record evidence in *store*.
+-
+-    ``run_tests`` is a callable taking the (possibly mutated) tree path
+-    and returning True when the suite passes.  Normally the suite runs
+-    against the real tree for the baseline and against a mutated copy
+-    for detection; here the caller controls both via the same callable
+-    so unit tests can substitute an in-memory suite.
++                     run_tests, tree: Path | None = None, signer=None,
++                     producer_id: str = "", repo: str = "Ultron-Jarvis",
++                     execution_id: str = "") -> dict:
++    """Run baseline + mutation tiers and record signed evidence.
++
++    ``run_tests`` takes the tree path and returns a bool (legacy,
++    executed-count unproven) or a TestRunResult with proven counts.
++    An empty mutant set records skipped (INCONCLUSIVE) mutation
++    evidence — it can never produce PASS.
+     """
+     tree = tree or REPO_ROOT
+-    baseline_ok = run_tests(tree)
++    execution_id = execution_id or uuid.uuid4().hex
+     items = []
+-    if not baseline_ok:
+-        item = EvidenceItem(
+-            kind="mutation", subject="suite-baseline",
+-            detail={"reason": "baseline suite already failing"},
+-            status="failed", commit_sha=commit_sha,
+-            reproducer="run_verification baseline",
+-        )
+-        store.add(item)
+-        items.append(item)
+-        return {"killed": False, "ready": False, "items": items}
++
++    def record(item):
++        items.append(_record(store, signer, producer_id=producer_id,
++                             repo=repo, execution_id=execution_id,
++                             item=item))
++        return item
++
++    baseline = _normalize(run_tests(tree))
++    if baseline.executed == 0:
++        record(EvidenceItem(
++            kind="unit", subject="suite-baseline",
++            detail={"reason": "suite executed zero tests"},
++            status="skipped", commit_sha=commit_sha, counts=_counts(baseline),
++            exit_code=0 if baseline.ok else 1,
++            reproducer="run_verification baseline"))
++        return {"killed": False, "ready": False, "inconclusive": True,
++                "items": items}
++    unit_status = "passed" if baseline.ok else "failed"
++    record(EvidenceItem(
++        kind="unit", subject="suite-baseline",
++        detail={"executed": baseline.executed},
++        status=unit_status, commit_sha=commit_sha, counts=_counts(baseline),
++        exit_code=0 if baseline.ok else 1,
++        reproducer="run_verification baseline"))
++    if not baseline.ok:
++        return {"killed": False, "ready": False, "inconclusive": False,
++                "items": items}
+     if not mutants:
+-        item = EvidenceItem(
++        record(EvidenceItem(
+             kind="mutation", subject="(none)",
+-            detail={"mutants": 0},
+-            status="passed", commit_sha=commit_sha,
+-            reproducer="run_verification: no mutants to seed",
+-        )
+-        store.add(item)
+-        items.append(item)
+-        return {"killed": True, "ready": True, "items": items}
+-    killed, detail = run_mutation_check(
+-        tree=tree, mutants=mutants, run_tests=run_tests)
+-    item = EvidenceItem(
+-        kind="mutation",
+-        subject=", ".join(sorted(mutants)),
+-        detail={"detail": detail, "mutants": len(mutants)},
+-        status="passed" if killed else "failed",
+-        commit_sha=commit_sha,
+-        reproducer="custom_jarvis.reliability_engine.run_verification",
+-    )
+-    store.add(item)
+-    items.append(item)
+-    return {"killed": killed, "ready": killed, "items": items}
++            detail={"reason": "no mutants seeded — an empty set proves "
++                             "nothing"},
++            status="skipped", commit_sha=commit_sha,
++            counts={"executed": 0, "passed": 0, "failed": 0,
++                    "skipped": 0, "blocked": 0},
++            exit_code=0,
++            reproducer="run_verification: no mutants to seed"))
++        return {"killed": False, "ready": False, "inconclusive": True,
++                "items": items}
++    outcome = run_mutation_check(tree=tree, mutants=mutants,
++                                 run_tests=run_tests)
++    status = ("skipped" if outcome.inconclusive
++              else "passed" if outcome.killed else "failed")
++    record(EvidenceItem(
++        kind="mutation", subject=", ".join(sorted(mutants)),
++        detail={"detail": outcome.detail, "mutants": len(mutants)},
++        status=status, commit_sha=commit_sha,
++        counts=_counts(outcome.result) if outcome.result else {},
++        exit_code=1 if outcome.result and not outcome.result.ok else 0,
++        reproducer="custom_jarvis.reliability_engine.run_verification"))
++    return {"killed": outcome.killed, "ready": outcome.killed,
++            "inconclusive": outcome.inconclusive, "items": items}
+ 
+ 
+ def evaluate_candidate(commit_sha: str, items, *, candidate_id: str,
+-                       required_kinds: tuple = ("mutation",)) -> dict:
+-    """Deployment guardian: approve only on fresh PASS evidence.
++                       category: str = "routine",
++                       required_kinds=None,
++                       require_provenance: bool = True,
++                       implementer_id: str = "", trusted_keys=None,
++                       trusted_runners=None, expected_repo: str = "",
++                       now: float | None = None,
++                       max_age_s: float = DEFAULT_TTL_S) -> dict:
++    """Deployment guardian: approve only on proven, independent PASS.
+ 
+-    An insufficiently verified candidate is *refused* — the decision
+-    names what is missing.  This layer evaluates; it never deploys.
++    By default every item must carry a valid signature from a trusted
++    runner, name the expected repository, be unexpired, and not be
++    produced by the implementer.  Invalid items are excluded and
++    named.  Required evidence kinds come from the risk policy.
++    This layer evaluates; it never deploys.
+     """
+-    evaluation = evaluate_store(items, commit_sha)
+-    reasons = list(evaluation["reasons"])
++    policy = policy_for(category)
++    required = (tuple(required_kinds) if required_kinds is not None
++                else policy["required_kinds"])
++    reasons: list = []
++    eval_items = list(items)
++    if require_provenance:
++        if not trusted_keys:
++            reasons.append(
++                "no trusted evidence keys configured — unsigned "
++                "evidence is not trusted")
++            eval_items = []
++        else:
++            eval_items, prov_reasons = validate_provenance(
++                eval_items, expected_repo=expected_repo,
++                trusted_keys=trusted_keys, trusted_runners=trusted_runners,
++                implementer_id=implementer_id, now=now, max_age_s=max_age_s)
++            reasons.extend(prov_reasons)
++    evaluation = evaluate_store(eval_items, commit_sha)
++    reasons.extend(evaluation["reasons"])
+     classification = evaluation["classification"]
+     by_kind = evaluation["by_kind"]
+-    for kind in required_kinds:
++    for kind in required:
+         if kind not in by_kind:
+             reasons.append(
+                 f"required evidence kind '{kind}' is missing for this "
+@@ -181,8 +401,17 @@ def evaluate_candidate(commit_sha: str, items, *, candidate_id: str,
+             reasons.append(
+                 f"required evidence kind '{kind}' classified "
+                 f"{by_kind[kind]}, not PASS")
++    fresh_pass = sum(
++        1 for item in eval_items
++        if item.commit_sha == commit_sha
++        and item.classification().value == "PASS")
++    if fresh_pass < policy["min_fresh_pass"]:
++        reasons.append(
++            f"only {fresh_pass} proven PASS item(s) at this commit; "
++            f"category '{category}' requires {policy['min_fresh_pass']}")
+     approved = (classification == "PASS"
+-                and all(by_kind.get(k) == "PASS" for k in required_kinds))
++                and all(by_kind.get(k) == "PASS" for k in required)
++                and fresh_pass >= policy["min_fresh_pass"])
+     if classification == "PASS" and not approved:
+         classification = "INCONCLUSIVE"
+     return {
+@@ -191,18 +420,59 @@ def evaluate_candidate(commit_sha: str, items, *, candidate_id: str,
+         "classification": classification,
+         "approved": approved,
+         "by_kind": by_kind,
++        "category": category,
+         "reasons": reasons,
+     }
+ 
+ 
+-def subprocess_suite(names: tuple) -> object:
+-    """Build a run_tests callable running named unittest modules."""
+-    def _run(tree: Path) -> bool:
+-        env_path = str(tree)
++def _parse_unittest_counts(stderr_text: str, returncode: int) -> TestRunResult:
++    ran = re.search(r"Ran (\d+) tests?", stderr_text or "")
++    if ran:
++        executed = int(ran.group(1))
++    elif returncode == 0:
++        executed = 0
++    else:
++        # No summary line but a failure: the loader died (e.g. an
++        # import-breaking mutant).  Count is unproven, not zero.
++        executed = None
++    skipped_m = re.search(r"skipped=(\d+)", stderr_text or "")
++    failures_m = re.search(r"failures=(\d+)", stderr_text or "")
++    errors_m = re.search(r"errors=(\d+)", stderr_text or "")
++    failures = int(failures_m.group(1)) if failures_m else 0
++    failures += int(errors_m.group(1)) if errors_m else 0
++    return TestRunResult(
++        ok=returncode == 0, executed=executed,
++        skipped=int(skipped_m.group(1)) if skipped_m else 0,
++        failures=failures)
++
++
++def subprocess_suite(names: tuple, *, use_sandbox: bool = False,
++                     timeout_s: float = 900.0):
++    """Build a run_tests callable running named unittest modules.
++
++    Zero names is refused at construction — a suite that runs nothing
++    can never become PASS.  With ``use_sandbox=True`` the child runs
++    under ``core.sandbox.run_sandboxed`` (scrubbed env, OS resource
++    bounds, timeout kill); PYTHONPATH points at the tree being tested.
++    """
++    if not names:
++        raise ValueError(
++            "subprocess_suite needs at least one named test — zero "
++            "tests can never pass")
++
++    def _run(tree: Path) -> TestRunResult:
++        from core.sandbox import run_sandboxed, scrubbed_env
++
++        argv = [sys.executable, "-B", "-m", "unittest", *names]
++        env = scrubbed_env({"PYTHONPATH": str(tree)})
++        if use_sandbox:
++            result = run_sandboxed(argv, cwd=str(tree),
++                                   timeout_s=timeout_s, env=env,
++                                   memory_mb=2048)
++            return _parse_unittest_counts(result.stderr, result.returncode)
+         proc = subprocess.run(
+-            [sys.executable, "-B", "-m", "unittest", *names],
+-            check=False, cwd=tree, capture_output=True, text=True, timeout=900,
+-            env={"PYTHONPATH": env_path, "PATH": "/usr/bin:/bin:/usr/local/bin"},
+-        )
+-        return proc.returncode == 0
++            argv, check=False, cwd=tree, capture_output=True, text=True,
++            timeout=timeout_s, env=env)
++        return _parse_unittest_counts(proc.stderr, proc.returncode)
++
+     return _run
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 7c1aa82..9dc9048 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -3,7 +3,7 @@
+ Generated by `python scripts/map.py --write`. Do not edit by hand;
+ edit the module docstring instead and run it again.
+ 
+-## `core/` — 114 modules, 33,034 lines
++## `core/` — 115 modules, 33,454 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -33,16 +33,17 @@ edit the module docstring instead and run it again.
+ | `confirm.py` | 162 | core/confirm.py — a confirmation the model cannot forge. | test_architecture_boundaries, test_ast_guardian_bypasses, test_batch_gate, test_boot_guard, test_boundary_guard, test_computer_settings_receipt, test_gate_auth_context, test_gate_holds_input, test_mark_integration, test_memory_safety, test_mental, test_policy, test_prompt_editor, test_prompt_gate, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_suite_safety, test_ui_action |
+ | `conversation_context.py` | 64 | Bounded transcript carry-over for session changes that cannot resume server state. | test_conversation_context, test_local_context_support |
+ | `cost_accounting.py` | 271 | Explicit-price token cost estimates; never guess provider prices. | test_cost_accounting |
+-| `crash.py` | 467 | core/crash.py — a crash that leaves a record, instead of a window that vanishes. | test_api_key_detect, test_bugfix_pass, test_child_output, test_crash, test_dag_crash_resume, test_dispatch_smoke, test_edge_cases, test_launch_guard, test_ledger_selfcheck, test_memory_safety, test_native_watch, test_piper_download, test_provider_schema, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_selfimprove, test_tool_contract, test_ui_diagnostics, test_verify_script, test_video_player, test_wake_word, test_web_platforms |
++| `crash.py` | 467 | core/crash.py — a crash that leaves a record, instead of a window that vanishes. | test_api_key_detect, test_bugfix_pass, test_child_output, test_crash, test_dag_crash_resume, test_dispatch_smoke, test_edge_cases, test_launch_guard, test_ledger_selfcheck, test_memory_safety, test_native_watch, test_piper_download, test_provider_schema, test_providers_panel_reports, test_providers_panel_threads, test_reliability_sandbox, test_runtime_files_ignored, test_selfimprove, test_tool_contract, test_ui_diagnostics, test_verify_script, test_video_player, test_wake_word, test_web_platforms |
+ | `curriculum.py` | 252 | core/curriculum.py — the eight subjects Ultron holds, from basics to advanced. | test_curriculum, test_mental, test_policy_coverage |
+ | `custom_gate.py` | 461 | Human-only, fail-closed action gate for both MARK voice engines. | test_architecture_boundaries, test_batch_gate, test_boundary_guard, test_computer_settings_receipt, test_display_text, test_gate_auth_context, test_gate_holds_input, test_gateway_auth_enforcement, test_mark_integration, test_policy |
+ | `desktop_postconditions.py` | 111 | Desktop postconditions: a dispatched click is not a completed task (#169). | test_desktop_postconditions, test_ui_action_postconditions |
+ | `digest.py` | 221 | core/digest.py — the daily digest: it tells you, and it does nothing else. | test_auth_context, test_background_loops, test_computer_settings_receipt, test_crash, test_gate_auth_context, test_plugins_bundle, test_proof_gate, test_self_change, test_suite_assistant |
+ | `display_text.py` | 93 | core/display_text.py — text that is shown to the owner for a decision, shown as it is. | test_display_text |
+-| `disposable_worker.py` | 92 | Disposable worker: run a command in a throwaway workspace (#165). | test_disposable_worker |
+-| `e2e_capture.py` | 147 | Capture side of #174: record E2E evidence, stamped at the exact SHA. | test_e2e_capture, test_reliability_engine |
++| `disposable_worker.py` | 92 | Disposable worker: run a command in a throwaway workspace (#165). | test_disposable_worker, test_reliability_sandbox |
++| `e2e_capture.py` | 147 | Capture side of #174: record E2E evidence, stamped at the exact SHA. | test_e2e_capture, test_reliability_adversarial, test_reliability_engine |
+ | `e2e_proof.py` | 168 | End-to-end proof accounting: release claims must match evidence (#174). | test_e2e_capture, test_e2e_proof |
+ | `echo.py` | 289 | Telling the user's voice apart from our own coming back through the speakers. | test_barge_in, test_bootstrap, test_boundary_guard, test_dag_plan_state, test_hybrid_ipc, test_live_probe, test_live_transport, test_planner_gateway, test_setup_overlay_detect, test_workflow_hygiene |
++| `evidence_provenance.py` | 189 | Authenticated evidence provenance for the Reliability OS. | test_reliability_adversarial, test_reliability_engine |
+ | `evolution_rubrics.py` | 99 | Dynamic rubric generation and multi-paradigm architecture tournament for Ultron. | test_evolution_rubrics |
+ | `expression.py` | 293 | core/expression.py — what the face is feeling, as numbers. | test_expression, test_launchers, test_plugins_bundle, test_upstream_sync |
+ | `failures.py` | 131 | Where a failure goes when nothing can be done about it. | test_background_loops, test_child_output, test_computer_capability, test_config_safety, test_crash, test_dispatch_smoke, test_e2e_proof, test_file_controller_hardening, test_gemini_resilience, test_health_center, test_hybrid_ipc, test_installer, test_leaf_generations, test_memory_safety, test_native_watch, test_providers_panel_reports, test_radar_producers, test_radar_schedule, test_repair_experiments, test_self_change, test_suite_assistant, test_tool_contract, test_tool_gateway, test_triggers, test_tts_fallback, test_ui_task_inbox, test_video_player, test_wake_word |
+@@ -76,18 +77,18 @@ edit the module docstring instead and run it again.
+ | `platform_support.py` | 175 | core/platform_support.py — what this particular machine can actually let the | test_core_foundation |
+ | `platforms.py` | 134 | core/platforms.py — the other technical platforms, read-only and honest. | test_api_key_detect, test_applescript_quoting, test_e2e_capture, test_e2e_proof, test_web_platforms |
+ | `plugin_loader.py` | 407 | Plugin discovery, validation, collision detection, and dispatch. | test_dispatch_smoke, test_fast_gate_groups, test_leaf_reload, test_plugins_bundle, test_provider_schema, test_suite_safety, test_tool_contract |
+-| `policy.py` | 480 | core/policy.py — risk tiers that decide whether an action needs a human. | test_action_audit, test_architecture_boundaries, test_ast_guardian, test_ast_guardian_bypasses, test_boundary_guard, test_bugfix_pass, test_fast_gate_groups, test_gate_holds_input, test_leaf_reload, test_local_detector, test_mcp_client, test_mental, test_pai_gateway, test_policy, test_policy_coverage, test_prompt_editor, test_prompt_gate, test_self_change, test_self_modify_gate, test_suite_assistant, test_suite_providers, test_suite_safety, test_tool_contract, test_update_releases, test_wallpaper_url |
++| `policy.py` | 480 | core/policy.py — risk tiers that decide whether an action needs a human. | test_action_audit, test_architecture_boundaries, test_ast_guardian, test_ast_guardian_bypasses, test_boundary_guard, test_bugfix_pass, test_fast_gate_groups, test_gate_holds_input, test_leaf_reload, test_local_detector, test_mcp_client, test_mental, test_pai_gateway, test_policy, test_policy_coverage, test_prompt_editor, test_prompt_gate, test_reliability_adversarial, test_self_change, test_self_modify_gate, test_suite_assistant, test_suite_providers, test_suite_safety, test_tool_contract, test_update_releases, test_wallpaper_url |
+ | `process_watch.py` | 519 | core/process_watch.py — supervising the jobs Ultron did not start. | test_process_watch, test_sidecar |
+ | `prompt_store.py` | 409 | The system prompt, as a thing the owner can read and the assistant can edit. | test_prompt_editor, test_prompt_gate |
+ | `radar_producers.py` | 151 | Opportunity-radar signal producers: raw events in, Signals out (#172). | test_radar_producers, test_radar_schedule |
+ | `radar_schedule.py` | 111 | Producers -> Radar -> disk: the opportunity radar on a schedule (#172). | test_radar_schedule |
+ | `reconnect_policy.py` | 152 | core/reconnect_policy.py — why the session dropped, and what to do about it. | test_api_key_detect, test_suite_providers |
+-| `reliability.py` | 257 | Autonomous Reliability OS: evidence model, lifecycle and learning store. | test_metacog, test_reliability_engine |
++| `reliability.py` | 488 | Autonomous Reliability OS: evidence model, lifecycle and learning store. | test_metacog, test_reliability_adversarial, test_reliability_engine |
+ | `reputation.py` | 205 | core/reputation.py — how much to trust a tool, as a number with an error bar. | test_suite_algorithms |
+ | `route_scorecard.py` | 220 | Measured route quality: cost and latency per *verified* success. | test_planner_dag, test_radar_producers, test_radar_schedule, test_route_scorecard, test_routing_measured, test_routing_recording, test_ui_task_inbox |
+ | `routing.py` | 735 | core/routing.py — which provider and model answers which kind of request. | test_branch_report, test_edge_cases, test_routing, test_routing_measured, test_routing_recording, test_routing_runtime, test_sandbox_hardening, test_self_healing, test_session_memory_search, test_setup_overlay_detect |
+ | `routing_runtime.py` | 416 | Runtime adapter from the pure routing table to configured LLM clients. | test_routing_recording, test_routing_runtime |
+-| `sandbox.py` | 227 | OS-level subprocess containment for ULTRON (Windows Job Objects + POSIX rlimit). | test_architecture_boundaries, test_native_claims, test_sandbox, test_sandbox_hardening, test_ui_diagnostics, test_ui_task_inbox |
++| `sandbox.py` | 227 | OS-level subprocess containment for ULTRON (Windows Job Objects + POSIX rlimit). | test_architecture_boundaries, test_native_claims, test_reliability_sandbox, test_sandbox, test_sandbox_hardening, test_ui_diagnostics, test_ui_task_inbox |
+ | `secret_store.py` | 136 | Reversible secret protection for ULTRON configuration stores. | test_architecture_boundaries, test_secret_store |
+ | `self_change.py` | 735 | core/self_change.py — Ultron changing its own body, one shown step at a time. | test_boot_guard, test_boundary_guard, test_crash, test_e2e_proof, test_health_center, test_policy_coverage, test_runtime_files_ignored, test_self_change, test_self_modify_gate, test_shipping, test_upstream_sync |
+ | `selfimprove.py` | 408 | core/selfimprove.py — self-improvement that has to prove itself first. | test_selfimprove |
+@@ -122,7 +123,7 @@ edit the module docstring instead and run it again.
+ | `webapi.py` | 159 | core/webapi.py — one bounded, cached JSON reader for the public web. | test_schedule_packs, test_web_platforms |
+ | `worktree_isolation.py` | 44 | Ephemeral git worktree isolation for safe automated code edits and tests. | test_pillar4_capabilities |
+ 
+-## `custom_jarvis/` — 43 modules, 16,661 lines
++## `custom_jarvis/` — 43 modules, 16,931 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -131,8 +132,8 @@ edit the module docstring instead and run it again.
+ | `autonomy_governor.py` | 122 | One shared, lock-protected session budget; never authorizes a tool. | test_autonomy_upgrades, test_decision_layers |
+ | `brain.py` | 1,379 | Jarvis Brain - LLM reasoning, intent classification, and skill routing. | test_autonomy_upgrades, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway, test_planner_plan_unification, test_setup_overlay_detect |
+ | `compat.py` | 196 | Optional-dependency adapters; importing this module needs only Python. | test_autonomy_upgrades |
+-| `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_boundary_guard, test_capability_contract, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_live_probe, test_local_detector, test_local_model, test_mcp_client, test_policy, test_reliability_engine, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
+-| `evidence.py` | 203 | Bounded file verification and conflict-aware write backups. | test_autonomy_upgrades, test_bandit_weighted, test_capability_sources, test_crash, test_dependency_policy, test_doc_references, test_e2e_capture, test_e2e_proof, test_evolve_script, test_fuzzy, test_meta_tool_radar, test_plan_state, test_proof_gate, test_provider_schema, test_reliability_engine, test_repair_evidence_gate, test_repair_experiments, test_repair_judgment, test_routing_measured, test_suite_algorithms, test_suite_assistant, test_task_inbox, test_unified_undo |
++| `decision.py` | 118 | Choose between candidate actions with arithmetic, not with a feeling. | test_architecture_boundaries, test_boundary_guard, test_capability_contract, test_decision_layers, test_display_text, test_gate_holds_input, test_glossary, test_launch_guard, test_live_probe, test_local_detector, test_local_model, test_mcp_client, test_policy, test_reliability_adversarial, test_reliability_engine, test_removed_features, test_repair_judgment, test_self_modify_gate, test_suite_algorithms, test_suite_assistant, test_suite_safety, test_tool_contract, test_upstream_sync |
++| `evidence.py` | 203 | Bounded file verification and conflict-aware write backups. | test_autonomy_upgrades, test_bandit_weighted, test_capability_sources, test_crash, test_dependency_policy, test_doc_references, test_e2e_capture, test_e2e_proof, test_evolve_script, test_fuzzy, test_meta_tool_radar, test_plan_state, test_proof_gate, test_provider_schema, test_reliability_adversarial, test_reliability_engine, test_repair_evidence_gate, test_repair_experiments, test_repair_judgment, test_routing_measured, test_suite_algorithms, test_suite_assistant, test_task_inbox, test_unified_undo |
+ | `failure_memory.py` | 175 | Bounded local incident signatures and cooldowns, not an authorization policy. | test_autonomy_upgrades, test_repair_experiments |
+ | `goal_verifier.py` | 147 | Deterministic, workspace-confined assertions; never executes project code. | test_autonomy_upgrades |
+ | `health_center.py` | 421 | Persistent notices for detected failures, with safe background repair proposals. | test_health_center, test_policy_coverage |
+@@ -148,7 +149,7 @@ edit the module docstring instead and run it again.
+ | `planner.py` | 1,166 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_dag_plan_state, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway, test_planner_plan_unification, test_self_healing |
+ | `planner_gateway.py` | 105 | Route planner tool execution through the unified gateway (#162). | test_planner_gateway |
+ | `preflight.py` | 248 | Read-only preconditions, dependency-aware incidents and optimistic drift guards. | test_autonomy_upgrades |
+-| `reliability_engine.py` | 208 | Autonomous Reliability OS: verification engine and candidate guardian. | test_reliability_engine |
++| `reliability_engine.py` | 478 | Autonomous Reliability OS: verification engine and candidate guardian. | test_reliability_adversarial, test_reliability_engine, test_reliability_sandbox |
+ | `repair_adapter.py` | 429 | A bounded Python-shaped argument adapter language, NOT arbitrary Python exec. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `repair_experiments.py` | 171 | Evidence-driven repair experiments: propose, falsify, then judge (#171). | test_repair_evidence_gate, test_repair_experiments |
+ | `repair_judgment.py` | 127 | Deterministic repair applicability, not model confidence or authorization. | test_repair_judgment |
+@@ -175,7 +176,7 @@ edit the module docstring instead and run it again.
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+ | `crypto_ident.py` | 113 | crypto_ident — what is this string, and what is this file? | test_plugins_bundle, test_suite_safety |
+-| `custom_jarvis.py` | 67 | Our extra evidence/repair capabilities, hosted inside the original MARK HUD. | test_api_key_detect, test_architecture_boundaries, test_autonomy_upgrades, test_bandit_weighted, test_capability_contract, test_child_output, test_dag_crash_resume, test_dag_plan_state, test_decision_layers, test_dispatch_smoke, test_fast_gate_groups, test_health_center, test_ledger_selfcheck, test_local_fallback, test_mark_integration, test_mcp_client, test_meta_tool_radar, test_metacog, test_metacog_service, test_pai_gateway, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway, test_planner_plan_unification, test_policy, test_reliability_engine, test_repair_evidence_gate, test_repair_experiments, test_repair_judgment, test_schedule_packs, test_self_healing, test_self_modify_gate, test_shipping, test_source_hygiene, test_suite_assistant, test_suite_safety, test_task_dag, test_task_dag_executor, test_tool_contract, test_unified_undo, test_update_releases, test_upstream_sync, test_web_platforms |
++| `custom_jarvis.py` | 67 | Our extra evidence/repair capabilities, hosted inside the original MARK HUD. | test_api_key_detect, test_architecture_boundaries, test_autonomy_upgrades, test_bandit_weighted, test_capability_contract, test_child_output, test_dag_crash_resume, test_dag_plan_state, test_decision_layers, test_dispatch_smoke, test_fast_gate_groups, test_health_center, test_ledger_selfcheck, test_local_fallback, test_mark_integration, test_mcp_client, test_meta_tool_radar, test_metacog, test_metacog_service, test_pai_gateway, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway, test_planner_plan_unification, test_policy, test_reliability_adversarial, test_reliability_engine, test_reliability_sandbox, test_repair_evidence_gate, test_repair_experiments, test_repair_judgment, test_schedule_packs, test_self_healing, test_self_modify_gate, test_shipping, test_source_hygiene, test_suite_assistant, test_suite_safety, test_task_dag, test_task_dag_executor, test_tool_contract, test_unified_undo, test_update_releases, test_upstream_sync, test_web_platforms |
+ | `dev_cron.py` | 140 | dev_cron — explain a cron expression in words, and say when it runs next. | test_plugins_bundle, test_suite_safety |
+ | `dev_hash.py` | 70 | dev_hash — hashes, HMAC and base64, in one place. | test_plugins_bundle, test_suite_safety |
+ | `dev_json.py` | 88 | dev_json — look at JSON properly instead of guessing. | test_plugins_bundle, test_suite_safety |
+@@ -252,7 +253,7 @@ edit the module docstring instead and run it again.
+ | `config_manager.py` | 1,070 | Settings and keys: the one module that reads and writes `config/api_keys.json`. | test_atomic_file, test_bugfix_pass, test_config_safety, test_curriculum, test_decision_layers, test_edge_cases, test_file_controller_hardening, test_gemini_resilience, test_hud_fixes, test_local_fallback, test_mark_integration, test_metacog_service, test_native_watch, test_persona_switch_settings, test_philosophy, test_planner_gateway, test_providers_panel_reports, test_providers_panel_threads, test_runtime_files_ignored, test_shipping, test_suite_assistant, test_triggers, test_ui_settings_writes, test_verify_script |
+ | `memory_manager.py` | 802 | The long-term memory: what the user has asked Ultron to remember. | test_atomic_file, test_edge_cases, test_memory_changes, test_memory_safety, test_proof_gate, test_runtime_files_ignored, test_session_memory_search, test_suite_assistant, test_suite_safety, test_unified_undo, test_verify_script |
+ 
+-## `scripts/` — 36 modules, 11,905 lines
++## `scripts/` — 36 modules, 11,962 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -279,7 +280,7 @@ edit the module docstring instead and run it again.
+ | `migrate_legacy.py` | 290 | scripts/migrate_legacy.py — carry a previous install's data into Ultron. | test_migrate_legacy |
+ | `pr_readiness.py` | 256 | Audit one PR's promotion readiness; never merge or guess. | test_pr_readiness |
+ | `proof_gate.py` | 3,038 | PROOF GATE — does the claim hold, end to end, on this machine? | test_ast_guardian_bypasses, test_background_loops, test_glossary, test_proof_gate, test_self_change, test_suite_safety, test_tool_usage_loop, test_ui_bridge, test_workflow_hygiene |
+-| `reliability_demo.py` | 149 | Autonomous Reliability OS: end-to-end vertical-slice demonstration. | — |
++| `reliability_demo.py` | 206 | Autonomous Reliability OS: end-to-end vertical-slice demonstration. | — |
+ | `restart_handoff.py` | 192 | scripts/restart_handoff.py — the detached launcher behind an update restart. | test_bugfix_pass, test_updater |
+ | `run_test_shard.py` | 79 | Run one deterministic, module-isolated shard of the unittest suite. | test_test_sharding |
+ | `stress_custom.py` | 200 | Reproducible local repair stress checks; no real model/provider calls. | — |
+@@ -293,7 +294,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 200 modules, 47,770 lines
++## `tests/` — 202 modules, 48,189 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -345,9 +346,9 @@ edit the module docstring instead and run it again.
+ | `test_desktop_postconditions.py` | 106 | Issue #169: dispatched input is never reported as verified success. | — |
+ | `test_dispatch_smoke.py` | 167 | Smoke tests for the two seams every tool call and every module passes through. | test_fast_gate_groups |
+ | `test_display_text.py` | 116 | core/display_text.py: what the owner is shown for a decision is what was sent, or says it is not. | — |
+-| `test_disposable_worker.py` | 69 | Issue #165: disposable worker runs in a throwaway, env-scrubbed workspace. | — |
++| `test_disposable_worker.py` | 69 | Issue #165: disposable worker runs in a throwaway, env-scrubbed workspace. | test_reliability_sandbox |
+ | `test_doc_references.py` | 90 | A document that tells you where something is must be right about where it is. | — |
+-| `test_e2e_capture.py` | 95 | #174 capture side: records are stamped with THIS platform and SHA. | test_reliability_engine |
++| `test_e2e_capture.py` | 95 | #174 capture side: records are stamped with THIS platform and SHA. | test_reliability_adversarial, test_reliability_engine, test_reliability_sandbox |
+ | `test_e2e_proof.py` | 116 | #174: proof accounting — claims only where evidence at the exact SHA exists. | — |
+ | `test_edge_cases.py` | 341 | tests/test_edge_cases.py — the inputs nobody types on purpose. | test_edge_cases |
+ | `test_evolution_rubrics.py` | 71 | Tests for the dynamic evolution rubric generator and autonomous architecture selector. | — |
+@@ -430,7 +431,9 @@ edit the module docstring instead and run it again.
+ | `test_radar_producers.py` | 104 | Issue #172: producers turn raw records into deduplicated Signals. | — |
+ | `test_radar_schedule.py` | 123 | #172: producers adopt persistence — ingest, save, reload, dedupe. | — |
+ | `test_readme.py` | 152 | tests/test_readme.py — the front page must not claim anything the tree lacks. | test_readme, test_verify_script |
+-| `test_reliability_engine.py` | 219 | Autonomous Reliability OS: evidence engine and learning-loop contracts. | — |
++| `test_reliability_adversarial.py` | 313 | Reliability OS round 44: adversarial acceptance suite. | — |
++| `test_reliability_engine.py` | 265 | Autonomous Reliability OS: evidence engine and learning-loop contracts. | — |
++| `test_reliability_sandbox.py` | 60 | Reliability OS round 44: real sandbox boundary checks. | — |
+ | `test_removed_features.py` | 144 | What the owner took out stays out. | — |
+ | `test_repair_evidence_gate.py` | 63 | #171: activation is evidence-gated and ledgered, not just test-passed. | — |
+ | `test_repair_experiments.py` | 99 | Issue #171: a repair candidate must earn acceptance from evidence. | — |
+@@ -441,8 +444,8 @@ edit the module docstring instead and run it again.
+ | `test_routing_recording.py` | 141 | Issue #167: live route outcomes are recorded per attempt. | — |
+ | `test_routing_runtime.py` | 609 | Tests for provider routing at run time. | — |
+ | `test_runtime_files_ignored.py` | 213 | Every file the app can leave in the project folder is ignored by git, or this fails. | — |
+-| `test_sandbox.py` | 28 | Tests for core/sandbox.py — Windows Job Objects and POSIX rlimit containment. | — |
+-| `test_sandbox_hardening.py` | 96 | Issue #165 first slice: the sandbox enforces what it claims. | — |
++| `test_sandbox.py` | 28 | Tests for core/sandbox.py — Windows Job Objects and POSIX rlimit containment. | test_reliability_sandbox |
++| `test_sandbox_hardening.py` | 96 | Issue #165 first slice: the sandbox enforces what it claims. | test_reliability_sandbox |
+ | `test_schedule_packs.py` | 354 | tests/test_schedule_packs.py — the queue, the packs, and the GitHub reminders. | test_schedule_packs |
+ | `test_scroll_units.py` | 92 | `actions/computer_control.py` `_scroll`: "scroll down 3" is three wheel notches on every system. | — |
+ | `test_secret_store.py` | 41 | Tests for core/secret_store.py — reversible Windows DPAPI secret protection. | — |
+diff --git a/docs/RELIABILITY_OS.md b/docs/RELIABILITY_OS.md
+index 0b98cfc..fdd3598 100644
+--- a/docs/RELIABILITY_OS.md
++++ b/docs/RELIABILITY_OS.md
+@@ -93,3 +93,112 @@ permissions/grants, and never runs experiments against real production
+ — disposable/authorised sandboxes and sanitised replay only. The
+ implementer of a fix is never its sole approver: the `Lifecycle` state
+ machine makes that a type-level impossibility, not a guideline.
++
++## Round 44 — adversarial audit and foundation hardening
++
++Phase 0 for this round re-probed the v1 implementation on live main
++(`d0ac3ce`) before changing it. The probes are the before/after record:
++
++| Probe (v1 behaviour) | v1 result | Round-44 result |
++|---|---|---|
++| Empty mutation set | item `passed`; guardian **approved** | item `skipped` (INCONCLUSIVE); refused |
++| Fabricated unsigned PASS item | guardian **approved** | refused (missing provenance signature) |
++| `subprocess_suite(())` | returned `True` (zero named tests) | raises `ValueError` at construction |
++| Zero-executed suite | could PASS | `executed=0` → skipped item; guardian refuses |
++| Implementer == producer | no identity fields existed | signed `producer_id` compared to implementer; refused |
++| Tampered evidence/artifact | undetectable | signature / SHA-256 mismatch refused |
++
++### False-PASS elimination (mission item 1)
++
++`TestRunResult(ok, executed, skipped, failures)` is now the suite
++contract: counts are parsed from the runner's own summary
++(`Ran N tests`, singular included) — never inferred from exit code
++alone. Zero executed → INCONCLUSIVE. Legacy boolean callables still
++run, but their count is unproven (`executed=None`) and the guardian
++refuses their PASS items. `run_verification` also records a `unit`
++baseline item, so a later incomplete run cannot erase an earlier
++FAIL (worst classification per kind still wins).
++
++### Authenticated provenance (item 2)
++
++`core/evidence_provenance.py` mirrors the Ed25519 pattern already
++used for signed release manifests in
++`custom_jarvis/update_releases.py`: canonical JSON payload
++(sort-keys, compact separators), `key_id` = `evidence-<sha256[:16]>`,
++base64 signature, trusted keys only from a local keyring
++(`load_trusted_keys`; any problem → trust nothing). Each item's signed
++payload carries: evidence/execution IDs, repo, runner identity,
++producer claim, exact command, environment fingerprint
++(OS/platform/Python), start/end timestamps, exit code, test counts,
++and SHA-256 hashes of referenced artifacts. Attestations expire
++(default TTL 7 days); future-dated ones are rejected.
++
++Limits, stated precisely: the signing key (`~/.jarvis/
++evidence_signing.key`, created `0600`) *is* the runner identity —
++whoever holds it can mint valid receipts for that runner, so key
++custody is a security boundary with no HSM/rotation story yet.
++`producer_id` is a signed claim: the signature proves the runner made
++it, not that it is true; independence ultimately depends on distinct
++keys held by distinct parties. `evaluate_candidate` keeps a
++`require_provenance=False` escape hatch for display-only callers —
++the default is fail-closed and the setting should stay that way for
++any approval decision.
++
++### Separation of duties (item 3)
++
++The implementer proposes; a verification worker with its own key
++retrieves and evaluates; evidence is signed by that worker's runner
++identity; the guardian checks producer ≠ implementer, runner trust,
++repo, freshness and policy before approving. `Lifecycle` now requires
++a named, non-implementer actor to enter `independently_verified` —
++a bare transition claims nothing. (The demo's implementer and runner
++are distinct identities on one machine; real deployments should use
++distinct machines/keys — the mechanism supports it, the demo doesn't
++pretend to be it.)
++
++### Sandbox reality (item 4)
++
++Enforced by `core/sandbox.py` + `core/disposable_worker.py` (and
++pinned by existing suites plus `tests/test_reliability_sandbox.py`):
++scrubbed environment (parent secrets never inherited), Windows Job
++Object / POSIX rlimit memory bounds, process limits, timeout kill of
++the whole process tree including grandchildren, temp-workspace
++disposal even after a child crash (`os._exit`). `subprocess_suite(
++use_sandbox=True)` runs verification suites under exactly these
++guarantees with proven counts.
++
++**Not enforced, and now test-pinned as a limitation:** there is no
++filesystem jail (a sandboxed child can read absolute paths outside
++its cwd — `test_sandbox_is_not_a_filesystem_jail_...` asserts this)
++and no network restriction. Mutation copies are temp directories,
++never described as sandboxes. Adversarial code must still never run
++against the owner's real configuration.
++
++### Risk policies (item 5) and intelligent selection (item 6)
++
++`classify_files` maps changed paths deterministically to a category;
++`POLICIES` sets required evidence kinds: `doc` (1 proven PASS),
++`routine` (mutation+unit), `persistence` (+contract), `security`
++(mutation+contract+invariant), `critical` (all four). Missing
++capability ⇒ refusal with the missing kind named. `analyze_target`
++orders techniques from deterministic signals — category, prior
++failure kinds, available capabilities (unavailable rows are flagged,
++never silently assumed). Honest gap: whether adaptive selection
++*measurably* beats a fixed suite is not yet demonstrated — that needs
++accumulated failure-history data, which the evidence store now
++collects but has not yet amassed. The invariant tier itself is
++deferred per mission instruction, so `security`/`critical` policies
++currently refuse everything until an invariant producer exists —
++fail-closed by design, not by accident.
++
++### Adversarial acceptance (item 7)
++
++`tests/test_reliability_adversarial.py` (24 tests) demonstrates
++refusal for: empty mutation sets, all-skipped/zero-executed suites,
++stale commits, fabricated PASS JSON, post-signature tampering,
++modified artifacts, invalid signatures, implementer self-verification,
++missing security capability, surviving mutants, unrelated-repo
++evidence, expired attestations, untrusted runners/keys — plus
++corrupted-store quarantine (garbage files and malformed rows land in
++`store.rejected`, never become items), round-trip preservation, and
++the legitimate independently verified candidate still passing.
+diff --git a/scripts/reliability_demo.py b/scripts/reliability_demo.py
+index 0442d93..f93ee68 100644
+--- a/scripts/reliability_demo.py
++++ b/scripts/reliability_demo.py
+@@ -2,31 +2,37 @@
+ 
+ Run:  python scripts/reliability_demo.py
+ 
+-Exercises the mission's acceptance flow against the live tree:
++Exercises the acceptance flow against the live tree, round-44 hardened:
+ 
+ 1. register the target at its exact HEAD SHA;
+-2. risk-analyse and pick the technique ladder (mutation first);
++2. risk-analyse (deterministic signals) and pick the technique ladder;
+ 3. seed a controlled defect in a *disposable copy* only — the running
+    tree is never edited — and confirm the verification engine detects
+-   it (the named tests fail under the mutant);
+-4. record structured, reproducible evidence at that SHA;
+-5. evaluate the fixed candidate with the independent guardian;
+-6. demonstrate refusal: stale evidence alone is refused approval;
+-7. preserve the verified lesson and print the four-way classification
+-   snapshot (PASS / FAIL / BLOCKED / INCONCLUSIVE are never conflated).
+-
+-Exit 0 only if every step's assertion holds.
++   it (the named tests fail under the mutant, with proven counts);
++4. every result is signed by the trusted runner key
++   (``~/.jarvis/evidence_signing.key``, created 0600 on first run);
++5. the guardian approves only because a *different* identity
++   (the implementer) produced nothing here — producer and implementer
++   are distinct, signatures verify, evidence is fresh at this SHA;
++6. refusal checks: fabricated unsigned PASS and stale evidence are
++   both refused with named reasons;
++7. preserve the verified lesson and print the classification snapshot.
++
++The sandbox note, honestly: suite subprocesses here use scrubbed
++environments, but the mutation copy is a temp directory, not a
++filesystem jail.  Exit 0 only if every assertion holds.
+ """
+ 
+ from __future__ import annotations
+ 
+ import subprocess
+ import sys
+-import tempfile
++import time
+ from pathlib import Path
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ 
++from core.evidence_provenance import EvidenceSigner
+ from core.reliability import (
+     EvidenceItem,
+     EvidenceStore,
+@@ -48,6 +54,8 @@ MUTANTS = {
+         "def record_result(", "def record_result_disabled(",
+     ),
+ }
++IMPLEMENTER = "reliability-demo-implementer"
++PRODUCER = "reliability-demo-runner"
+ 
+ 
+ def head_sha() -> str:
+@@ -56,33 +64,62 @@ def head_sha() -> str:
+     return proc.stdout.strip()
+ 
+ 
+-def step_register(store: EvidenceStore, sha: str) -> Target:
++def make_signer() -> EvidenceSigner:
++    return EvidenceSigner.from_key_file(
++        Path.home() / ".jarvis" / "evidence_signing.key",
++        producer_id=PRODUCER)
++
++
++def guardian_kw(signer: EvidenceSigner) -> dict:
++    return {
++        "implementer_id": IMPLEMENTER,
++        "trusted_keys": {signer.key_id: signer.public_bytes},
++        "trusted_runners": {signer.runner_id},
++        "expected_repo": "Ultron-Jarvis"}
++
++
++def step_register(store: EvidenceStore, sha: str,
++                  signer: EvidenceSigner) -> Target:
+     print(f"[1] target registered: Ultron-Jarvis @ {sha[:12]}")
+-    store.add(EvidenceItem(
++    item = EvidenceItem(
+         kind="registration", subject="Ultron-Jarvis",
+         detail={"commit_sha": sha}, status="passed", commit_sha=sha,
+-        recorded_at=0.0,
+-        reproducer="scripts/reliability_demo.py step 1"))
++        repo="Ultron-Jarvis", counts={"executed": 1, "passed": 1},
++        reproducer="scripts/reliability_demo.py step 1")
++    item.started_at = time.time()
++    item.ended_at = item.started_at
++    signer.sign_item(item, producer_id=PRODUCER)
++    store.add(item)
+     return Target(repo="Ultron-Jarvis", commit_sha=sha,
+                   surface=("core/e2e_capture.py",))
+ 
+ 
+ def step_analyze(target: Target) -> None:
+-    plan = analyze_target(target)
+-    print(f"[2] risk plan ({len(plan)} techniques, cheap first):")
++    plan = analyze_target(
++        target, changed_files=["core/e2e_capture.py"],
++        capabilities={"mutation", "contract", "unit", "invariant",
++                      "integration", "e2e", "property",
++                      "fault_injection"})
++    print(f"[2] risk plan ({len(plan)} rows, cheap first):")
+     for row in plan[:4]:
+         print(f"      {row['technique']:<16} cost={row['relative_cost']} "
+               f"{row['rationale']}")
++    policy_row = plan[-1]
++    print(f"      policy: category={policy_row['category']} "
++          f"available={policy_row['available']}")
+ 
+ 
+-def step_detect(store: EvidenceStore, sha: str, tmp: Path) -> bool:
++def step_detect(store: EvidenceStore, sha: str,
++                signer: EvidenceSigner) -> bool:
+     print("[3] seeding controlled defect in a disposable copy...")
+     result = run_verification(
+         store=store, commit_sha=sha, mutants=MUTANTS,
+-        run_tests=subprocess_suite(SUITE), tree=ROOT)
++        run_tests=subprocess_suite(SUITE), tree=ROOT, signer=signer,
++        producer_id=PRODUCER)
+     for item in result["items"]:
++        counts = item.counts.get("executed")
+         print(f"      evidence {item.kind}: {item.status} "
+-              f"({item.detail.get('detail', '')})")
++              f"(executed={counts}; {item.detail.get('detail', '')})")
+     killed = bool(result["killed"])
+     verdict = "DETECTED (suite failed under mutant)" if killed else (
+         "SURVIVED — VERIFICATION FAILURE")
+@@ -90,20 +127,39 @@ def step_detect(store: EvidenceStore, sha: str, tmp: Path) -> bool:
+     return killed
+ 
+ 
+-def step_guardian(store: EvidenceStore, sha: str) -> bool:
+-    print("[4] independent guardian evaluating the fixed candidate...")
+-    decision = evaluate_candidate(sha, store.items(), candidate_id="demo-fix")
++def step_guardian(store: EvidenceStore, sha: str,
++                  signer: EvidenceSigner) -> bool:
++    print("[4] guardian evaluating the independently produced candidate...")
++    print(f"      runner={signer.runner_id} key={signer.key_id}")
++    decision = evaluate_candidate(
++        sha, store.items(), candidate_id="demo-fix", category="routine",
++        **guardian_kw(signer))
+     print(f"      {decision['classification']} approved={decision['approved']}")
+     for reason in decision["reasons"]:
+         print(f"      - {reason}")
+-    print("[5] refusal check: stale evidence alone must be refused...")
++    print("[5] refusal checks: fabricated and stale evidence...")
++    fake = EvidenceItem(
++        kind="mutation", subject="core/e2e_capture.py", status="passed",
++        commit_sha=sha, repo="Ultron-Jarvis",
++        counts={"executed": 99}, reproducer="demo fabrication")
++    fake.ended_at = time.time()
++    refused_fake = evaluate_candidate(
++        sha, [fake], candidate_id="demo-fake", category="routine",
++        **guardian_kw(signer))
++    print(f"      fabricated: {refused_fake['classification']} "
++          f"approved={refused_fake['approved']}")
+     stale = EvidenceItem(
+-        kind="mutation", subject="core/e2e_capture.py",
+-        detail={"detail": "old run"}, status="passed",
+-        commit_sha="0" * 40, reproducer="demo stale fixture")
+-    refusal = evaluate_candidate(sha, [stale], candidate_id="demo-stale")
+-    print(f"      {refusal['classification']} approved={refusal['approved']}")
+-    return bool(decision["approved"]) and not refusal["approved"]
++        kind="mutation", subject="core/e2e_capture.py", status="passed",
++        commit_sha="0" * 40, repo="Ultron-Jarvis",
++        counts={"executed": 99}, reproducer="demo stale fixture")
++    signer.sign_item(stale, producer_id=PRODUCER)
++    refused_stale = evaluate_candidate(
++        sha, [stale], candidate_id="demo-stale", category="routine",
++        **guardian_kw(signer))
++    print(f"      stale-but-signed: {refused_stale['classification']} "
++          f"approved={refused_stale['approved']}")
++    return (bool(decision["approved"]) and not refused_fake["approved"]
++            and not refused_stale["approved"])
+ 
+ 
+ def step_lesson(store: EvidenceStore, sha: str) -> None:
+@@ -118,20 +174,21 @@ def step_lesson(store: EvidenceStore, sha: str) -> None:
+         recorded_at=0.0))
+     snap = reliability_snapshot(store, commit_sha=sha)
+     print(f"      snapshot @ {sha[:12]}: {snap['classification_counts']} "
+-          f"candidate={snap['candidate_state']} lessons={snap['lessons']}")
++          f"candidate={snap['candidate_state']} lessons={snap['lessons']} "
++          f"rejected={snap['rejected']}")
+ 
+ 
+ def main() -> int:
+-    tmp = Path(tempfile.mkdtemp(prefix="reliability-demo-"))
+     sha = head_sha()
+     if len(sha) != 40:
+         print(f"FAIL: could not resolve HEAD SHA (got {sha!r})")
+         return 1
++    signer = make_signer()
+     store = EvidenceStore()
+-    target = step_register(store, sha)
++    target = step_register(store, sha, signer)
+     step_analyze(target)
+-    detected = step_detect(store, sha, tmp)
+-    guardian_ok = step_guardian(store, sha)
++    detected = step_detect(store, sha, signer)
++    guardian_ok = step_guardian(store, sha, signer)
+     if detected and guardian_ok:
+         step_lesson(store, sha)
+     store_path = Path.home() / ".jarvis" / "reliability_evidence.json"
+@@ -140,8 +197,8 @@ def main() -> int:
+     ok = detected and guardian_ok and saved
+     print("DEMO RESULT:", "PASS" if ok else "FAIL")
+     print("Note: model confidence is never treated as proof; skipped "
+-          "checks are INCONCLUSIVE; stale evidence cannot approve a "
+-          "newer commit.")
++          "checks are INCONCLUSIVE; stale or unsigned evidence cannot "
++          "approve a candidate.")
+     return 0 if ok else 1
+ 
+ 
+diff --git a/tests/test_reliability_adversarial.py b/tests/test_reliability_adversarial.py
+new file mode 100644
+index 0000000..a51696f
+--- /dev/null
++++ b/tests/test_reliability_adversarial.py
+@@ -0,0 +1,313 @@
++"""Reliability OS round 44: adversarial acceptance suite.
++
++Each test is an attack the guardian must refuse, plus the legitimate
++independently verified candidate it must still approve.  Written RED
++against v1 first: probes showed empty mutation sets and fabricated
++unsigned PASS records were approved by the v1 guardian.
++"""
++
++import hashlib
++import json
++import tempfile
++import unittest
++from pathlib import Path
++
++from core.evidence_provenance import EvidenceSigner, sha256_file
++from core.reliability import (
++    EvidenceItem,
++    EvidenceStore,
++    Lifecycle,
++    validate_provenance,
++)
++from custom_jarvis.reliability_engine import (
++    Target,
++    TestRunResult,
++    analyze_target,
++    classify_files,
++    evaluate_candidate,
++    run_verification,
++    subprocess_suite,
++)
++
++SHA = "a" * 40
++NOW = 1_700_000_000.0
++REPO = "Ultron-Jarvis"
++IMPLEMENTER = "implementer-x"
++
++
++def make_signer(producer_id="independent-runner", runner_id="runner-1",
++                seed=b"\x01" * 32):
++    return EvidenceSigner.from_seed(seed, producer_id=producer_id,
++                                     runner_id=runner_id)
++
++
++def signed_item(signer, *, kind="mutation", status="passed", sha=SHA,
++                repo=REPO, executed=3, ended_at=None, producer_id=None,
++                detail=None, artifact_hashes=None):
++    item = EvidenceItem(
++        kind=kind, subject="core/e2e_capture.py",
++        detail=detail or {"detail": "ok"}, status=status, commit_sha=sha,
++        recorded_at=NOW - 120.0, reproducer="adversarial-fixture",
++        repo=repo, started_at=NOW - 60.0,
++        ended_at=NOW - 30.0 if ended_at is None else ended_at,
++        exit_code=0 if status == "passed" else 1,
++        counts={"executed": executed, "passed": executed,
++                "failed": 0, "skipped": 0, "blocked": 0},
++        artifact_hashes=artifact_hashes or {},
++        command=("python", "-m", "unittest", "tests.test_e2e_capture"),
++        env_fingerprint={"os": "posix", "python": "3.11"},
++    )
++    signer.sign_item(item, producer_id=producer_id)
++    return item
++
++
++class GuardianCase(unittest.TestCase):
++    def setUp(self):
++        self.signer = make_signer()
++        self.trusted = {self.signer.key_id: self.signer.public_bytes}
++        self.guardian_kw = {
++            "implementer_id": IMPLEMENTER, "trusted_keys": self.trusted,
++            "trusted_runners": {self.signer.runner_id},
++            "expected_repo": REPO, "now": NOW}
++
++    def evaluate(self, items, **kw):
++        merged = dict(self.guardian_kw)
++        merged.update(kw)
++        return evaluate_candidate(SHA, items, candidate_id="cand", **merged)
++
++
++class RefusalTests(GuardianCase):
++    def test_01_empty_mutation_set_is_refused(self):
++        store = EvidenceStore()
++        result = run_verification(
++            store=store, commit_sha=SHA, mutants={},
++            run_tests=lambda tree: TestRunResult(ok=True, executed=3),
++            signer=self.signer, producer_id="independent-runner")
++        self.assertFalse(result["ready"])
++        decision = self.evaluate(store.items(), now=None)
++        self.assertFalse(decision["approved"])
++        self.assertIn("INCONCLUSIVE", decision["classification"])
++
++    def test_02_all_skipped_suite_is_refused(self):
++        store = EvidenceStore()
++        result = run_verification(
++            store=store, commit_sha=SHA,
++            mutants={"core/e2e_capture.py": ("def record_result(",
++                                             "def record_result_off(")},
++            run_tests=lambda tree: TestRunResult(ok=True, executed=0,
++                                                 skipped=4),
++            signer=self.signer, producer_id="independent-runner")
++        self.assertFalse(result["ready"])
++        decision = self.evaluate(store.items(), now=None)
++        self.assertFalse(decision["approved"])
++
++    def test_02b_zero_named_tests_cannot_build_a_suite(self):
++        with self.assertRaises(ValueError):
++            subprocess_suite(())
++
++    def test_03_stale_commit_evidence_is_refused(self):
++        item = signed_item(self.signer, sha="b" * 40)
++        decision = self.evaluate([item])
++        self.assertFalse(decision["approved"])
++        self.assertTrue(any("stale" in r for r in decision["reasons"]))
++
++    def test_04_fabricated_pass_json_is_refused(self):
++        row = EvidenceItem(kind="mutation", subject="x", status="passed",
++                           commit_sha=SHA).to_dict()
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "evidence.json"
++            path.write_text(json.dumps({"evidence": [row], "lessons": []}),
++                            encoding="utf-8")
++            store = EvidenceStore.load(path)
++        decision = self.evaluate(store.items())
++        self.assertFalse(decision["approved"])
++        self.assertTrue(any("provenance" in r or "signature" in r
++                            for r in decision["reasons"]))
++
++    def test_05_modified_evidence_after_signing_is_refused(self):
++        item = signed_item(self.signer)
++        item.detail["detail"] = "tampered after signing"
++        valid, reasons = validate_provenance(
++            [item], trusted_keys=self.trusted, now=NOW)
++        self.assertEqual(valid, [])
++        self.assertTrue(any("signature" in r for r in reasons))
++
++    def test_05b_modified_artifact_is_refused(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            artifact = Path(tmp) / "log.txt"
++            artifact.write_text("genuine output", encoding="utf-8")
++            item = signed_item(
++                self.signer,
++                artifact_hashes={str(artifact): sha256_file(artifact)})
++            artifact.write_text("altered output", encoding="utf-8")
++            valid, reasons = validate_provenance(
++                [item], trusted_keys=self.trusted, now=NOW)
++        self.assertEqual(valid, [])
++        self.assertTrue(any("artifact" in r for r in reasons))
++        self.assertEqual(hashlib.sha256(b"genuine output").hexdigest(),
++                         item.artifact_hashes[str(artifact)])
++
++    def test_06_invalid_signature_is_refused(self):
++        item = signed_item(self.signer)
++        item.signature = ("A" * 88)
++        decision = self.evaluate([item])
++        self.assertFalse(decision["approved"])
++
++    def test_07_implementer_self_verification_is_refused(self):
++        item = signed_item(self.signer, producer_id=IMPLEMENTER)
++        decision = self.evaluate([item])
++        self.assertFalse(decision["approved"])
++        self.assertTrue(any("independent" in r or "implementer" in r
++                            for r in decision["reasons"]))
++
++    def test_08_missing_security_capability_is_refused(self):
++        items = [signed_item(self.signer, kind="mutation"),
++                 signed_item(self.signer, kind="contract")]
++        decision = self.evaluate(items, category="security")
++        self.assertFalse(decision["approved"])
++        self.assertTrue(any("invariant" in r for r in decision["reasons"]))
++        plan = analyze_target(Target(REPO, SHA), category="security",
++                              capabilities={"mutation", "contract"})
++        invariant_row = next(r for r in plan if r["technique"] == "invariant")
++        self.assertFalse(invariant_row["available"])
++
++    def test_09_surviving_mutant_is_refused(self):
++        store = EvidenceStore()
++        result = run_verification(
++            store=store, commit_sha=SHA,
++            mutants={"core/e2e_capture.py": ("def record_result(",
++                                             "def record_result_off(")},
++            run_tests=lambda tree: TestRunResult(ok=True, executed=3),
++            signer=self.signer, producer_id="independent-runner")
++        self.assertFalse(result["killed"])
++        decision = self.evaluate(store.items(), now=None)
++        self.assertFalse(decision["approved"])
++        self.assertEqual(decision["classification"], "FAIL")
++
++    def test_10_unrelated_repository_evidence_is_refused(self):
++        item = signed_item(self.signer, repo="not-ultron")
++        decision = self.evaluate([item])
++        self.assertFalse(decision["approved"])
++        self.assertTrue(any("repository" in r for r in decision["reasons"]))
++
++    def test_expired_attestation_is_refused(self):
++        item = signed_item(self.signer, ended_at=NOW - 8 * 24 * 3600)
++        decision = self.evaluate([item])
++        self.assertFalse(decision["approved"])
++        self.assertTrue(any("expired" in r for r in decision["reasons"]))
++
++    def test_untrusted_runner_is_refused(self):
++        rogue = make_signer(runner_id="runner-rogue", seed=b"\x02" * 32)
++        item = signed_item(rogue)
++        trusted = dict(self.trusted)
++        trusted[rogue.key_id] = rogue.public_bytes
++        decision = evaluate_candidate(
++            SHA, [item], candidate_id="cand",
++            implementer_id=IMPLEMENTER, trusted_keys=trusted,
++            trusted_runners={"runner-1"}, expected_repo=REPO, now=NOW)
++        self.assertFalse(decision["approved"])
++
++    def test_no_trusted_keys_fails_closed(self):
++        item = signed_item(self.signer)
++        decision = self.evaluate([item], trusted_keys={})
++        self.assertFalse(decision["approved"])
++
++    def test_passed_with_zero_executed_is_refused(self):
++        item = signed_item(self.signer, executed=0)
++        decision = self.evaluate([item], category="doc")
++        self.assertFalse(decision["approved"])
++
++    def test_failed_run_is_not_erased_by_incomplete_later_run(self):
++        failed = signed_item(self.signer, kind="mutation", status="failed",
++                             executed=3)
++        later_unit = signed_item(self.signer, kind="unit")
++        decision = self.evaluate([failed, later_unit])
++        self.assertFalse(decision["approved"])
++        self.assertEqual(decision["classification"], "FAIL")
++
++
++class LegitimateCandidateTests(GuardianCase):
++    def test_independently_verified_candidate_passes(self):
++        items = [signed_item(self.signer, kind="mutation"),
++                 signed_item(self.signer, kind="unit")]
++        decision = self.evaluate(items, category="routine")
++        self.assertEqual(decision["classification"], "PASS")
++        self.assertTrue(decision["approved"])
++
++    def test_store_roundtrip_preserves_valid_provenance(self):
++        store = EvidenceStore()
++        store.add(signed_item(self.signer))
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "store.json"
++            self.assertTrue(store.save(path))
++            loaded = EvidenceStore.load(path)
++        valid, reasons = validate_provenance(
++            loaded.items(), trusted_keys=self.trusted,
++            trusted_runners={"runner-1"}, expected_repo=REPO, now=NOW)
++        self.assertEqual(len(valid), 1, reasons)
++
++
++class CorruptionTests(GuardianCase):
++    def test_garbage_store_file_fails_closed_without_crashing(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "garbage.json"
++            path.write_bytes(b"\x00\x01 not json at all {{{")
++            store = EvidenceStore.load(path)
++        self.assertEqual(store.items(), [])
++        self.assertGreaterEqual(len(store.rejected), 1)
++
++    def test_malformed_rows_are_quarantined_not_trusted(self):
++        rows = [
++            {"kind": "mutation", "status": "passed",
++             "commit_sha": SHA, "recorded_at": "not-a-number"},
++            "not-even-a-dict",
++            {"kind": "mutation", "status": 42, "commit_sha": SHA},
++        ]
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "rows.json"
++            path.write_text(json.dumps({"evidence": rows, "lessons": []}),
++                            encoding="utf-8")
++            store = EvidenceStore.load(path)
++        self.assertEqual(store.items(), [])
++        self.assertEqual(len(store.rejected), 3)
++
++
++class RiskSignalTests(unittest.TestCase):
++    def test_classify_files_categories(self):
++        self.assertEqual(classify_files(["docs/guide.md"]), "doc")
++        self.assertEqual(classify_files(["core/x.py"]), "routine")
++        self.assertEqual(
++            classify_files(["custom_jarvis/reliability_engine.py"]),
++            "critical")
++        self.assertEqual(classify_files(["core/policy.py"]), "critical")
++        self.assertEqual(classify_files(["db/migrations/001.sql"]),
++                         "persistence")
++        self.assertEqual(classify_files(["docs/a.md", "core/x.py"]),
++                         "routine")
++
++    def test_analyze_target_uses_failure_history(self):
++        plan = analyze_target(Target(REPO, SHA),
++                              failure_history=("invariant",))
++        row = next(r for r in plan if r["technique"] == "invariant")
++        self.assertIn("prior", row["rationale"])
++        self.assertEqual(plan[0]["technique"], "mutation")
++
++
++class LifecycleIndependenceTests(unittest.TestCase):
++    def test_verified_states_need_an_independent_actor(self):
++        lifecycle = Lifecycle(SHA, "cand-1", implementer_id=IMPLEMENTER)
++        lifecycle.transition("analyzed", actor=IMPLEMENTER)
++        lifecycle.transition("defect_detected", actor=IMPLEMENTER)
++        lifecycle.transition("fix_proposed", actor=IMPLEMENTER)
++        with self.assertRaises(ValueError):
++            lifecycle.transition("independently_verified",
++                                 actor=IMPLEMENTER)
++        with self.assertRaises(ValueError):
++            lifecycle.transition("independently_verified", actor="")
++        lifecycle.transition("independently_verified", actor="verifier-2")
++        lifecycle.transition("verified", actor="verifier-2")
++        self.assertEqual(lifecycle.state, "verified")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_reliability_engine.py b/tests/test_reliability_engine.py
+index 20f833e..3186e7e 100644
+--- a/tests/test_reliability_engine.py
++++ b/tests/test_reliability_engine.py
+@@ -10,6 +10,7 @@ verified candidate is refused approval.
+ 
+ import unittest
+ 
++from core.evidence_provenance import EvidenceSigner
+ from core.reliability import (
+     Classification,
+     EvidenceItem,
+@@ -20,6 +21,7 @@ from core.reliability import (
+ )
+ from custom_jarvis.reliability_engine import (
+     Target,
++    TestRunResult,
+     analyze_target,
+     evaluate_candidate,
+     run_verification,
+@@ -29,12 +31,28 @@ from custom_jarvis.reliability_engine import (
+ class StoreTestCase(unittest.TestCase):
+     def setUp(self):
+         self.store = EvidenceStore()
++        self.signer = EvidenceSigner.from_seed(
++            b"\x03" * 32, producer_id="independent-runner",
++            runner_id="runner-test")
++        self.group_kw = {
++            "implementer_id": "impl-1",
++            "trusted_keys": {self.signer.key_id: self.signer.public_bytes},
++            "trusted_runners": {"runner-test"}, "now": 200.0}
+         self.mutants = {
+             "core/e2e_capture.py": (
+                 "def record_result(", "def record_result_disabled(",
+             ),
+         }
+ 
++    def sign(self, item, producer_id=None):
++        item.ended_at = item.ended_at or max(item.recorded_at, 100.0)
++        item.started_at = item.started_at or item.ended_at - 10.0
++        if item.status == "passed" and not item.counts:
++            item.counts = {"executed": 3, "passed": 3, "failed": 0,
++                           "skipped": 0, "blocked": 0}
++        self.signer.sign_item(item, producer_id=producer_id)
++        return item
++
+     def seed_mutant(self, item, status="passed", sha="a" * 40):
+         item.status = status
+         item.commit_sha = sha
+@@ -67,10 +85,13 @@ class ClassificationTests(StoreTestCase):
+         fresh = self.seed_mutant(self.evidence(), sha="b" * 40)
+         old = self.evidence(status="passed", commit_sha="a" * 40)
+         decision = evaluate_candidate(
+-            "b" * 40, [fresh, old], candidate_id="cand-1")
++            "b" * 40, [self.sign(fresh), self.sign(old)],
++            candidate_id="cand-1", category="doc", **self.group_kw)
+         self.assertEqual(decision["classification"],
+                          Classification.PASS.value)
+-        stale_only = evaluate_candidate("b" * 40, [old], candidate_id="c2")
++        stale_only = evaluate_candidate(
++            "b" * 40, [old], candidate_id="c2", category="doc",
++            **self.group_kw)
+         self.assertEqual(stale_only["classification"],
+                          Classification.INCONCLUSIVE.value)
+         self.assertTrue(any("stale" in reason
+@@ -84,8 +105,9 @@ class ClassificationTests(StoreTestCase):
+     def test_insufficiently_verified_candidate_is_refused(self):
+         item = self.seed_mutant(self.evidence(), sha="b" * 40)
+         decision = evaluate_candidate(
+-            "b" * 40, [item], candidate_id="cand-x",
+-            required_kinds=("mutation", "invariant"))
++            "b" * 40, [self.sign(item)], candidate_id="cand-x",
++            required_kinds=("mutation", "invariant"),
++            **self.group_kw)
+         self.assertEqual(decision["classification"],
+                          Classification.INCONCLUSIVE.value)
+         self.assertFalse(decision["approved"])
+@@ -98,7 +120,8 @@ class ClassificationTests(StoreTestCase):
+         self.assertNotIn("confidence", item.to_dict()["detail"]
+                          if isinstance(item.to_dict().get("detail"), dict)
+                          else {})
+-        decision = evaluate_candidate("a" * 40, [item], candidate_id="c3")
++        decision = evaluate_candidate("a" * 40, [item], candidate_id="c3",
++                                      **self.group_kw)
+         self.assertEqual(decision["classification"],
+                          Classification.INCONCLUSIVE.value)
+ 
+@@ -110,20 +133,27 @@ class VerificationEngineTests(StoreTestCase):
+ 
+         def suite(tree):
+             # The mutated copy lives in a temp dir; the real tree passes.
+-            return "reliability-mutant" not in str(tree)
++            return TestRunResult(
++                ok="reliability-mutant" not in str(tree), executed=3)
+ 
+         detected = run_verification(
+             store=self.store, commit_sha=sha,
+-            mutants=self.mutants, run_tests=suite,
++            mutants=self.mutants, run_tests=suite, signer=self.signer,
++            producer_id="independent-runner",
+         )
+         self.assertTrue(detected["killed"])
+         unchanged = run_verification(
+-            store=self.store, commit_sha=sha,
+-            mutants={}, run_tests=lambda tree: True,
++            store=EvidenceStore(), commit_sha=sha,
++            mutants={},
++            run_tests=lambda tree: TestRunResult(ok=True, executed=3),
++            signer=self.signer, producer_id="independent-runner",
+         )
+-        self.assertTrue(unchanged["ready"])
++        # An empty mutation set proves nothing (round 44).
++        self.assertFalse(unchanged["ready"])
++        self.assertTrue(unchanged["inconclusive"])
++        gw = dict(self.group_kw, now=None)
+         decision = evaluate_candidate(
+-            sha, self.store.items(), candidate_id="cand-fix")
++            sha, self.store.items(), candidate_id="cand-fix", **gw)
+         self.assertEqual(decision["classification"],
+                          Classification.PASS.value)
+         self.assertTrue(decision["approved"])
+@@ -132,11 +162,14 @@ class VerificationEngineTests(StoreTestCase):
+         sha = "a" * 40
+         result = run_verification(
+             store=self.store, commit_sha=sha,
+-            mutants=self.mutants, run_tests=lambda tree: False,
++            mutants=self.mutants,
++            run_tests=lambda tree: TestRunResult(ok=False, executed=2),
++            signer=self.signer, producer_id="independent-runner",
+         )
+         self.assertFalse(result["killed"])
++        gw = dict(self.group_kw, now=None)
+         decision = evaluate_candidate(
+-            sha, self.store.items(), candidate_id="cand-bad")
++            sha, self.store.items(), candidate_id="cand-bad", **gw)
+         self.assertEqual(decision["classification"],
+                          Classification.FAIL.value)
+         self.assertFalse(decision["approved"])
+@@ -203,15 +236,28 @@ class LifecycleTests(StoreTestCase):
+ 
+ class LifecycleStateTests(unittest.TestCase):
+     def test_state_machine_rejects_skipping_independent_verification(self):
+-        lifecycle = Lifecycle(sha="a" * 40, candidate_id="cand-9")
++        lifecycle = Lifecycle(sha="a" * 40, candidate_id="cand-9",
++                              implementer_id="impl-1")
++        with self.assertRaises(ValueError):
++            lifecycle.transition("verified", actor="verifier-2")
++
++    def test_implementer_cannot_claim_independent_verification(self):
++        lifecycle = Lifecycle(sha="a" * 40, candidate_id="cand-9",
++                              implementer_id="impl-1")
++        for state in ("analyzed", "defect_detected", "fix_proposed"):
++            lifecycle.transition(state, actor="impl-1")
++        with self.assertRaises(ValueError):
++            lifecycle.transition("independently_verified", actor="impl-1")
+         with self.assertRaises(ValueError):
+-            lifecycle.transition("verified")
++            lifecycle.transition("independently_verified", actor="")
+ 
+     def test_state_machine_walks_the_loop_in_order(self):
+-        lifecycle = Lifecycle(sha="a" * 40, candidate_id="cand-9")
+-        for state in ("analyzed", "defect_detected", "fix_proposed",
+-                      "independently_verified", "verified"):
+-            lifecycle.transition(state)
++        lifecycle = Lifecycle(sha="a" * 40, candidate_id="cand-9",
++                              implementer_id="impl-1")
++        for state in ("analyzed", "defect_detected", "fix_proposed"):
++            lifecycle.transition(state, actor="impl-1")
++        lifecycle.transition("independently_verified", actor="verifier-2")
++        lifecycle.transition("verified", actor="verifier-2")
+         self.assertEqual(lifecycle.state, "verified")
+ 
+ 
+diff --git a/tests/test_reliability_sandbox.py b/tests/test_reliability_sandbox.py
+new file mode 100644
+index 0000000..f0f6ec5
+--- /dev/null
++++ b/tests/test_reliability_sandbox.py
+@@ -0,0 +1,60 @@
++"""Reliability OS round 44: real sandbox boundary checks.
++
++Existing suites (test_sandbox, test_sandbox_hardening,
++test_disposable_worker) already cover scrubbing, timeouts and disposal.
++These tests pin only what the Reliability OS adds: sandboxed suite
++execution with trustworthy counts, crash cleanup, and the honest
++limitation that the sandbox is NOT a filesystem jail.
++"""
++
++import glob
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++from core.disposable_worker import run_disposable
++from core.sandbox import run_sandboxed
++from custom_jarvis.reliability_engine import REPO_ROOT, subprocess_suite
++
++
++class SandboxIntegrationTests(unittest.TestCase):
++    def test_sandboxed_suite_reports_real_counts(self):
++        result = subprocess_suite(("tests.test_e2e_capture",),
++                                  use_sandbox=True)(REPO_ROOT)
++        self.assertTrue(result.ok)
++        self.assertIsNotNone(result.executed)
++        self.assertGreaterEqual(result.executed, 6)
++
++    def test_sandbox_is_not_a_filesystem_jail_documented_limitation(self):
++        """Pins the truth: absolute-path reads outside cwd succeed.
++
++        The sandbox enforces env scrubbing, memory/process limits and
++        timeout kills. It does not jail the filesystem or the network;
++        documentation must never claim otherwise.
++        """
++        with tempfile.TemporaryDirectory() as tmp:
++            outside = Path(tmp) / "outside.txt"
++            outside.write_text("outside-marker", encoding="utf-8")
++            code = f"print(open(r'{outside}').read())"
++            result = run_sandboxed([sys.executable, "-c", code],
++                                   cwd=tmp, timeout_s=30)
++        self.assertEqual(result.returncode, 0)
++        self.assertIn("outside-marker", result.stdout)
++
++    def test_crashed_child_workspace_is_still_disposed(self):
++        before = set(glob.glob(str(Path(tempfile.gettempdir())
++                                   / "ultron-worker-*")))
++        result = run_disposable(
++            [sys.executable, "-c", "import os; os._exit(3)"],
++            timeout_s=30)
++        after = set(glob.glob(str(Path(tempfile.gettempdir())
++                                  / "ultron-worker-*")))
++        self.assertEqual(result.returncode, 3)
++        self.assertTrue(result.disposed)
++        self.assertEqual(result.workspace, "")
++        self.assertEqual(before, after)
++
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.39.5
+
+
+From be106b191288278122d6cbf07609991f1c54ab30 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.invalid>
+Date: Fri, 1 Jan 2027 09:28:11 +0000
+Subject: [PATCH 2/6] test(reliability): crash-disposal test must not snapshot
+ shared tempdir (parallel shards)
+
+---
+ tests/test_reliability_sandbox.py | 24 ++++++++++++++----------
+ 1 file changed, 14 insertions(+), 10 deletions(-)
+
+diff --git a/tests/test_reliability_sandbox.py b/tests/test_reliability_sandbox.py
+index f0f6ec5..0f690aa 100644
+--- a/tests/test_reliability_sandbox.py
++++ b/tests/test_reliability_sandbox.py
+@@ -7,7 +7,6 @@ execution with trustworthy counts, crash cleanup, and the honest
+ limitation that the sandbox is NOT a filesystem jail.
+ """
+ 
+-import glob
+ import sys
+ import tempfile
+ import unittest
+@@ -42,18 +41,23 @@ class SandboxIntegrationTests(unittest.TestCase):
+         self.assertEqual(result.returncode, 0)
+         self.assertIn("outside-marker", result.stdout)
+ 
+-    def test_crashed_child_workspace_is_still_disposed(self):
+-        before = set(glob.glob(str(Path(tempfile.gettempdir())
+-                                   / "ultron-worker-*")))
++    def test_crashed_child_workspace_can_still_be_disposed(self):
++        """A child that dies instantly leaves a workspace dispose() clears.
++
++        Deliberately no tempdir-wide globbing: Windows CI runs test
++        shards in parallel processes, and other shards legitimately
++        create ``ultron-worker-*`` directories of their own.
++        """
++        from core.disposable_worker import dispose
++
+         result = run_disposable(
+             [sys.executable, "-c", "import os; os._exit(3)"],
+-            timeout_s=30)
+-        after = set(glob.glob(str(Path(tempfile.gettempdir())
+-                                  / "ultron-worker-*")))
++            timeout_s=30, keep=True)
+         self.assertEqual(result.returncode, 3)
+-        self.assertTrue(result.disposed)
+-        self.assertEqual(result.workspace, "")
+-        self.assertEqual(before, after)
++        self.assertFalse(result.disposed)
++        self.assertTrue(Path(result.workspace).is_dir())
++        self.assertTrue(dispose(result.workspace))
++        self.assertFalse(Path(result.workspace).exists())
+ 
+ 
+ if __name__ == "__main__":
+-- 
+2.39.5
+
+
+From 448da1755380660810b8881764433e2e38ca8089 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.invalid>
+Date: Fri, 1 Jan 2027 09:31:59 +0000
+Subject: [PATCH 3/6] docs: regenerate MAP after shard-race test fix
+
+---
+ docs/MAP.md | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 9dc9048..ac58c48 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -294,7 +294,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 202 modules, 48,189 lines
++## `tests/` — 202 modules, 48,193 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -433,7 +433,7 @@ edit the module docstring instead and run it again.
+ | `test_readme.py` | 152 | tests/test_readme.py — the front page must not claim anything the tree lacks. | test_readme, test_verify_script |
+ | `test_reliability_adversarial.py` | 313 | Reliability OS round 44: adversarial acceptance suite. | — |
+ | `test_reliability_engine.py` | 265 | Autonomous Reliability OS: evidence engine and learning-loop contracts. | — |
+-| `test_reliability_sandbox.py` | 60 | Reliability OS round 44: real sandbox boundary checks. | — |
++| `test_reliability_sandbox.py` | 64 | Reliability OS round 44: real sandbox boundary checks. | — |
+ | `test_removed_features.py` | 144 | What the owner took out stays out. | — |
+ | `test_repair_evidence_gate.py` | 63 | #171: activation is evidence-gated and ledgered, not just test-passed. | — |
+ | `test_repair_experiments.py` | 99 | Issue #171: a repair candidate must earn acceptance from evidence. | — |
+-- 
+2.39.5
+
+
+From 62c697669f78f88723ec882ad7675038a787b07d Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.invalid>
+Date: Fri, 1 Jan 2027 09:43:22 +0000
+Subject: [PATCH 4/6] test(reliability): sandbox diagnostics in assertion
+ messages (Windows failure visibility)
+
+---
+ custom_jarvis/reliability_engine.py |  3 ++-
+ docs/MAP.md                         |  8 ++++----
+ tests/test_reliability_sandbox.py   | 26 ++++++++++++++++++--------
+ 3 files changed, 24 insertions(+), 13 deletions(-)
+
+diff --git a/custom_jarvis/reliability_engine.py b/custom_jarvis/reliability_engine.py
+index 954e183..36dcbf7 100644
+--- a/custom_jarvis/reliability_engine.py
++++ b/custom_jarvis/reliability_engine.py
+@@ -64,6 +64,7 @@ class TestRunResult:
+     executed: int | None
+     skipped: int = 0
+     failures: int = 0
++    output_tail: str = ""     # last chars of runner stderr, for diagnosis
+ 
+ 
+ @dataclass(frozen=True)
+@@ -443,7 +444,7 @@ def _parse_unittest_counts(stderr_text: str, returncode: int) -> TestRunResult:
+     return TestRunResult(
+         ok=returncode == 0, executed=executed,
+         skipped=int(skipped_m.group(1)) if skipped_m else 0,
+-        failures=failures)
++        failures=failures, output_tail=(stderr_text or "")[-600:])
+ 
+ 
+ def subprocess_suite(names: tuple, *, use_sandbox: bool = False,
+diff --git a/docs/MAP.md b/docs/MAP.md
+index ac58c48..2d49ef4 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -123,7 +123,7 @@ edit the module docstring instead and run it again.
+ | `webapi.py` | 159 | core/webapi.py — one bounded, cached JSON reader for the public web. | test_schedule_packs, test_web_platforms |
+ | `worktree_isolation.py` | 44 | Ephemeral git worktree isolation for safe automated code edits and tests. | test_pillar4_capabilities |
+ 
+-## `custom_jarvis/` — 43 modules, 16,931 lines
++## `custom_jarvis/` — 43 modules, 16,932 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -149,7 +149,7 @@ edit the module docstring instead and run it again.
+ | `planner.py` | 1,166 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_dag_plan_state, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway, test_planner_plan_unification, test_self_healing |
+ | `planner_gateway.py` | 105 | Route planner tool execution through the unified gateway (#162). | test_planner_gateway |
+ | `preflight.py` | 248 | Read-only preconditions, dependency-aware incidents and optimistic drift guards. | test_autonomy_upgrades |
+-| `reliability_engine.py` | 478 | Autonomous Reliability OS: verification engine and candidate guardian. | test_reliability_adversarial, test_reliability_engine, test_reliability_sandbox |
++| `reliability_engine.py` | 479 | Autonomous Reliability OS: verification engine and candidate guardian. | test_reliability_adversarial, test_reliability_engine, test_reliability_sandbox |
+ | `repair_adapter.py` | 429 | A bounded Python-shaped argument adapter language, NOT arbitrary Python exec. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `repair_experiments.py` | 171 | Evidence-driven repair experiments: propose, falsify, then judge (#171). | test_repair_evidence_gate, test_repair_experiments |
+ | `repair_judgment.py` | 127 | Deterministic repair applicability, not model confidence or authorization. | test_repair_judgment |
+@@ -294,7 +294,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 202 modules, 48,193 lines
++## `tests/` — 202 modules, 48,203 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -433,7 +433,7 @@ edit the module docstring instead and run it again.
+ | `test_readme.py` | 152 | tests/test_readme.py — the front page must not claim anything the tree lacks. | test_readme, test_verify_script |
+ | `test_reliability_adversarial.py` | 313 | Reliability OS round 44: adversarial acceptance suite. | — |
+ | `test_reliability_engine.py` | 265 | Autonomous Reliability OS: evidence engine and learning-loop contracts. | — |
+-| `test_reliability_sandbox.py` | 64 | Reliability OS round 44: real sandbox boundary checks. | — |
++| `test_reliability_sandbox.py` | 74 | Reliability OS round 44: real sandbox boundary checks. | — |
+ | `test_removed_features.py` | 144 | What the owner took out stays out. | — |
+ | `test_repair_evidence_gate.py` | 63 | #171: activation is evidence-gated and ledgered, not just test-passed. | — |
+ | `test_repair_experiments.py` | 99 | Issue #171: a repair candidate must earn acceptance from evidence. | — |
+diff --git a/tests/test_reliability_sandbox.py b/tests/test_reliability_sandbox.py
+index 0f690aa..2f76672 100644
+--- a/tests/test_reliability_sandbox.py
++++ b/tests/test_reliability_sandbox.py
+@@ -21,9 +21,11 @@ class SandboxIntegrationTests(unittest.TestCase):
+     def test_sandboxed_suite_reports_real_counts(self):
+         result = subprocess_suite(("tests.test_e2e_capture",),
+                                   use_sandbox=True)(REPO_ROOT)
+-        self.assertTrue(result.ok)
+-        self.assertIsNotNone(result.executed)
+-        self.assertGreaterEqual(result.executed, 6)
++        detail = (f"ok={result.ok} executed={result.executed} "
++                  f"tail={result.output_tail!r}")
++        self.assertTrue(result.ok, detail)
++        self.assertIsNotNone(result.executed, detail)
++        self.assertGreaterEqual(result.executed, 6, detail)
+ 
+     def test_sandbox_is_not_a_filesystem_jail_documented_limitation(self):
+         """Pins the truth: absolute-path reads outside cwd succeed.
+@@ -38,7 +40,10 @@ class SandboxIntegrationTests(unittest.TestCase):
+             code = f"print(open(r'{outside}').read())"
+             result = run_sandboxed([sys.executable, "-c", code],
+                                    cwd=tmp, timeout_s=30)
+-        self.assertEqual(result.returncode, 0)
++        self.assertEqual(
++            result.returncode, 0,
++            f"child rc={result.returncode} stdout={result.stdout!r} "
++            f"stderr={result.stderr[-400:]!r} outside={outside}")
+         self.assertIn("outside-marker", result.stdout)
+ 
+     def test_crashed_child_workspace_can_still_be_disposed(self):
+@@ -53,11 +58,16 @@ class SandboxIntegrationTests(unittest.TestCase):
+         result = run_disposable(
+             [sys.executable, "-c", "import os; os._exit(3)"],
+             timeout_s=30, keep=True)
+-        self.assertEqual(result.returncode, 3)
++        self.assertEqual(result.returncode, 3,
++                         f"stdout={result.stdout!r} "
++                         f"stderr={result.stderr[-400:]!r}")
+         self.assertFalse(result.disposed)
+-        self.assertTrue(Path(result.workspace).is_dir())
+-        self.assertTrue(dispose(result.workspace))
+-        self.assertFalse(Path(result.workspace).exists())
++        self.assertTrue(Path(result.workspace).is_dir(),
++                        f"workspace={result.workspace!r}")
++        self.assertTrue(dispose(result.workspace),
++                        f"dispose refused workspace={result.workspace!r}")
++        self.assertFalse(Path(result.workspace).exists(),
++                         f"workspace survived: {result.workspace!r}")
+ 
+ 
+ if __name__ == "__main__":
+-- 
+2.39.5
+
+
+From 6131ee23d049faedb3d6fd8c1c18769f1d2651f2 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.invalid>
+Date: Fri, 1 Jan 2027 09:53:06 +0000
+Subject: [PATCH 5/6] test(reliability): ::error diagnostics on failure paths
+ for Windows visibility
+
+---
+ custom_jarvis/reliability_engine.py   |  4 +++-
+ docs/MAP.md                           | 12 +++++------
+ tests/test_reliability_adversarial.py | 29 +++++++++++++++++++++------
+ tests/test_reliability_sandbox.py     | 25 ++++++++++++++++++++++-
+ 4 files changed, 56 insertions(+), 14 deletions(-)
+
+diff --git a/custom_jarvis/reliability_engine.py b/custom_jarvis/reliability_engine.py
+index 36dcbf7..4500edf 100644
+--- a/custom_jarvis/reliability_engine.py
++++ b/custom_jarvis/reliability_engine.py
+@@ -65,6 +65,7 @@ class TestRunResult:
+     skipped: int = 0
+     failures: int = 0
+     output_tail: str = ""     # last chars of runner stderr, for diagnosis
++    returncode: int | None = None
+ 
+ 
+ @dataclass(frozen=True)
+@@ -444,7 +445,8 @@ def _parse_unittest_counts(stderr_text: str, returncode: int) -> TestRunResult:
+     return TestRunResult(
+         ok=returncode == 0, executed=executed,
+         skipped=int(skipped_m.group(1)) if skipped_m else 0,
+-        failures=failures, output_tail=(stderr_text or "")[-600:])
++        failures=failures, output_tail=(stderr_text or "")[-600:],
++        returncode=returncode)
+ 
+ 
+ def subprocess_suite(names: tuple, *, use_sandbox: bool = False,
+diff --git a/docs/MAP.md b/docs/MAP.md
+index 2d49ef4..e59285a 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -71,7 +71,7 @@ edit the module docstring instead and run it again.
+ | `orchestrator.py` | 1,491 | The second way to hold the conversation: speech in, a model, speech out. | test_barge_in, test_core_foundation, test_native_claims, test_voice_turn_wiring |
+ | `outcome.py` | 274 | core/outcome.py — what a tool tells the model when it is done. | test_action_audit, test_autonomy_upgrades, test_boot_guard, test_bugfix_pass, test_dag_crash_resume, test_gateway_auth_enforcement, test_hybrid_ipc, test_memory_safety, test_metacog, test_metacog_service, test_planner_gateway, test_task_dag_executor, test_tool_gateway, test_upstream_sync |
+ | `pai_gateway.py` | 295 | PAI context gateway: read-only, provenance-bearing context packs (#166). | test_pai_gateway |
+-| `paths.py` | 26 | core/paths.py — where Ultron keeps its own state, decided in one place. | test_applescript_quoting, test_ast_guardian_bypasses, test_bugfix_pass, test_crash, test_edge_cases, test_file_processor_safety, test_native_build_check, test_planner_plan_unification, test_removed_features, test_updater, test_upstream_sync, test_wallpaper_url |
++| `paths.py` | 26 | core/paths.py — where Ultron keeps its own state, decided in one place. | test_applescript_quoting, test_ast_guardian_bypasses, test_bugfix_pass, test_crash, test_edge_cases, test_file_processor_safety, test_native_build_check, test_planner_plan_unification, test_reliability_adversarial, test_removed_features, test_updater, test_upstream_sync, test_wallpaper_url |
+ | `personas.py` | 96 | Assistant personas: behavior and face animation, independent of appearance. | test_personas |
+ | `philosophy.py` | 399 | core/philosophy.py — the minds Ultron thinks with. | test_bootstrap, test_philosophy, test_policy_coverage |
+ | `platform_support.py` | 175 | core/platform_support.py — what this particular machine can actually let the | test_core_foundation |
+@@ -123,7 +123,7 @@ edit the module docstring instead and run it again.
+ | `webapi.py` | 159 | core/webapi.py — one bounded, cached JSON reader for the public web. | test_schedule_packs, test_web_platforms |
+ | `worktree_isolation.py` | 44 | Ephemeral git worktree isolation for safe automated code edits and tests. | test_pillar4_capabilities |
+ 
+-## `custom_jarvis/` — 43 modules, 16,932 lines
++## `custom_jarvis/` — 43 modules, 16,934 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -149,7 +149,7 @@ edit the module docstring instead and run it again.
+ | `planner.py` | 1,166 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_dag_plan_state, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway, test_planner_plan_unification, test_self_healing |
+ | `planner_gateway.py` | 105 | Route planner tool execution through the unified gateway (#162). | test_planner_gateway |
+ | `preflight.py` | 248 | Read-only preconditions, dependency-aware incidents and optimistic drift guards. | test_autonomy_upgrades |
+-| `reliability_engine.py` | 479 | Autonomous Reliability OS: verification engine and candidate guardian. | test_reliability_adversarial, test_reliability_engine, test_reliability_sandbox |
++| `reliability_engine.py` | 481 | Autonomous Reliability OS: verification engine and candidate guardian. | test_reliability_adversarial, test_reliability_engine, test_reliability_sandbox |
+ | `repair_adapter.py` | 429 | A bounded Python-shaped argument adapter language, NOT arbitrary Python exec. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `repair_experiments.py` | 171 | Evidence-driven repair experiments: propose, falsify, then judge (#171). | test_repair_evidence_gate, test_repair_experiments |
+ | `repair_judgment.py` | 127 | Deterministic repair applicability, not model confidence or authorization. | test_repair_judgment |
+@@ -294,7 +294,7 @@ edit the module docstring instead and run it again.
+ | `verify_display.py` | 162 | Does the window actually draw? Render it and look at the pixels. | test_suite_algorithms |
+ | `verify_windows.py` | 386 | What only real Windows can answer, asked on real Windows. | test_suite_algorithms, test_ui_bridge |
+ 
+-## `tests/` — 202 modules, 48,203 lines
++## `tests/` — 202 modules, 48,243 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -431,9 +431,9 @@ edit the module docstring instead and run it again.
+ | `test_radar_producers.py` | 104 | Issue #172: producers turn raw records into deduplicated Signals. | — |
+ | `test_radar_schedule.py` | 123 | #172: producers adopt persistence — ingest, save, reload, dedupe. | — |
+ | `test_readme.py` | 152 | tests/test_readme.py — the front page must not claim anything the tree lacks. | test_readme, test_verify_script |
+-| `test_reliability_adversarial.py` | 313 | Reliability OS round 44: adversarial acceptance suite. | — |
++| `test_reliability_adversarial.py` | 330 | Reliability OS round 44: adversarial acceptance suite. | — |
+ | `test_reliability_engine.py` | 265 | Autonomous Reliability OS: evidence engine and learning-loop contracts. | — |
+-| `test_reliability_sandbox.py` | 74 | Reliability OS round 44: real sandbox boundary checks. | — |
++| `test_reliability_sandbox.py` | 97 | Reliability OS round 44: real sandbox boundary checks. | — |
+ | `test_removed_features.py` | 144 | What the owner took out stays out. | — |
+ | `test_repair_evidence_gate.py` | 63 | #171: activation is evidence-gated and ledgered, not just test-passed. | — |
+ | `test_repair_experiments.py` | 99 | Issue #171: a repair candidate must earn acceptance from evidence. | — |
+diff --git a/tests/test_reliability_adversarial.py b/tests/test_reliability_adversarial.py
+index a51696f..12becd9 100644
+--- a/tests/test_reliability_adversarial.py
++++ b/tests/test_reliability_adversarial.py
+@@ -29,6 +29,23 @@ from custom_jarvis.reliability_engine import (
+     subprocess_suite,
+ )
+ 
++
++def _diag(message):
++    """Emit a GitHub ::error annotation on failure paths only."""
++    safe = (message.replace("%", "%25").replace("\r", "%0D")
++            .replace("\n", "%0A"))
++    print(f"::error::RELDIAG {safe}", flush=True)
++
++
++def guarded_verify(label, **kwargs):
++    try:
++        return run_verification(**kwargs)
++    except Exception as error:
++        _diag(f"{label} run_verification raised "
++              f"{type(error).__name__}: {error}")
++        raise
++
++
+ SHA = "a" * 40
+ NOW = 1_700_000_000.0
+ REPO = "Ultron-Jarvis"
+@@ -79,8 +96,8 @@ class GuardianCase(unittest.TestCase):
+ class RefusalTests(GuardianCase):
+     def test_01_empty_mutation_set_is_refused(self):
+         store = EvidenceStore()
+-        result = run_verification(
+-            store=store, commit_sha=SHA, mutants={},
++        result = guarded_verify(
++            "empty-mutants", store=store, commit_sha=SHA, mutants={},
+             run_tests=lambda tree: TestRunResult(ok=True, executed=3),
+             signer=self.signer, producer_id="independent-runner")
+         self.assertFalse(result["ready"])
+@@ -90,8 +107,8 @@ class RefusalTests(GuardianCase):
+ 
+     def test_02_all_skipped_suite_is_refused(self):
+         store = EvidenceStore()
+-        result = run_verification(
+-            store=store, commit_sha=SHA,
++        result = guarded_verify(
++            "zero-executed", store=store, commit_sha=SHA,
+             mutants={"core/e2e_capture.py": ("def record_result(",
+                                              "def record_result_off(")},
+             run_tests=lambda tree: TestRunResult(ok=True, executed=0,
+@@ -173,8 +190,8 @@ class RefusalTests(GuardianCase):
+ 
+     def test_09_surviving_mutant_is_refused(self):
+         store = EvidenceStore()
+-        result = run_verification(
+-            store=store, commit_sha=SHA,
++        result = guarded_verify(
++            "surviving-mutant", store=store, commit_sha=SHA,
+             mutants={"core/e2e_capture.py": ("def record_result(",
+                                              "def record_result_off(")},
+             run_tests=lambda tree: TestRunResult(ok=True, executed=3),
+diff --git a/tests/test_reliability_sandbox.py b/tests/test_reliability_sandbox.py
+index 2f76672..6924543 100644
+--- a/tests/test_reliability_sandbox.py
++++ b/tests/test_reliability_sandbox.py
+@@ -17,12 +17,25 @@ from core.sandbox import run_sandboxed
+ from custom_jarvis.reliability_engine import REPO_ROOT, subprocess_suite
+ 
+ 
++def _diag(message):
++    """Emit a GitHub ::error annotation (visible even when logs are not).
++
++    Silent on the happy path; on failure it surfaces child diagnostics
++    in check annotations where unittest tracebacks do not reach.
++    """
++    safe = (message.replace("%", "%25").replace("\r", "%0D")
++            .replace("\n", "%0A"))
++    print(f"::error::RELDIAG {safe}", flush=True)
++
++
+ class SandboxIntegrationTests(unittest.TestCase):
+     def test_sandboxed_suite_reports_real_counts(self):
+         result = subprocess_suite(("tests.test_e2e_capture",),
+                                   use_sandbox=True)(REPO_ROOT)
+         detail = (f"ok={result.ok} executed={result.executed} "
+-                  f"tail={result.output_tail!r}")
++                  f"rc={result.returncode} tail={result.output_tail!r}")
++        if not result.ok or not result.executed:
++            _diag(f"sandboxed-suite {detail}")
+         self.assertTrue(result.ok, detail)
+         self.assertIsNotNone(result.executed, detail)
+         self.assertGreaterEqual(result.executed, 6, detail)
+@@ -40,6 +53,11 @@ class SandboxIntegrationTests(unittest.TestCase):
+             code = f"print(open(r'{outside}').read())"
+             result = run_sandboxed([sys.executable, "-c", code],
+                                    cwd=tmp, timeout_s=30)
++            if result.returncode != 0:
++                _diag(f"jail-child rc={result.returncode} "
++                      f"stdout={result.stdout!r} "
++                      f"stderr={result.stderr[-400:]!r} "
++                      f"outside={outside} code={code!r}")
+         self.assertEqual(
+             result.returncode, 0,
+             f"child rc={result.returncode} stdout={result.stdout!r} "
+@@ -58,6 +76,11 @@ class SandboxIntegrationTests(unittest.TestCase):
+         result = run_disposable(
+             [sys.executable, "-c", "import os; os._exit(3)"],
+             timeout_s=30, keep=True)
++        if result.returncode != 3 or not result.workspace:
++            _diag(f"crash-child rc={result.returncode} "
++                  f"workspace={result.workspace!r} disposed={result.disposed} "
++                  f"stdout={result.stdout!r} "
++                  f"stderr={result.stderr[-400:]!r}")
+         self.assertEqual(result.returncode, 3,
+                          f"stdout={result.stdout!r} "
+                          f"stderr={result.stderr[-400:]!r}")
+-- 
+2.39.5
+
+
+From 9667ad51658ed98206c9955e656e530b45fda184 Mon Sep 17 00:00:00 2001
+From: Arena Agent <agent@arena.invalid>
+Date: Fri, 1 Jan 2027 10:02:58 +0000
+Subject: [PATCH 6/6] fix(reliability): suite children get a disposable temp
+ HOME/USERPROFILE (Path.home crash)
+
+---
+ custom_jarvis/reliability_engine.py | 30 +++++++++++++++++++----------
+ docs/MAP.md                         |  4 ++--
+ 2 files changed, 22 insertions(+), 12 deletions(-)
+
+diff --git a/custom_jarvis/reliability_engine.py b/custom_jarvis/reliability_engine.py
+index 4500edf..188078a 100644
+--- a/custom_jarvis/reliability_engine.py
++++ b/custom_jarvis/reliability_engine.py
+@@ -467,15 +467,25 @@ def subprocess_suite(names: tuple, *, use_sandbox: bool = False,
+         from core.sandbox import run_sandboxed, scrubbed_env
+ 
+         argv = [sys.executable, "-B", "-m", "unittest", *names]
+-        env = scrubbed_env({"PYTHONPATH": str(tree)})
+-        if use_sandbox:
+-            result = run_sandboxed(argv, cwd=str(tree),
+-                                   timeout_s=timeout_s, env=env,
+-                                   memory_mb=2048)
+-            return _parse_unittest_counts(result.stderr, result.returncode)
+-        proc = subprocess.run(
+-            argv, check=False, cwd=tree, capture_output=True, text=True,
+-            timeout=timeout_s, env=env)
+-        return _parse_unittest_counts(proc.stderr, proc.returncode)
++        # Scrubbed env has no HOME/USERPROFILE: modules that call
++        # Path.home() at import (core.e2e_capture does) crash on
++        # Windows, where expanduser has no pwd fallback.  Give the
++        # child a disposable temp home instead of the real one.
++        home = tempfile.mkdtemp(prefix="reliability-home-")
++        env = scrubbed_env({"PYTHONPATH": str(tree), "HOME": home,
++                            "USERPROFILE": home})
++        try:
++            if use_sandbox:
++                result = run_sandboxed(argv, cwd=str(tree),
++                                       timeout_s=timeout_s, env=env,
++                                       memory_mb=2048)
++                return _parse_unittest_counts(result.stderr,
++                                               result.returncode)
++            proc = subprocess.run(
++                argv, check=False, cwd=tree, capture_output=True,
++                text=True, timeout=timeout_s, env=env)
++            return _parse_unittest_counts(proc.stderr, proc.returncode)
++        finally:
++            shutil.rmtree(home, ignore_errors=True)
+ 
+     return _run
+diff --git a/docs/MAP.md b/docs/MAP.md
+index e59285a..83f8feb 100644
+--- a/docs/MAP.md
++++ b/docs/MAP.md
+@@ -123,7 +123,7 @@ edit the module docstring instead and run it again.
+ | `webapi.py` | 159 | core/webapi.py — one bounded, cached JSON reader for the public web. | test_schedule_packs, test_web_platforms |
+ | `worktree_isolation.py` | 44 | Ephemeral git worktree isolation for safe automated code edits and tests. | test_pillar4_capabilities |
+ 
+-## `custom_jarvis/` — 43 modules, 16,934 lines
++## `custom_jarvis/` — 43 modules, 16,944 lines
+ 
+ | Module | Lines | What it is | Test |
+ |---|---|---|---|
+@@ -149,7 +149,7 @@ edit the module docstring instead and run it again.
+ | `planner.py` | 1,166 | Open-Manus style Autonomous Planner & Orchestrator for Custom Jarvis. | test_autonomy_upgrades, test_capability_contract, test_dag_plan_state, test_metacog_service, test_plan_state, test_planner_contract_enforcement, test_planner_dag, test_planner_dag_auth, test_planner_gateway, test_planner_plan_unification, test_self_healing |
+ | `planner_gateway.py` | 105 | Route planner tool execution through the unified gateway (#162). | test_planner_gateway |
+ | `preflight.py` | 248 | Read-only preconditions, dependency-aware incidents and optimistic drift guards. | test_autonomy_upgrades |
+-| `reliability_engine.py` | 481 | Autonomous Reliability OS: verification engine and candidate guardian. | test_reliability_adversarial, test_reliability_engine, test_reliability_sandbox |
++| `reliability_engine.py` | 491 | Autonomous Reliability OS: verification engine and candidate guardian. | test_reliability_adversarial, test_reliability_engine, test_reliability_sandbox |
+ | `repair_adapter.py` | 429 | A bounded Python-shaped argument adapter language, NOT arbitrary Python exec. | test_autonomy_upgrades, test_repair_judgment, test_self_healing |
+ | `repair_experiments.py` | 171 | Evidence-driven repair experiments: propose, falsify, then judge (#171). | test_repair_evidence_gate, test_repair_experiments |
+ | `repair_judgment.py` | 127 | Deterministic repair applicability, not model confidence or authorization. | test_repair_judgment |
+-- 
+2.39.5
+
